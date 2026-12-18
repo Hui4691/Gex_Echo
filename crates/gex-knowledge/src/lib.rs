@@ -3,6 +3,7 @@ pub mod catalog;
 pub mod disclosure;
 pub mod library;
 pub mod registry;
+mod research;
 use gex_core::{Encoding, encode, sha256};
 use gex_platform::{Result, check_path, create_once, decode, home, project::Project, read_regular};
 use regex::Regex;

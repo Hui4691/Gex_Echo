@@ -91,6 +91,9 @@ pub(super) fn project(inputs: &Value) -> Result<(Value, String)> {
         ctx["workflow"] = json!("v2");
         if enhanced {
             ctx["scoped_reads"] = json!(true);
+            if let Some(rows) = inputs.get("prior_excerpts") {
+                ctx["prior_excerpts"] = rows.clone();
+            }
         }
         ctx["library"] = source.get("library").cloned().unwrap_or(json!({}));
         ctx["revision"] = json!(source["revision"] == true);

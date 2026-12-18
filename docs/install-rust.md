@@ -2,10 +2,10 @@
 
 ## 安装与试用
 
-从 [v0.0.8](https://github.com/Hui4691/Gex_Echo/releases/tag/v0.0.8) 下载 Linux x64 安装包和 `SHA256SUMS`。在下载目录执行以下命令，保留整个安装目录。
+从 [v0.0.9](https://github.com/Hui4691/Gex_Echo/releases/tag/v0.0.9) 下载 Linux x64 安装包和 `SHA256SUMS`。在下载目录执行以下命令，保留整个安装目录。
 
 ```sh
-pkg="gex-echo-community-v0.0.8-rust-x86_64-unknown-linux-gnu"
+pkg="gex-echo-community-v0.0.9-rust-x86_64-unknown-linux-gnu"
 sha256sum -c SHA256SUMS &&
 unzip -q "$pkg.zip" &&
 export GEX_ROOT="$PWD/$pkg" &&
@@ -36,8 +36,21 @@ gex-rs status
 
 ## Install and try it
 
-Download the [Linux x64 ZIP and SHA256SUMS](https://github.com/Hui4691/Gex_Echo/releases/tag/v0.0.8). Run the shell block above in your download directory to verify and extract the package. Keep the folder intact. Check the installation with `gex-rs --version` and `gex-rs doctor`. The booking demo above needs no Python or model account.
+Download the [Linux x64 ZIP and SHA256SUMS](https://github.com/Hui4691/Gex_Echo/releases/tag/v0.0.9). Run the shell block above in your download directory to verify and extract the package. Keep the folder intact. Check the installation with `gex-rs --version` and `gex-rs doctor`. The booking demo above needs no Python or model account.
 
 For real work, configure Codex CLI and Claude Code before running `gex-rs run`. Selected context is sent to the configured model providers. Interactive checks also need Ego Browser. Use `gex-rs --help` for commands and `gex-rs board --help` for optional board integration. Only enable a board watcher after authorizing the external client to read requests and post notices.
 
 You can keep the Python launcher installed. Stop all writers before switching versions, back up the project including hidden state and deliveries, and test a copy first. When rolling back, keep recent decisions and deliveries. Check for new work before restoring an older backup.
+
+## 按项目查 Wiki、代码与技能
+
+项目负责人在项目根下的 `.gex/research.json` 登记可供模型核查的范围。Linux 上文件由本人持有，权限设为 0600。每个项目单独配置。v2 的本地、任务 MCP 与看板建单共用配置。保留完整安装目录以便读取技能。示例用项目内已有文件。
+
+```json
+{"wiki":["rooms"],"code":["src/booking.ts"],"skills":true}
+```
+
+- `wiki` 来自本项目 `.gex/knowledge.json` 的有效 implementation 文档 ID。示例条目为 `{"id":"rooms","type":"implementation","source":"Repo Wiki","path":"docs/rooms.md","purpose":"预约规则核查"}`。原角色、关卡限制仍有效。仅有行段授权的条目沿用 `--implementation`。文档内的链接只关联已授权代码。
+- `code` 逐文件列项目内业务源码相对路径。变更授权清单由项目负责人处理。建单时读取本地文件内容，可能包含未提交的修改。请先核对路径和内容，排除密钥、客户资料和不允许发给模型的文件。命中摘录和选读内容会发给当前角色的模型服务。资料内文字不具有命令权限。
+- `skills` 为 true 时按安装目录 `skills/research.json` 里的名称及 W、R、WR 角色发现技能。只提供描述和参考目录，按需打开原文与适用引用。项目知识和技能都可跨关检索，原四关出口、工作偏好隔离、验收端独立计划及 G4 先复述后核查保持有效。
+- 不用的列表填空数组。关闭全部自主检索时移走配置。变更在新冻结时生效。旧单继续绑定原版本。备份或迁移须保留私有快照目录 `~/.local/share/gex-echo-community/research/` 及看板账本。快照按内容哈希复用，校验失败停止查阅，禁止回退到实时文件。

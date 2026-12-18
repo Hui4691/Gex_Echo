@@ -62,10 +62,11 @@ impl Scope {
                 }
             }
         }
-        let remaining = EXPANSIONS
+        let remaining = self
+            .limit()
             .checked_sub(self.reads + usize::from(extra != self.granted))
             .ok_or("DISCLOSURE_BUDGET")?;
-        let mut contract = if remaining > 0 && !available.is_empty() {
+        let mut contract = if remaining > 0 && (!available.is_empty() || self.research.is_some()) {
             let table = if self.table {
                 "目录行 [id,标题,version]。"
             } else {
@@ -85,11 +86,18 @@ impl Scope {
                 contract.push_str("可增加 purpose 字段写明查证目的。");
             }
         }
+        if remaining > 0
+            && let Some(r) = &self.research
+        {
+            contract.push_str(r.contract());
+        }
         payload["read_contract"] = json!(contract);
         // Automatic context must never push an otherwise valid first
         // projection over the host limit. save() is atomic on error.
         match self.save(payload, available, extra.clone()) {
-            Err("DISCLOSURE_BUDGET") if !self.prefetched.is_empty() && self.trace.is_empty() => {
+            Err("DISCLOSURE_BUDGET")
+                if self.trace.is_empty() && (self.drop_reuse() || !self.prefetched.is_empty()) =>
+            {
                 self.prefetched.clear();
                 return self.commit(extra, purpose, submission);
             }
@@ -99,9 +107,11 @@ impl Scope {
             self.base[key] = value.clone();
         }
         if self.v2 {
+            self.record_reuse();
             let seen: Set = self
                 .trace
                 .iter()
+                .filter(|v| v["origin"] != "research")
                 .filter_map(|v| v["id"].as_str().map(str::to_owned))
                 .collect();
             for i in visible {

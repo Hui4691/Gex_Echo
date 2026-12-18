@@ -106,7 +106,7 @@ impl Engine<'_> {
             proof["meter"]["prompt_bytes"] = json!(prompt.len());
             if matches!(
                 answer["verdict"].as_str(),
-                Some("READ" | "FRAME" | "RESTATE")
+                Some("READ" | "FRAME" | "RESTATE" | "SEARCH" | "OPEN")
             ) {
                 scope.expand(&answer)?;
                 trail.push(proof);

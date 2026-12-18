@@ -147,7 +147,7 @@ Gex Echo 可以为开发 Agent 提供上游输入。产品团队先确认业务�
 
 ## 快速开始
 
-下载 [v0.0.8 安装包](https://github.com/Hui4691/Gex_Echo/releases/tag/v0.0.8)，适用于 Linux x64。按[安装说明](docs/install-rust.md)校验并解压即可使用。
+下载 [v0.0.9 安装包](https://github.com/Hui4691/Gex_Echo/releases/tag/v0.0.9)，适用于 Linux x64。按[安装说明](docs/install-rust.md)校验并解压即可使用。
 
 如需从源码构建，在 Linux 或搭载 Apple 芯片的 Mac 上安装 Rust 稳定版和本机 C 编译器，从仓库根目录执行以下命令。
 

@@ -93,7 +93,7 @@ jobs:
           [[ "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" == "$GITHUB_SHA" ]]
           [[ "$(gh api "repos/$GH_REPO/git/matching-refs/tags/$TAG" --jq 'length')" == 0 ]]
           cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
-          四关按真实需求、详细产品计划、交互验证和交付验收衔接。复杂需求附现状依据和业务流程图。
+          四关支持按项目授权自主查阅 Wiki、源码和技能原文。配置与冻结范围见 INSTALL.md。
 
           下载 Linux x64 ZIP 和 SHA256SUMS，校验后解压，按包内 INSTALL.md 启动。
 

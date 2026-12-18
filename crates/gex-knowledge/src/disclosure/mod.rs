@@ -1,7 +1,9 @@
 //! Each Scope is created by a trusted host for one validated lease. The client
 //! may request items from the current directory, never a new path, role or source.
 mod index;
+mod lookup;
 mod prefetch;
+mod read;
 mod render;
 
 use super::*;
@@ -81,6 +83,7 @@ pub struct Scope {
     metrics: Value,
     awaiting: bool,
     max_turns: usize,
+    research: Option<lookup::Research>,
 }
 
 impl Scope {
@@ -210,12 +213,19 @@ impl Scope {
             metrics: json!({}),
             awaiting,
             max_turns: 1 + EXPANSIONS,
+            research: None,
         };
         scope.register_all(ctx, cat, gate, phase)?;
         scope.table = !v2 && scope.index.iter().filter(|r| !r.mandatory).count() > BATCH;
         scope.delayed = scope.index.iter().any(|r| r.delayed);
         if v2 && ctx["scoped_reads"] == true {
             scope.prepare(ctx);
+            if !scope.delayed
+                && ctx["library"]["frame_trial"] == false
+                && let Some(rows) = ctx["prior_excerpts"].as_array()
+            {
+                scope.reuse(rows)?;
+            }
         }
         scope.max_turns += usize::from(scope.delayed) + usize::from(awaiting);
         if awaiting {
@@ -280,11 +290,14 @@ impl Scope {
             self.awaiting = false;
             return Ok(());
         }
+        if matches!(request["verdict"].as_str(), Some("SEARCH" | "OPEN")) {
+            return self.lookup(request);
+        }
         if self.delayed && request["verdict"] == "FRAME" {
             if !fields(request, &["verdict", "frame"]) {
                 return Err("BAD_FORMAT");
             }
-            if self.base.get("frame").is_some() || self.reads >= EXPANSIONS {
+            if self.base.get("frame").is_some() || self.reads >= self.limit() {
                 return Err("FRAME_CLOSED");
             }
             return self.commit(
@@ -293,49 +306,8 @@ impl Scope {
                 json!({"frame":text(&request["frame"])?}),
             );
         }
-        let mut request = request.clone();
-        let purpose = if self.v2
-            && let Some(value) = request.as_object_mut().and_then(|m| m.remove("purpose"))
-        {
-            Some(text(&value)?.to_string())
-        } else {
-            None
-        };
-        let short = fields(&request, &["verdict", "ids"]);
-        if request["verdict"] != "READ" || !(short || fields(&request, &["verdict", "items"])) {
-            return Err("BAD_READ");
-        }
-        let selection = request[if short { "ids" } else { "items" }]
-            .as_array()
-            .filter(|a| (1..=BATCH).contains(&a.len()))
-            .ok_or("BAD_READ")?;
-        if self.reads >= EXPANSIONS {
-            return Err("DISCLOSURE_BUDGET");
-        }
-        let mut extra = self.granted.clone();
-        for item in selection {
-            if !short && !fields(item, &["id", "version"]) {
-                return Err("BAD_READ");
-            }
-            let id = if short { item } else { &item["id"] }
-                .as_str()
-                .ok_or("NOT_AVAILABLE")?;
-            let version = self.available.get(id).ok_or("NOT_AVAILABLE")?;
-            if !short && item["version"] != *version || !extra.insert(id.into()) {
-                return Err("NOT_AVAILABLE");
-            }
-        }
-        if purpose.is_none()
-            && self
-                .index
-                .iter()
-                .any(|r| r.implementation && extra.contains(&r.id) && !self.granted.contains(&r.id))
-        {
-            return Err("IMPLEMENTATION_QUESTION_REQUIRED");
-        }
-        self.commit(extra, purpose.as_deref().unwrap_or("按需补读"), json!({}))
+        self.read_request(request)
     }
-
     pub fn finish(&mut self, answer: &mut Value) -> Result<()> {
         if self.awaiting {
             return Err("RESTATE_REQUIRED");

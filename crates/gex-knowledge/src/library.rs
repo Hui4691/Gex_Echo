@@ -10,6 +10,9 @@ pub fn version(library: &Value) -> Result<String> {
     if let Some(frame) = library.get("frame_trial") {
         fields.push(frame)
     }
+    if let Some(policy) = library.get("research") {
+        fields.push(policy)
+    }
     hash(&json!(fields))
 }
 pub fn timestamp(time: SystemTime) -> String {
@@ -308,6 +311,7 @@ pub fn snapshot(
     let index = root.join(".gex/knowledge.json");
     check_path(&index)?;
     let mut selected = vec![];
+    let mut registered = vec![];
     let mut granted = BTreeSet::new();
     let mut seen = BTreeSet::new();
     if index.try_exists().map_err(|_| "SOURCE_UNAVAILABLE")? {
@@ -322,6 +326,7 @@ pub fn snapshot(
                 return Err("DUPLICATE_RESOURCE");
             }
             if row["type"] == "implementation" {
+                registered.push(row.clone());
                 let mut allow = false;
                 for token in grants.iter().collect::<BTreeSet<_>>() {
                     if id == token || row["path"] == *token {
@@ -357,6 +362,9 @@ pub fn snapshot(
         }
     }
     let mut library = json!({"project":project,"entries":entries,"pack":specialties(project)?,"frame_trial":trial});
+    if let Some(info) = crate::research::freeze(root, &registered, project)? {
+        library["research"] = info;
+    }
     library["version"] = json!(version(&library)?);
     Ok(library)
 }

@@ -147,7 +147,7 @@ Today the handoff uses files. Generating tool-specific directories, synchronizin
 
 ## Quick start
 
-Download [v0.0.8](https://github.com/Hui4691/Gex_Echo/releases/tag/v0.0.8) for Linux x64. Follow the [installation guide](docs/install-rust.md) to verify and extract the ZIP.
+Download [v0.0.9](https://github.com/Hui4691/Gex_Echo/releases/tag/v0.0.9) for Linux x64. Follow the [installation guide](docs/install-rust.md) to verify and extract the ZIP.
 
 To build from source on Linux or Apple silicon Macs, install stable Rust and a C compiler and run these commands from the repository root.
 

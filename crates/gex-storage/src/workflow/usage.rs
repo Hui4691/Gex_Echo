@@ -37,7 +37,7 @@ fn summarize(task: &str, rows: Vec<Value>) -> Value {
                 let reads: Vec<_> = selected
                     .iter()
                     .copied()
-                    .filter(|r| r["action"] == "READ")
+                    .filter(|r| matches!(r["action"].as_str(), Some("READ" | "SEARCH" | "OPEN")))
                     .collect();
                 gate_totals["read_requests"] = totals(&reads);
             } else {

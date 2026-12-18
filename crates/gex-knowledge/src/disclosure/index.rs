@@ -191,7 +191,14 @@ impl Scope {
             "先辨明真实对象与行为，歧义影响范围先提问。仅在触发条件成立时补读专项，核对不适用条件。知识按摘要、规则、原始依据逐层补读。标明引文位置、日期和环境，冲突并列。过期或待核内容不能作结论。关键证据不足说明缺失、影响和补证动作。".to_owned()+if modern{guidance()}else{""}
         };
         self.base["guidance"] = json!(guide);
-        let deferred = if gate == 1 { builtins()? } else { json!({}) };
+        if let Some(info) = lib.get("research") {
+            self.enable_research(info, gate, role)?;
+        }
+        let deferred = if gate == 1 && lib.get("research").is_none() {
+            builtins()?
+        } else {
+            json!({})
+        };
         for (name, method) in pack["methods"].as_object().ok_or("STALE_BINDING")? {
             if !name.starts_with(&format!("{role}/")) || method == &deferred[name] {
                 continue;

@@ -21,6 +21,7 @@ skills/product-architecture/SKILL.md
 skills/product-investigation/SKILL.md
 skills/project-onboarding/SKILL.md
 skills/requirement-analysis/SKILL.md
+skills/research.json
 standards/README.md
 standards/forms-states-and-copy.md
 standards/page-and-container.md

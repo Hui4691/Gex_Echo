@@ -82,6 +82,7 @@ impl Workflow {
         let source = object(&self.db, text(&issued["source"])?)?;
         let phase = text(&issued["lease"]["phase"])?;
         let mut prior = vec![];
+        let mut excerpts = vec![];
         let mut approved = vec![];
         for a in self.chain(task)? {
             if a.gate >= head.gate {
@@ -89,9 +90,35 @@ impl Workflow {
             }
             prior.push(object(&self.db, text(&a.body["W"]["candidate"])?)?);
             approved.push(a.packet.is_some());
+            // Only the same phase of an approved ancestor can nominate
+            // locations. Never copy its text, rationale or other model output.
+            if source["library"].get("research").is_some()
+                && source["library"]["frame_trial"] == false
+                && a.state == "APPROVED"
+                && a.packet.is_some()
+                && let Some(key) = a.body[phase]["evidence"].as_str()
+            {
+                let proof = object(&self.db, key)?;
+                if proof["source"] == issued["source"]
+                    && proof["phase"] == phase
+                    && let Some(reads) = proof["usage"]["reads"].as_array()
+                {
+                    for r in reads {
+                        if r["origin"] == "research"
+                            && r["action"] == "OPEN"
+                            && matches!(r["kind"].as_str(), Some("wiki" | "code"))
+                        {
+                            excerpts.push(json!({"gate":a.gate,"id":r["id"],"start":r["start"],"end":r["end"],"hash":r["hash"]}));
+                        }
+                    }
+                }
+            }
         }
         let mut ctx = json!({"source":source,"view":issued["view"],"gate":head.gate,"phase":phase,
             "prior":prior,"approved":approved,"decisions":self.decisions_for(task,&head)?});
+        if !excerpts.is_empty() {
+            ctx["prior_excerpts"] = json!(excerpts);
+        }
         if phase == "R2" {
             ctx["candidate"] = object(&self.db, text(&issued["view"]["candidate"])?)?;
             ctx["disposition"] = head.body["W"]["disposition"].clone();
