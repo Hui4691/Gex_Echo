@@ -91,6 +91,15 @@ pub struct Workflow {
 }
 
 impl Workflow {
+    /// The G1 lab is deliberately unavailable on local and board deployments.
+    pub fn trial_routes(&self) -> Checked<&Value> {
+        ensure(
+            self.scope == "offline/g1" && self.routes["reviewer"]["harness"] == "pi",
+            "WRONG_DEPLOYMENT",
+        )?;
+        Ok(&self.routes)
+    }
+
     /// The caller authorizes the database path and supplies the platform boot identity.
     pub fn open(db: Connection, profile: Value, routes: Value, boot: &str) -> Checked<Self> {
         let scope = text(&profile["scope"])?.to_owned();
@@ -105,7 +114,10 @@ impl Workflow {
                 matches!(
                     routes[key]["harness"].as_str(),
                     Some("codex" | "claude-code")
-                ),
+                ) || (scope == "offline/g1"
+                    && key == "reviewer"
+                    && routes[key]["harness"] == "pi"
+                    && routes["worker"]["harness"] == "codex"),
                 "UNKNOWN_HARNESS",
             )?;
             let path = routes[key]["binary"]

@@ -10,6 +10,21 @@ pub(super) fn invoke(
     deadline: Instant,
     cancel: &AtomicBool,
 ) -> Result<Vec<u8>> {
+    stream(cmd, payload, deadline, cancel, None)
+}
+
+#[cfg(unix)]
+type LineHandler<'a> = &'a mut dyn FnMut(&[u8]) -> Result<bool>;
+
+#[cfg(unix)]
+pub(super) fn stream(
+    cmd: &mut Command,
+    payload: &[u8],
+    deadline: Instant,
+    cancel: &AtomicBool,
+    mut line: Option<LineHandler<'_>>,
+) -> Result<Vec<u8>> {
+    let mut offset = 0;
     use rustix::{
         fs::{OFlags, fcntl_getfl, fcntl_setfl},
         process::{Pid, Signal, WaitId, WaitIdOptions, kill_process_group, waitid},
@@ -76,7 +91,7 @@ pub(super) fn invoke(
                     Err(_) => return Err(BLOCKED),
                 }
             }
-            if sent >= payload.len() {
+            if sent >= payload.len() && line.is_none() {
                 stdin.take();
             }
         }
@@ -85,7 +100,18 @@ pub(super) fn invoke(
                 Ok(0) => eof = true,
                 Ok(n) => {
                     check(bytes.len() + n <= 16 * 1024 * 1024)?;
+                    let old = bytes.len();
                     bytes.extend_from_slice(&buf[..n]);
+                    if let Some(handle) = line.as_mut() {
+                        for (i, b) in bytes[old..].iter().enumerate() {
+                            if *b == b'\n' {
+                                if handle(&bytes[offset..old + i])? {
+                                    stdin.take();
+                                }
+                                offset = old + i + 1;
+                            }
+                        }
+                    }
                     advanced = true;
                 }
                 Err(e) if matches!(e.kind(), ErrorKind::Interrupted | ErrorKind::WouldBlock) => {}
@@ -102,6 +128,7 @@ pub(super) fn invoke(
         if let Some(status) = &exit {
             check(status.exit_status() == Some(0) && sent == payload.len())?;
             if eof {
+                check(line.is_none() || offset == bytes.len())?;
                 return Ok(bytes);
             }
         }

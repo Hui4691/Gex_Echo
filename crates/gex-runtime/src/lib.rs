@@ -1,6 +1,8 @@
 //! Invoke one projected prompt in a fresh client session. Only the trusted
 //! host supplies routes, credentials, media and the request binding.
 mod meter;
+#[cfg(target_os = "linux")]
+pub mod pi;
 pub mod preview;
 mod process;
 pub mod protocol;

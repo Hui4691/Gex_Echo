@@ -1,0 +1,106 @@
+//! Explicit offline G1 only. Fixed worker draft, normal host lease and output
+//! checks. The caller cannot inject a reviewer result or request an approval.
+use super::*;
+use gex_runtime::pi::Route;
+use std::sync::atomic::AtomicBool;
+
+pub struct Trial<'a> {
+    pub flow: &'a Workflow,
+    pub route: Route<'a>,
+    pub cancel: &'a AtomicBool,
+    pub fixed: &'a Value,
+}
+impl Trial<'_> {
+    pub fn routes(route: &Route, fixed: &Value, cancel: &AtomicBool) -> Result<Value> {
+        let probe = route.probe(cancel)?;
+        Ok(
+            json!({"worker":{"harness":"codex","binary":route.worker,"family":route.worker_family,"fixed":hash(fixed)?},
+        "reviewer":{"harness":"pi","binary":route.binary,"capabilities":probe}}),
+        )
+    }
+    fn infer(&self, call: &Invocation) -> Result<(Value, Value)> {
+        let ctx = &call.context;
+        let phase = text(&ctx["phase"])?;
+        check_gate(ctx, call)?;
+        let mut scope = Scope::new(ctx)?;
+        let mut trail = vec![];
+        for i in 0..scope.max_turns() {
+            self.flow
+                .renew(call.lease(), now()?, 600)
+                .map_err(|e| e.code())?;
+            let prompt = encode(scope.render(), Encoding::Prompt).map_err(|_| "INVALID_JSON")?;
+            let binding = hash(&json!([
+                call.manifest,
+                sha256(prompt.as_bytes()),
+                i,
+                hash(&json!(trail))?
+            ]))?;
+            let (mut answer, mut proof) = if phase == "W" {
+                let body = self.fixed.to_string();
+                (
+                    self.fixed.clone(),
+                    json!({"run_id":binding,"binding":binding,"harness":"codex","phase":"W","prompt_sha256":sha256(prompt.as_bytes()),"text_sha256":sha256(body.as_bytes()),"fixed":true}),
+                )
+            } else {
+                let response = self.route.run(phase, &prompt, &binding, self.cancel)?;
+                let p = response.evidence;
+                if p["phase"] != phase
+                    || p["binding"] != binding
+                    || p["prompt_sha256"] != sha256(prompt.as_bytes())
+                    || p["text_sha256"] != sha256(response.text.as_bytes())
+                {
+                    return Err("RUN_MISMATCH");
+                }
+                (decode(response.text.as_bytes())?, p)
+            };
+            proof["fixture_only"] = json!(true);
+            proof["meter"]["prompt_bytes"] = json!(prompt.len());
+            proof["meter"]["action"] = answer["verdict"].clone();
+            if matches!(answer["verdict"].as_str(), Some("READ" | "SEARCH" | "OPEN")) {
+                scope.expand(&answer)?;
+                trail.push(proof);
+            } else {
+                scope.finish(&mut answer)?;
+                proof["usage"] = scope.usage();
+                proof["previous"] = json!(trail);
+                return Ok((answer, proof));
+            }
+        }
+        Err("READ_BUDGET")
+    }
+    pub fn step(&self, task: &str) -> Result<Value> {
+        if self.flow.trial_routes().map_err(|e| e.code())?
+            != &Self::routes(&self.route, self.fixed, self.cancel)?
+        {
+            return Err("WRONG_DEPLOYMENT");
+        }
+        let call = match self
+            .flow
+            .begin_call(task, now()?, &preview::VERSION, projection::project)
+            .map_err(|e| e.code())?
+        {
+            Started::Ready(c) => c,
+            Started::Paused(s) => return Ok(s),
+        };
+        let run = || {
+            let (answer, proof) = self.infer(&call)?;
+            let (output, objects) = output::check(&call.context, answer)?;
+            let mut status = self
+                .flow
+                .finish_call(&call, output, proof.clone(), &objects, now()?)
+                .map_err(|e| e.code())?;
+            status["trial"] = proof;
+            Ok(status)
+        };
+        match run() {
+            Ok(st) => Ok(st),
+            Err(e) => self.flow.suspend(&call, e, now()?).map_err(|e| e.code()),
+        }
+    }
+}
+fn check_gate(ctx: &Value, call: &Invocation) -> Result<()> {
+    if ctx["gate"] != 1 || !call.media.is_empty() {
+        return Err("PI_G1_TEXT_ONLY");
+    }
+    Ok(())
+}
