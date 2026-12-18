@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Additional Linux checks. Never patch or replace the reference checkout.
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/.."
+case "${1:-all}" in
+  all|parity|entry) ;;
+  *) echo "usage: scripts/check-paired [all|parity|entry]" >&2; exit 2 ;;
+esac
+reference=265b203f127bea1f3a8664653b14e83d1b6163ea
+archive=$(mktemp -d /tmp/gex-paired.XXXXXXXX)
+trap 'rm -rf -- "$archive"' EXIT
+git archive "$reference" -- gex_echo mcp tests | tar -x -C "$archive"
+(
+  cd "$archive"
+  sha256sum --check <<'HASHES'
+6150acea21619e4716a2aabcab7175cb83a47cc62b0dbcb38b570f8167be09bf  tests/release_smoke.py
+f4e8cbff475420450a222c89d7e95d792b769e13dd1668d6f25f8e7a69b14642  tests/test_rust_runtime.py
+978a9ff817ee8462c2a99681e4cd52357dbd491ff4a42d8d380380552938d7d6  tests/test_rust_board.py
+55894a9daea5972158d2f8887170a166c0bb89f11949b1b29ec1e41df5a8f668  tests/board_client.py
+239e4f7130e5e1f441a21f911bb50a9bcc50458f6875bac61a595fb79c769f4d  tests/test_rust_engine.py
+f906555b97ba0b0de36e29ef3ee387e51fe2b4028857e149ef32440079d7c8f2  tests/test_rust_learning.py
+004feffc3064dad2b8064e25e9de9cf8b93af6a8e0ed4326d9d1e0b4cc4b73ae  tests/test_rust_evaluation.py
+82176220ce3964f85d3f3e1ab16a2619468b02f6fb532f7188960c1fced499e3  gex_echo/routes.py
+HASHES
+)
+# The simulator writes an executable shebang. Expose the interpreter via
+# a path with no spaces even if the checkout or virtualenv contains them.
+ln -s "$(python -c 'import sys; print(sys.prefix)')" "$archive/py"
+python="$archive/py/bin/python"
+"$python" -c 'assert __debug__'
+target=$(realpath -m "${CARGO_TARGET_DIR:-target}")
+cargo build --locked --workspace --features pi-runtime --bin gex-rs --example client
+# Keep the pair stable even if later tests build the default feature set.
+mkdir -p "$archive/debug/examples"
+cp "$target/debug/gex-rs" "$archive/debug/"
+cp "$target/debug/examples/client" "$archive/debug/examples/"
+export CARGO_TARGET_DIR="$archive" PYTHONPATH="$archive:$archive/tests"
+if [[ ${1:-all} != parity ]]; then
+  "$python" -B tests/paired_runtime.py
+  "$python" -B tests/paired_board.py
+fi
+if [[ ${1:-all} != entry ]]; then
+  touch "$archive/scratch-only"
+  git ls-files -z -- gex_echo mcp skills standards templates core | tar --null -T - -cf - | tar -xf - -C "$archive"
+  "$python" -B tests/upgrade_review_fixture.py "$archive"
+  mapping="$PWD/tests/paired_mapping.py"
+  export PYTHONPATH="$archive:$archive/tests:$PWD/tests"
+  cd "$archive"
+  "$python" -B "$mapping"
+  PM_VERIFY_BROWSER=1 "$python" -B -m unittest -v test_rust_engine test_rust_learning test_rust_evaluation
+fi

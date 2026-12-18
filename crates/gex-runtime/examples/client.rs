@@ -58,12 +58,19 @@ fn run() -> Result<Value> {
     Ok(json!({"text":result.text,"evidence":result.evidence}))
 }
 
-fn main() {
+fn main() -> std::process::ExitCode {
+    #[cfg(all(target_os = "linux", feature = "pi-runtime"))]
+    if let Some(exit) = gex_runtime::pi::gateway_entry() {
+        return exit;
+    }
     match run() {
-        Ok(value) => println!("{value}"),
+        Ok(value) => {
+            println!("{value}");
+            std::process::ExitCode::SUCCESS
+        }
         Err(code) => {
             eprintln!("{code}");
-            std::process::exit(1)
+            std::process::ExitCode::FAILURE
         }
     }
 }

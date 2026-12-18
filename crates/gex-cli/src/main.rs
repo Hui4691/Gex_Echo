@@ -243,15 +243,8 @@ fn run(cli: Cli) -> Result<(), String> {
 
 fn main() -> ExitCode {
     #[cfg(all(target_os = "linux", feature = "pi-runtime"))]
-    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("gateway")) {
-        if std::env::current_exe().ok().as_deref() != Some(std::path::Path::new("/trial")) {
-            return ExitCode::FAILURE;
-        }
-        return if gex_runtime::pi::gateway().is_ok() {
-            ExitCode::SUCCESS
-        } else {
-            ExitCode::FAILURE
-        };
+    if let Some(exit) = gex_runtime::pi::gateway_entry() {
+        return exit;
     }
     let result = if std::env::var_os("MULTICA_TOKEN").is_some()
         && std::path::Path::new(".multica/daemon_task_context.json").is_file()

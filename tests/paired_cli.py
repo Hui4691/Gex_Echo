@@ -131,7 +131,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             raise
 
 
-_EXPECTED = {
+REVIEW_STOPS = {
     1: (4,),
     2: (2, 4),
     4: (1, 2, 3, 4),
@@ -139,7 +139,7 @@ _EXPECTED = {
 
 
 def verify_reviews(reviews, start, run, counts):
-    if type(reviews) is not int or reviews not in _EXPECTED:
+    if type(reviews) is not int or reviews not in REVIEW_STOPS:
         raise ValueError("reviews must be 1, 2 or 4")
 
     status = start()
@@ -147,7 +147,7 @@ def verify_reviews(reviews, start, run, counts):
     assert all(key in status for key in ("state", "gate", "card", "rev"))
     card = status["card"]
 
-    for gate in _EXPECTED[reviews]:
+    for gate in REVIEW_STOPS[reviews]:
         assert status == run("status")
         assert status["state"] == "HUMAN", str(status)[:360]
         assert status["gate"] == gate
@@ -208,7 +208,7 @@ def start_with_outage(command, reviewer_socket, counts, first_gate):
     return final
 
 
-def pair(root, binary, stack, reviews=4):
+def deployment(root, stack, reviews):
     home = root / "home"
     home.mkdir(mode=0o700)
 
@@ -250,8 +250,31 @@ def pair(root, binary, stack, reviews=4):
         routes.write_text(json.dumps(v))
         routes.chmod(0o600)
 
+    save(config)
+    return home, tools, routes, env, project, need, servers, config, save
+
+
+def pair(root, binary, stack, reviews=4):
+    home, tools, routes, env, project, need, servers, config, save = deployment(
+        root, stack, reviews
+    )
     if binary is None:
-        save(config)
+        # Only expose the browser launcher and its helpers to the tested
+        # executable. Python belongs to the fixture process, outside its PATH.
+        for name in (
+            "which",
+            "google-chrome",
+            "google-chrome-stable",
+            "chromium",
+            "chromium-browser",
+            "readlink",
+            "dirname",
+            "mkdir",
+            "touch",
+            "cat",
+        ):
+            if path := shutil.which(name):
+                (tools / name).symlink_to(path)
         print("READY", flush=True)
         assert sys.stdin.readline().strip() == "finish"
         assert [len(s.calls) for s in servers.values()] == [4, 9]
@@ -278,6 +301,7 @@ def pair(root, binary, stack, reviews=4):
         assert not rc, (args, err)
         return json.loads(out)
 
+    routes.unlink()
     del env["GEX_AGENT_ROUTES"]
     assert "PI_ROUTE_REQUIRED" in command("doctor")[2]
     env["GEX_AGENT_ROUTES"] = str(routes)

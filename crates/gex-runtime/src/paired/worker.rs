@@ -63,9 +63,14 @@ fn command(w: &Value, home: &Path) -> Result<Command> {
     Ok(cmd)
 }
 
-pub(super) fn probe(w: &Value, cancel: &AtomicBool) -> Result<()> {
+pub(super) fn probe(w: &Value, cancel: &AtomicBool, deadline: Instant) -> Result<()> {
     let tmp = tempfile::tempdir().map_err(|_| BLOCKED)?;
-    let version = transport(command(w, tmp.path())?.arg("--version"), b"", 6, cancel)?;
+    let version = process::invoke(
+        command(w, tmp.path())?.arg("--version"),
+        b"",
+        deadline.min(Instant::now() + Duration::from_secs(6)),
+        cancel,
+    )?;
     if version.trim_ascii() != b"codex-cli 0.177.4" {
         return Err("WORKER_VERSION");
     }
@@ -167,6 +172,6 @@ pub(super) fn invoke(
     let mut nonce = [0; 16];
     getrandom::fill(&mut nonce).map_err(|_| BLOCKED)?;
     let evidence = json!({"phase":"W","harness":"codex","binding":binding,"run_id":format!("{:032x}",u128::from_le_bytes(nonce)),
-        "prompt_sha256":sha256(prompt.as_bytes()),"text_sha256":sha256(text.as_bytes()),"image_sha256":hashes,"meter":meter});
+        "profile_sha256":sha256(tmp.path().as_os_str().as_encoded_bytes()),"prompt_sha256":sha256(prompt.as_bytes()),"text_sha256":sha256(text.as_bytes()),"image_sha256":hashes,"meter":meter});
     Ok(Reply { text, evidence })
 }

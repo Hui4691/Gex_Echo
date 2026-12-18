@@ -1,0 +1,127 @@
+"""Paired Linux build, actual board watcher and local Multica command simulator."""
+
+import sys
+import tempfile
+from contextlib import ExitStack
+from pathlib import Path
+from uuid import uuid4
+
+from paired_cli import REVIEW_STOPS, deployment
+from test_rust_board import Watcher
+
+
+def verify_rounds(w, reviews, counts):
+    """Check every reply against the current notification on the same card."""
+    previous_rev = 0
+    previous_notification = next(reversed(w.state["sent"].values()))
+    for gate in REVIEW_STOPS[reviews]:
+        stop = w.wait()
+        assert (stop["state"], stop["gate"]) == ("HUMAN", gate)
+        assert stop["card"] == "mc_" + w.issue and stop["rev"] > previous_rev
+        expected = (gate, 2 * gate + int(gate == 4))
+        assert counts() == expected
+        sent_before = dict(w.state["sent"])
+        current_notification = next(reversed(sent_before.values()))
+        assert current_notification != previous_notification
+        invalid = [
+            {"author_id": str(uuid4())},
+            {"revision": 2},
+            {"source_task_id": "tool"},
+            {"parent_id": None},
+            {"parent_id": previous_notification},
+            {"author_type": "agent", "author_id": w.state["card"]["creator_id"]},
+        ]
+        for fields in invalid:
+            w.comment("通过", **fields)
+        assert w.cli() == stop
+        assert w.state["sent"] == sent_before and counts() == expected
+        w.comment("通过")
+        after = w.cli()
+        assert after["card"] == stop["card"] and after["rev"] > stop["rev"]
+        assert counts() == expected
+        print("accepted", gate, after["state"], flush=True)
+        previous_rev = stop["rev"]
+        previous_notification = current_notification
+    assert after["state"] == "CLOSED" and w.state["card"]["status"] == "done"
+    assert w.cli()["state"] == "IDLE" and counts() == (4, 9)
+    return after
+
+
+def attach(w, reviews, stack):
+    """Use only the checkout simulator for board traffic, never a user profile."""
+    temp = stack.enter_context(tempfile.TemporaryDirectory())
+    _, _, routes, env, _, need, servers, cfg, _ = deployment(Path(temp), stack, reviews)
+    assert (w.fx.bin / "multica").is_file() and (
+        w.home / ".local/bin/multica"
+    ).is_file()
+    w.env.update(GEX_AGENT_ROUTES=str(routes), PATH=f"{w.fx.bin}:{env['PATH']}")
+    for name in ["codex", "claude"]:
+        (w.fx.bin / name).write_text('#!/bin/sh\n: >"$0.called"\nexit 1\n')
+    w.config["review_count"] = reviews
+    w.state["card"]["description"] = need
+
+    def counts():
+        for name in ["codex", "claude"]:
+            assert not (w.fx.bin / (name + ".called")).exists()
+        assert not any(server.errors for server in servers.values())
+        return tuple(len(s.calls) for s in servers.values())
+
+    stack.callback(counts)
+    return cfg, counts
+
+
+def exercise(reviews):
+    with ExitStack() as stack:
+        w = Watcher()
+        stack.callback(w.doCleanups)
+        w.setUp()
+        cfg, counts = attach(w, reviews, stack)
+        card = w.state["card"]
+        card.update(creator_type="agent", creator_id=str(uuid4()))
+        card["requester_id"] = w.owner
+        for change in (
+            {"requester_id": None},
+            {"requester_id": str(uuid4())},
+            {"project_id": str(uuid4())},
+            {"assignee_type": "agent", "assignee_id": str(uuid4())},
+        ):
+            w.state["card"] = dict(card, **change)
+            w.save()
+            assert w.cli()["state"] == "IDLE"
+            assert not w.state["sent"] and counts() == (0, 0)
+        w.state["card"] = card
+        w.save()
+        st = w.cli()
+        print(st["state"], st.get("detail"), counts(), flush=True)
+        assert st["state"] == "PLAN", str(st)[:360]
+        endpoint = Path(cfg["reviewer"]["socket"])
+        backup = endpoint.with_suffix(".paused")
+        endpoint.rename(backup)
+        try:
+            blocked = w.cli()
+            print(blocked["state"], blocked.get("detail"), counts(), flush=True)
+            assert (
+                blocked["state"] == "BLOCKED_RUNTIME"
+                and blocked["detail"] == "PI_ENDPOINT"
+            )
+            assert w.cli() == blocked
+        finally:
+            backup.rename(endpoint)
+        assert counts() == (1, 0)
+        assert len(w.state["sent"]) == 1 and "Pi" in w.state["comments"][-1]["content"]
+        w.comment("重试", author_id=str(uuid4()))
+        assert w.cli() == blocked and counts() == (1, 0)
+        w.comment("重试")
+        resumed = w.cli()
+        print(resumed["state"], resumed.get("detail"), counts(), flush=True)
+        assert resumed["state"] == "PLAN" and resumed["rev"] > blocked["rev"]
+        final = verify_rounds(w, reviews, counts)
+        assert len(list(Path(final["folder"]).glob("*.zip"))) == 1
+        print("PASS board", reviews, counts(), "CLOSED", flush=True)
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise SystemExit("Assertions required")
+    for n in map(int, sys.argv[1:]) if sys.argv[1:] else (4, 2, 1):
+        exercise(n)

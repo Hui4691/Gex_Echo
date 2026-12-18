@@ -202,3 +202,19 @@ Linux 隔离验证入口 worker_audit 只核对一次串行 Codex exec 事件，
 - 每个进程只挂自己的本地 Responses 网关端点。网关负责上游鉴权和服务商核验，需要另行提供。此构建沿用宿主披露，客户端没有通用工具。R1 的输入独立于工作稿，R2 另起进程。G3 经浏览器核验后传图，G4 另有盲复述。
 - doctor 检查本机文件、套接字和客户端版本。image_declared 表示声明，image_verified、provider_verified 保持 false。检查不发推理请求，不能证明远端可用、模型身份、视觉效果或资费。配置改变时禁止原地续跑。
 - 在仓库根运行 `python3 -B tests/paired_cli.py /绝对路径/gex-rs 4`，末尾分别用 1、2、4 测试签认次数，需要上述客户端、Node 及 ego-browser。测试仅用临时项目和本地合成响应，覆盖断线重试、过期回复、四关、截图、盲复述和旧端零调用。另跑 `cargo test --locked --workspace --features pi-runtime` 验证重启、看板锁、备份恢复和交付验真。默认构建仍须完整运行历史兼容检查。
+
+### Linux 候选构建与历史合同
+
+在已装好兼容测试依赖的 Python 3.11 以上虚拟环境中运行 `scripts/check-paired`。PATH 需要前述客户端、浏览器与 Node。只用本地模拟网关和模拟看板。默认构建另跑 `scripts/check-compat`，两组结果有重叠。
+
+基准为 [v0.0.2 对应源码](https://github.com/Hui4691/Gex_Echo/tree/265b203f127bea1f3a8664653b14e83d1b6163ea)。脚本核对历史文件摘要后仅在临时副本替换客户端。缺失基准、替换位置不唯一或业务测试方法变化均应停止。
+
+| 原检查 | 候选构建的对应检查 |
+|---|---|
+| test_rust_runtime.py 的 doctor 和 harness | `scripts/check-paired entry` 用 paired_runtime.py 核对 Codex 与 Pi 的版本、模型、事件、角色、凭据隔离和禁用工具。原有五项保留对应方法，另查缺失与伪装的客户端、错误模型和计量。无宿主密钥透传。 |
+| 长输入、图片、清理和超时 | 核对输入、文本与图片摘要，按进程检查临时目录清理和子进程退出。版本探测计入调用总时限。隔离回执记录新目录的摘要，材料加载清单保持未知，不能据此声明正式盲评。 |
+| test_rust_engine.py、test_rust_learning.py、test_rust_evaluation.py | `scripts/check-paired parity` 用 paired_mapping.py 迁移模拟器安装、环境与路由指纹。模拟客户端使用原题的应答及故障分支，核对 10、5、6 个方法的语法树后执行。 |
+| test_rust_board.py | entry 复用原看板夹具，核对代建来源、错误项目与负责人、过时和非本人签认、验收端断线重试。三种确认频次均检查 4 次工作请求、9 次独立验收请求和唯一归档。 |
+| release_smoke.py | 先核对历史脚本摘要。对同一解压出的 Linux 可执行文件，设 `GEX_TEST_BINARY` 运行 `cargo test --locked --release -p gex-cli --features pi-runtime --test portable`，再执行 `python3 -B tests/paired_cli.py "$GEX_TEST_BINARY" 4`。前者在空 HOME 和无 Python 的运行 PATH 下检查重启、核签、还原和渲染。后者检查真实客户端、协议、请求数与旧端零调用。Python 仅供测试夹具使用。 |
+
+通过以上本地测试仍须独立核实供应商、迁移、正式流水线及真实业务验收。

@@ -7,6 +7,8 @@ mod tools;
 pub use tools::{Handler, TOOLS};
 mod gateway;
 pub use gateway::gateway;
+#[cfg(feature = "pi-runtime")]
+pub use gateway::gateway_entry;
 const BAD: &str = "PI_PROTOCOL";
 const ID: &str = "PI_MODEL_MISMATCH";
 
@@ -120,9 +122,17 @@ impl Route<'_> {
         Ok(command)
     }
     pub fn probe(&self, cancel: &AtomicBool) -> Result<Value> {
+        self.probe_until(cancel, Instant::now() + Duration::from_secs(5))
+    }
+    pub(crate) fn probe_until(&self, cancel: &AtomicBool, deadline: Instant) -> Result<Value> {
         self.validate()?;
         let home = tempfile::tempdir().map_err(|_| BLOCKED)?;
-        let version = transport(self.isolated(home.path())?.arg("--version"), b"", 5, cancel)?;
+        let version = process::invoke(
+            self.isolated(home.path())?.arg("--version"),
+            b"",
+            deadline.min(Instant::now() + Duration::from_secs(5)),
+            cancel,
+        )?;
         if version.trim_ascii() != b"1.4.0" {
             return Err("PI_VERSION");
         }
@@ -152,6 +162,7 @@ impl Route<'_> {
         dispatch: Option<(bool, &'a mut Handler<'a>)>,
         images: &[&[u8]],
     ) -> Result<Reply> {
+        let started = Instant::now();
         self.validate()?;
         if !images.is_empty() && !self.images {
             return Err("PI_IMAGE_UNAVAILABLE");
@@ -230,14 +241,13 @@ impl Route<'_> {
         let request = format!("{message}\n");
         let mut session = events::Stream::new(&id, self);
         let mut seen_media = images.is_empty();
-        let started = Instant::now();
         process::stream(
             &mut cmd,
             request.as_bytes(),
             started + self.timeout,
             cancel,
             Some(&mut |line| {
-                let event = decode(line)?;
+                let event = decode(line).map_err(|_| BAD)?;
                 if event["type"] == "message_end"
                     && event["message"]["role"] == "user"
                     && !images.is_empty()
@@ -276,7 +286,7 @@ impl Route<'_> {
         let (text, meter) = session.finish()?;
         let evidence = json!({"phase":phase,"binding":binding,"harness":"pi","run_id":id,
             "prompt_sha256":sha256(prompt.as_bytes()),"text_sha256":sha256(text.as_bytes()),
-            "image_sha256":hashes,"elapsed_ms":started.elapsed().as_millis(),"meter":meter});
+            "image_sha256":hashes,"profile_sha256":sha256(tmp.path().as_os_str().as_encoded_bytes()),"elapsed_ms":started.elapsed().as_millis(),"meter":meter});
         Ok(Reply { text, evidence })
     }
 }

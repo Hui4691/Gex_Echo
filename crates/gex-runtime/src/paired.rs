@@ -56,7 +56,11 @@ pub fn doctor() -> Result<Value> {
     let reviewer = checked(&pair)?;
     let cancel = AtomicBool::new(false);
     reviewer.probe(&cancel)?;
-    worker::probe(&pair["worker"], &cancel)?;
+    worker::probe(
+        &pair["worker"],
+        &cancel,
+        Instant::now() + Duration::from_secs(6),
+    )?;
     Ok(
         json!({"codex":true,"pi":true,"worker":pair["worker"]["model"],
         "reviewer":reviewer.model,"family":reviewer.family,"image_declared":reviewer.images,
@@ -72,28 +76,33 @@ pub(super) fn run(
     timeout: Duration,
     images: &[&[u8]],
 ) -> Result<Reply> {
+    let start = Instant::now();
+    let deadline = start.checked_add(timeout).ok_or(BLOCKED)?;
     if *client.routes != active_routes()? {
         return Err("ROUTE_CHANGED");
     }
     let pair = client.routes;
     let reviewer = checked(pair)?;
-    let start = Instant::now();
     let mut reply = match phase {
         "W" => {
-            worker::probe(&pair["worker"], client.cancel)?;
+            worker::probe(&pair["worker"], client.cancel, deadline)?;
             worker::invoke(
                 &pair["worker"],
                 client.cancel,
                 prompt,
                 binding,
-                start.checked_add(timeout).ok_or(BLOCKED)?,
+                deadline,
                 images,
             )?
         }
         "R1" | "R2" => {
             let mut r = reviewer;
-            r.probe(client.cancel)?;
-            r.timeout = r.timeout.min(timeout.saturating_sub(start.elapsed()));
+            let end = deadline.min(start + r.timeout);
+            r.probe_until(client.cancel, end)?;
+            r.timeout = end
+                .checked_duration_since(Instant::now())
+                .filter(|s| !s.is_zero())
+                .ok_or("RUNTIME_TIMEOUT")?;
             let answer = r.run_media(phase, prompt, binding, client.cancel, None, images)?;
             let meter = &answer.evidence["meter"];
             if meter["model"] != r.model
@@ -109,6 +118,22 @@ pub(super) fn run(
     };
     if *pair != active_routes()? {
         return Err("ROUTE_CHANGED");
+    }
+    // A fresh profile is observable, a complete list of what the CLI loaded
+    // is not. Keep formal evaluation ineligible until it can be proven.
+    if client.isolated {
+        let profile = reply.evidence["profile_sha256"].as_str().ok_or(BLOCKED)?;
+        let receipt = digest(&json!([
+            "paired-v1",
+            profile,
+            phase,
+            binding,
+            reply.evidence["prompt_sha256"],
+            reply.evidence["run_id"]
+        ]))
+        .map_err(|_| BLOCKED)?;
+        reply.evidence["isolation"] = json!({"home":profile,"isolated":true,"loaded":null,
+            "evidence":receipt});
     }
     let actor = &pair[if phase == "W" { "worker" } else { "reviewer" }];
     reply.evidence["transport"] = json!("paired-v1");

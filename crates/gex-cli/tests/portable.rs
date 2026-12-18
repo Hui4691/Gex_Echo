@@ -104,6 +104,12 @@ fn booking_with_restarts_and_verified_delivery() {
         assert_eq!(ready.trim(), "READY");
         (child, server)
     };
+    #[cfg(feature = "pi-runtime")]
+    for directory in [bin.clone(), route_root.join("bin")] {
+        for name in ["python", "python3"] {
+            assert!(!directory.join(name).try_exists().unwrap());
+        }
+    }
     let call = |args: &[&str]| {
         let mut cmd = Command::new(&binary);
         cmd.current_dir(&project)
@@ -114,13 +120,7 @@ fn booking_with_restarts_and_verified_delivery() {
         cmd.env("GEX_AGENT_ROUTES", route_root.join("agents.json"))
             .env(
                 "PATH",
-                env::join_paths([
-                    bin.as_path(),
-                    &route_root.join("bin"),
-                    Path::new("/usr/bin"),
-                    Path::new("/bin"),
-                ])
-                .unwrap(),
+                env::join_paths([bin.as_path(), &route_root.join("bin")]).unwrap(),
             );
         #[cfg(windows)]
         cmd.env("USERPROFILE", &home)
