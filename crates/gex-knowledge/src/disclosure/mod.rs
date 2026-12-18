@@ -321,15 +321,18 @@ impl Scope {
             }
             let mut submission = json!({"restatement":request});
             if !questions.is_empty() {
-                let resolved = if self.compare_handoff {
-                    r#"{"status":"resolved","file":"交付文件名","quote":"此文件内的一段连续原文","reason":"如何解决此问题"}。quote 只逐字复制，不加书名、引号或解释"#
+                if self.compare_handoff {
+                    let resolved = r#"{"status":"resolved","file":"交付文件名","quote":"此文件内的一段连续原文","reason":"如何解决此问题"}。quote 只逐字复制，不加书名、引号或解释"#;
+                    submission["contract"] = json!(format!(
+                        r#"{}逐项核对 restatement.open_questions。影响交付的缺口 REVISE 或 NEEDS_INPUT。PASS 顶层增加 question_checks，按顺序使用 Q1、Q2 等作为键。非阻断项填 {{"status":"minor","reason":"不影响实现和验收的具体理由"}}。已解决项填 {resolved}。"#,
+                        text(&self.base["contract"])?
+                    ));
                 } else {
-                    r#"{"status":"resolved","reason":"交付件原文引句"}"#
-                };
-                submission["contract"] = json!(format!(
-                    r#"{}逐项核对 restatement.open_questions。影响交付的缺口 REVISE 或 NEEDS_INPUT。PASS 顶层增加 question_checks，按顺序使用 Q1、Q2 等作为键。非阻断项填 {{"status":"minor","reason":"不影响实现和验收的具体理由"}}。已解决项填 {resolved}。"#,
-                    text(&self.base["contract"])?
-                ));
+                    submission["contract"] = json!(format!(
+                        r#"{}逐项核对 restatement.open_questions。影响交付的缺口 REVISE 或 NEEDS_INPUT。PASS 顶层增加 question_checks，按顺序使用 Q1、Q2 等作为键。每项填 {{"status":"resolved","reason":"交付件原文引句"}} 或{{"status":"minor","reason":"不影响实现和验收的具体理由"}}。"#,
+                        text(&self.base["contract"])?
+                    ));
+                }
             }
             self.commit(self.granted.clone(), "必读", submission)?;
             self.awaiting = false;
