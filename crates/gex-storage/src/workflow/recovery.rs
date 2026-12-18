@@ -9,6 +9,59 @@ impl Workflow {
                 && self.routes["reviewer"]["harness"] == "pi",
             "WRONG_DEPLOYMENT",
         )?;
+        self.lab_copy()
+    }
+
+    /// Transition a synthetic legacy deployment to a new reviewer on a disposable
+    /// single-task clone. No capability to modify an installed ledger.
+    pub fn cutover_lab(
+        &self,
+        task: &str,
+        generation: i64,
+        routes: Value,
+        now: i64,
+    ) -> Checked<Self> {
+        ensure(
+            self.scope == "offline/review"
+                && self.db.path() == Some("")
+                && self.routes["reviewer"]["harness"] == "claude-code"
+                && self.routes["reviewer"]["fixture"] == true
+                && routes["worker"] == self.routes["worker"]
+                && routes["reviewer"]["harness"] == "pi"
+                && routes["reviewer"]["fixture"] == true
+                && routes["reviewer"].get("sample_gate").is_none()
+                && !self
+                    .db
+                    .prepare("SELECT 1 FROM task WHERE id<>?")?
+                    .exists([task])?,
+            "WRONG_DEPLOYMENT",
+        )?;
+        let head = self.head(task)?;
+        ensure(head.generation == generation, "STALE")?;
+        ensure(
+            !matches!(head.state.as_str(), "CLOSED" | "TRIAL_ENDED"),
+            "ARCHIVE_ONLY",
+        )?;
+        let mut next = self.lab_copy()?;
+        let target = Self::open(
+            Connection::open_in_memory()?,
+            self.profile.clone(),
+            routes,
+            "cutover-test",
+        )?;
+        next.db.execute_batch("CREATE TEMP TABLE retired_review(task TEXT NOT NULL,gen INTEGER NOT NULL,seal TEXT NOT NULL,old_route TEXT NOT NULL,new_route TEXT NOT NULL,PRIMARY KEY(task,gen))")?;
+        next.db.execute(
+            "INSERT INTO temp.retired_review SELECT task,gen,seal,?,? FROM attempt",
+            params![self.fingerprint, target.fingerprint],
+        )?;
+        next.routes = target.routes;
+        next.fingerprint = target.fingerprint;
+        let status = next.restart_review_lab(task, generation, now)?;
+        ensure(status["state"] == "PLAN", "BAD_CHAIN")?;
+        validate(&next.db)?;
+        Ok(next)
+    }
+    fn lab_copy(&self) -> Checked<Self> {
         let mut db = Connection::open_in_memory()?;
         rusqlite::backup::Backup::new(&self.db, &mut db)?.run_to_completion(
             128,
@@ -65,6 +118,10 @@ impl Workflow {
             self.db.execute("INSERT INTO projection SELECT task,?,k,version FROM projection WHERE task=? AND gen=?",params![fresh.generation,task,old.generation])?;
             self.update(task,&fresh,"PLAN")?;
             self.db.execute("INSERT INTO reviewer_restart VALUES(?,?,?,?)",params![task,old_gen,head.seal,fresh.generation])?;
+            if self.db.table_exists(Some("temp"),"retired_review")?{
+                let changed=self.db.execute("UPDATE deployment SET routes=? WHERE singleton=1 AND routes IN (SELECT old_route FROM temp.retired_review WHERE new_route=?)",params![self.fingerprint,self.fingerprint])?;
+                ensure(changed==1,"ROUTES_CHANGED")?;
+            }
             self.event(task,now,"独立验收重新制定计划")?;
             validate(&self.db)?;
             self.status_inner(task)

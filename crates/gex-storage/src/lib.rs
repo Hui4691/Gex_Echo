@@ -105,7 +105,7 @@ fn validate(db: &Connection) -> Checked<Value> {
     {
         return Err(Failure("WRONG_DEPLOYMENT"));
     }
-    let attempts = verify_attempts(db, &routes)?;
+    let attempts = verify_attempts(db, &routes, &scope)?;
     let objects = verify_objects(db)?;
     let tasks = task_heads(db, &scope)?;
     verify_parents(db)?;
@@ -127,7 +127,7 @@ fn verify_objects(db: &Connection) -> Checked<u64> {
     Ok(count)
 }
 
-fn verify_attempts(db: &Connection, routes: &str) -> Checked<u64> {
+fn verify_attempts(db: &Connection, routes: &str, scope: &str) -> Checked<u64> {
     // Include superseded generations. A restored task may have an earlier head.
     let mut stmt = db.prepare(
         "SELECT a.task, a.gen, a.gate, a.retries, a.body, a.seal, t.id
@@ -145,7 +145,17 @@ fn verify_attempts(db: &Connection, routes: &str) -> Checked<u64> {
         }
         let body: Value = serde_json::from_str(&row.get::<_, String>(4)?).map_err(|_| CHANGED)?;
         if body["routes_hash"] != routes {
-            return Err(Failure("ROUTES_CHANGED"));
+            // Only this connection's transient copy has a host-created manifest.
+            // Disk snapshots, new attempts and altered seals never qualify.
+            let historical=scope=="offline/review" && db.path()==Some("") &&
+                db.table_exists(Some("temp"),"retired_review")? &&
+                db.prepare("SELECT 1 FROM temp.retired_review r JOIN main.attempt a USING(task,gen,seal)
+                  WHERE r.task=? AND r.gen=? AND r.old_route=? AND r.new_route=?
+                  AND (a.valid=0 OR (a.state='APPROVED' AND a.head=0))")?
+                .exists(rusqlite::params![task,generation,body["routes_hash"].as_str().ok_or(CHANGED)?,routes])?;
+            if !historical {
+                return Err(Failure("ROUTES_CHANGED"));
+            }
         }
         let input = json!([SCOPE, task, generation, gate, retries, body]);
         if digest(&input).map_err(|_| CHANGED)? != row.get::<_, String>(5)? {

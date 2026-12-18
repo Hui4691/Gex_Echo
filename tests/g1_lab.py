@@ -186,7 +186,7 @@ for i, field in enumerate(("current", "feasibility"), 1):
         id=f"A{i}", base="T1", claim=claim, source="row1", quote=claim,
         kind="verified", step="核实需求出处", expected="有明确依据", actual="本人原文确认",
     ))
-if sys.argv[1:] in (["four"], ["recover-four"]):
+if sys.argv[1:] in (["four"], ["recover-four"], ["cutover2"], ["cutover3"], ["archive4"]):
     import pi_four
 
     tools, reqs, wire = False, [], []
@@ -194,7 +194,13 @@ if sys.argv[1:] in (["four"], ["recover-four"]):
     recovery=sys.argv[1]=="recover-four"
     if recovery:
         answers=answers[:4]+answers[2:4]+answers[4:5]+answers[4:6]+answers[5:]
-    pi_four.run(Path(tmpdir.name), reqs, recovery)
+    if sys.argv[1][-1].isdigit():
+        gate=int(sys.argv[1][-1])
+        pi_four.legacy_fixture(Path(tmpdir.name),answers)
+        answers=answers[(gate-1)*2:(gate-1)*2+2]
+        pi_four.run(Path(tmpdir.name),reqs,True,gate)
+    else:
+        pi_four.run(Path(tmpdir.name), reqs, recovery)
     server.shutdown()
     sys.exit(0)
 for mode in sys.argv[1:] or ["P0"]:

@@ -40,17 +40,48 @@ def prepare(root, fixture):
     return review
 
 
-def run(root, requests, recovery=False):
+def legacy_fixture(root, answers):
+    # Populate a synthetic historical receipt chain with a named protocol stub.
+    # The executable named claude stays a failing sentinel throughout.
+    shutil.copy2(root / "bin/codex",root / "bin/legacy-demo")
+    state=root / "responses"
+    (state / "legacy-demo").write_text("0")
+    for i,answer in enumerate(answers):
+        envelope=dict(type="result",subtype="success",num_turns=1,is_error=False,result=json.dumps(answer))
+        (state / f"legacy-demo-{i}").write_text(json.dumps(envelope))
+
+
+def run(root, requests, recovery=False, legacy=None):
     env = dict(HOME=str(root), PATH=f"{root}/bin:/usr/bin:/bin",
                TEST_PI=os.path.realpath(shutil.which("pi")))
     if recovery:
         env["TEST_RECOVERY"]="1"
+    if legacy:
+        env["TEST_LEGACY_GATE"]=str(legacy)
     (root / "bin/ego-browser").symlink_to(shutil.which("ego-browser"))
     (root / "bin/node").symlink_to(shutil.which("node"))
     binary = Path(os.environ["CARGO_TARGET_DIR"]) / "debug/examples/pi_workflow"
     p = subprocess.run([binary], cwd=root, env=env, capture_output=True,
                        text=True, timeout=160)
     print(p.stdout, p.stderr, len(requests), flush=True)
+    if legacy:
+        assert p.returncode==0 and not (root / "bin/claude.called").exists()
+        assert (root / "responses/legacy-demo").read_text().strip()==str({2:4,3:5,4:9}[legacy])
+        assert (root / "responses/codex").read_text().strip()==str(legacy)
+        if legacy==4:
+            assert "archive read only" in p.stdout and not requests
+            return
+        assert f"cutover G{legacy} verified" in p.stdout and len(requests)==2
+        for stage,req in zip(("R1","R2"),requests):
+            payload=json.loads(req["input"][1]["content"][0]["text"])
+            assert payload["gate"]==legacy and payload["phase"]==stage
+            assert ("candidate" in payload)==(stage=="R2")
+            if stage=="R1":
+                assert payload["prior_rules"] and "plan" not in payload
+            if stage=="R2" and legacy==3:
+                data=base64.b64decode(req["input"][1]["content"][1]["image_url"].split(",")[1])
+                assert hashlib.sha256(data).hexdigest()==payload["prototype_screenshot"]["sha256"]
+        return
     assert p.returncode == 0 and "synthetic CLOSED" in p.stdout
     assert (root / "responses/codex").read_text().strip() == "4"
     assert not (root / "bin/claude.called").exists()

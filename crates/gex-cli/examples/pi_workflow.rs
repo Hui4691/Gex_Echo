@@ -41,12 +41,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         routes["reviewer"]["fixed_plan"] = json!(env::var("TEST_FIXED_PLAN").as_deref() == Ok("1"));
         routes["reviewer"]["sample_capabilities"] = route.flash_sample().probe(&cancel)?;
     }
+    let legacy = env::var("TEST_LEGACY_GATE")
+        .ok()
+        .map(|s| s.parse::<u8>())
+        .transpose()?;
+    let mut origin = routes.clone();
+    if let Some(gate) = legacy {
+        if !recovery || sample.is_some() || !matches!(gate, 2..=4) {
+            return Err("BAD_CUTOVER".into());
+        }
+        origin["reviewer"] =
+            json!({"harness":"claude-code","fixture":true,"binary":home.join("bin/legacy-demo")});
+    }
     let profile =
         json!({"scope":"offline/review","actors":["local"],"skills":policy_versions("v1")?});
     let flow = Workflow::open(
         rusqlite::Connection::open_in_memory()?,
         profile,
-        routes.clone(),
+        origin.clone(),
         "lab",
     )?;
     let source = json!({"workflow":"v2","product_version":gex_engine::review_version(),"method_versions":policy_versions("v2")?,
@@ -56,7 +68,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let engine = Engine {
         flow: &flow,
         client: Client {
-            routes: &routes,
+            routes: &origin,
             isolated: true,
             cancel: &cancel,
         },
@@ -73,10 +85,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 return Err("FAILED_GATE".into());
             }
             if recovery
+                && legacy.is_none_or(|v| v == gate)
                 && ((gate == 2 && expected == "HUMAN") || (gate == 3 && expected == "REVIEW"))
             {
                 let generation = st["generation"].as_i64().ok_or("GEN")?;
-                let copy = flow.recovery_lab()?;
+                let copy = if legacy.is_some() {
+                    assert!(
+                        flow.cutover_lab(task, generation - 1, routes.clone(), now()?)
+                            .is_err()
+                    );
+                    flow.cutover_lab(task, generation, routes.clone(), now()?)?
+                } else {
+                    flow.recovery_lab()?
+                };
                 let fresh = copy.restart_review_lab(task, generation, now()?)?;
                 assert_eq!(fresh["gate"], gate);
                 assert_eq!(fresh["state"], "PLAN");
@@ -107,6 +128,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 assert_eq!(copy.status("local", task)?["rev"], renewed["rev"]);
                 assert_eq!(flow.status("local", task)?["generation"], generation);
                 println!("recovered G{gate} with new review, old reply fenced");
+                if legacy.is_some() {
+                    assert_eq!(flow.status("local", task)?, st);
+                    println!("cutover G{gate} verified");
+                    return Ok(());
+                }
             }
         }
         let st = flow.status("local", task)?;
@@ -133,6 +159,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if recovery {
         let closed = flow.status("local", task)?;
+        if legacy.is_some() {
+            assert!(
+                matches!(flow.cutover_lab(task,closed["generation"].as_i64().ok_or("GEN")?,routes,now()?),Err(e) if e.code()=="ARCHIVE_ONLY")
+            );
+            assert_eq!(flow.status("local", task)?, closed);
+            println!("archive read only");
+            return Ok(());
+        }
         let copy = flow.recovery_lab()?;
         assert_eq!(
             copy.restart_review_lab(task, closed["generation"].as_i64().ok_or("GEN")?, now()?)?,
