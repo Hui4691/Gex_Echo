@@ -1,8 +1,4 @@
-<p align="center">
-  <img src="docs/figures/gex-echo-logo.png" alt="Gex Echo 猫头鹰标志" width="160" height="160">
-</p>
-
-# Gex Echo
+# <img src="docs/figures/gex-echo-logo.png" alt="" width="32" height="32" align="absmiddle"> Gex Echo
 
 **面向复杂业务系统的 AI 产品设计与决策框架**
 

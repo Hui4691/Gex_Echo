@@ -1,8 +1,4 @@
-<p align="center">
-  <img src="docs/figures/gex-echo-logo.png" alt="Gex Echo owl logo" width="160" height="160">
-</p>
-
-# Gex Echo
+# <img src="docs/figures/gex-echo-logo.png" alt="" width="32" height="32" align="absmiddle"> Gex Echo
 
 **An AI-powered product design and decision framework for complex business systems.**
 
