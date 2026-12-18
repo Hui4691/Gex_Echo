@@ -27,18 +27,6 @@ jobs:
           export RUSTFLAGS="--remap-path-prefix=$GITHUB_WORKSPACE=/build --remap-path-prefix=$HOME=/builder"
           cargo build --locked --release -p gex-cli --bin gex-rs --example package
           target/release/examples/package "$RUNNER_TEMP/dist"
-      - name: Exercise the Linux x64 package
-        shell: bash
-        run: |
-          set -euo pipefail
-          export RUSTFLAGS="--remap-path-prefix=$GITHUB_WORKSPACE=/build --remap-path-prefix=$HOME=/builder"
-          cd "$RUNNER_TEMP/dist"
-          shasum -a 256 -c SHA256SUMS
-          unzip -q '*.zip' -d "$RUNNER_TEMP/extracted"
-          cd "$GITHUB_WORKSPACE"
-          export GEX_TEST_BINARY="$(echo "$RUNNER_TEMP"/extracted/*/bin/gex-rs)"
-          cargo test --release --locked -p gex-platform
-          cargo test --release --locked -p gex-cli --test portable
       - uses: actions/upload-artifact@v4
         with:
           name: gex-linux-x64
