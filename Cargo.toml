@@ -1,0 +1,15 @@
+[workspace]
+members = ["crates/gex-core", "crates/gex-storage", "crates/gex-cli"]
+resolver = "3"
+
+[workspace.package]
+version = "2.0.0-alpha.1"
+edition = "2024"
+license = "Apache-2.0"
+
+[workspace.dependencies]
+gex-core = { path = "crates/gex-core" }
+gex-storage = { path = "crates/gex-storage" }
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde_json = { version = "1", features = ["float_roundtrip", "arbitrary_precision"] }
+sha2 = "0.10"
