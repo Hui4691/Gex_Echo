@@ -187,3 +187,104 @@ fn restore_replays_owner_stops_and_rejects_changed_or_truncated_history() {
     let fresh = FastLab::open(&wrong, Policy::Both, Reviews::Each).unwrap();
     assert!(fresh.restore(f.history(), f.pin()).is_err());
 }
+
+#[test]
+fn scope_change_after_range_confirmation_requires_fresh_owner_receipt() {
+    let new = || FastLab::open(&local(), Policy::Both, Reviews::Final).unwrap();
+    let mut f = new();
+    f.submit(&f.version.clone(), &packet(true)).unwrap();
+    f.owner(&f.version.clone(), "range").unwrap();
+    let mut change = packet(false);
+    change["draft"]["scope_changed"] = json!(true);
+    change.as_object_mut().unwrap().remove("review");
+    f.submit(&f.version.clone(), &change).unwrap();
+    assert_eq!(f.state(), State::ScopeDecision);
+    let mut resumed = new().restore(f.history(), f.pin()).unwrap();
+    let pin = resumed.pin().to_owned();
+    for old in ["range", "  range "] {
+        assert_eq!(resumed.owner(&pin, old), Err("STALE"));
+        assert_eq!(resumed.pin(), pin);
+    }
+    resumed.owner(&pin, "scope").unwrap();
+    assert_eq!(resumed.state(), State::Standard(1));
+    assert_eq!(
+        new()
+            .restore(resumed.history(), resumed.pin())
+            .unwrap()
+            .state(),
+        State::Standard(1)
+    );
+}
+
+#[test]
+fn invalid_scope_flags_cannot_silently_continue() {
+    for role in ["draft", "review"] {
+        let mut f = FastLab::open(&local(), Policy::Both, Reviews::Final).unwrap();
+        let mut q = packet(true);
+        q[role]["scope_changed"] = json!("true");
+        q["review"]["draft"] = json!(digest(&q["draft"]).unwrap());
+        assert!(f.submit(&f.version.clone(), &q).is_err());
+        assert_eq!(f.state(), State::F1);
+        assert!(f.history().is_empty());
+    }
+}
+
+#[test]
+fn owner_receipt_reuse_is_stale_and_new_id_delivers() {
+    let mut f = FastLab::open(&local(), Policy::Both, Reviews::Final).unwrap();
+
+    let pin = f.pin().to_owned();
+    assert_eq!(f.submit(&pin, &packet(true)), Ok(()));
+
+    let pin = f.pin().to_owned();
+    assert_eq!(f.owner(&pin, "x"), Ok(()));
+
+    let pin = f.pin().to_owned();
+    assert_eq!(f.submit(&pin, &packet(false)), Ok(()));
+
+    let pin = f.pin().to_owned();
+    let state = f.state();
+    let history = f.history().to_vec();
+    assert_eq!(f.owner(&pin, "x"), Err("STALE"));
+    assert_eq!(f.state(), state);
+    assert_eq!(f.pin(), pin.as_str());
+    assert_eq!(f.history(), history.as_slice());
+
+    let pin = f.pin().to_owned();
+    assert_eq!(f.owner(&pin, "y"), Ok(()));
+    assert_eq!(f.state(), State::Delivered);
+}
+
+#[test]
+fn unbound_stale_review_does_not_trigger_scope_decision() {
+    let mut f = FastLab::open(&local(), Policy::Both, Reviews::Final).unwrap();
+
+    let pin = f.pin().to_owned();
+    let mut stale = packet(true);
+    stale["review"]["draft"] = json!("wrong");
+    stale["review"]["scope_changed"] = json!(true);
+    assert_eq!(f.submit(&pin, &stale), Err("UNBOUND_REVIEW"));
+    assert_eq!(f.history().len(), 0);
+
+    let pin = f.pin().to_owned();
+    let mut valid = packet(true);
+    valid["review"]["scope_changed"] = json!(true);
+    assert_eq!(f.submit(&pin, &valid), Ok(()));
+    assert_eq!(f.state(), State::ScopeDecision);
+}
+
+#[test]
+fn restore_rejects_replayed_receipt_even_with_matching_event_digest() {
+    let new = || FastLab::open(&local(), Policy::Both, Reviews::Final).unwrap();
+    let mut f = new();
+    let mut first = packet(true);
+    first["simulation_owner_receipt"] = json!("real");
+    f.submit(&f.version.clone(), &first).unwrap();
+    f.owner(&f.version.clone(), "real").unwrap();
+    f.submit(&f.version.clone(), &packet(false)).unwrap();
+    f.owner(&f.version.clone(), "final").unwrap();
+    let mut history = f.history().to_vec();
+    history[3]["body"]["simulation_owner_receipt"] = json!("real");
+    let head = digest(&history[3]).unwrap();
+    assert!(matches!(new().restore(&history, &head), Err("STALE")));
+}

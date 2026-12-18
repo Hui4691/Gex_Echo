@@ -96,6 +96,7 @@ pub struct FastLab {
     version: String,
     history: Vec<Value>,
     disclosed: BTreeSet<String>,
+    owner_receipts: BTreeSet<String>,
 }
 
 impl FastLab {
@@ -135,6 +136,7 @@ impl FastLab {
             version: digest(&json!([body, policy == Policy::Both, standard.count()]))
                 .map_err(|_| "BAD_SOURCE")?,
             history: vec![],
+            owner_receipts: BTreeSet::new(),
         })
     }
     pub fn state(&self) -> State {
@@ -176,7 +178,14 @@ impl FastLab {
         let first = self.state == State::F1;
         let w = &packet["draft"];
         let r = &packet["review"];
-        if w["scope_changed"] == true || r["scope_changed"] == true {
+        if [w, r]
+            .iter()
+            .any(|part| part.get("scope_changed").is_some_and(|v| !v.is_boolean()))
+        {
+            return Err("INVALID_SCOPE");
+        }
+        // W may stop before review. An R2 scope objection must refer to this draft.
+        if w["scope_changed"] == true && r.is_null() {
             return self.record(State::ScopeDecision, packet);
         }
         if text(&r["reason"]).is_err()
@@ -185,6 +194,9 @@ impl FastLab {
             || r["draft"] != digest(w).map_err(|_| "BAD_SOURCE")?
         {
             return Err("UNBOUND_REVIEW");
+        }
+        if w["scope_changed"] == true || r["scope_changed"] == true {
+            return self.record(State::ScopeDecision, packet);
         }
         if w["impact"] != "local" || r["impact"] != "local" || r["verdict"] != "PASS" {
             // Only a separately signed standard G1 can ever move the restart past G1.
@@ -257,7 +269,12 @@ impl FastLab {
         Ok(self)
     }
     pub fn owner(&mut self, pin: &str, record: &str) -> Result<()> {
-        if pin != self.pin() || record.trim().is_empty() {
+        // Only host-generated confirmation events consume a receipt. A draft
+        // cannot reserve an identifier by injecting a similarly named field.
+        if pin != self.pin()
+            || record.trim().is_empty()
+            || self.owner_receipts.contains(record.trim())
+        {
             return Err("STALE");
         }
         let next = match self.state {
@@ -266,7 +283,9 @@ impl FastLab {
             State::ScopeDecision => State::Standard(1),
             _ => return Err("NO_CONFIRMATION"),
         };
-        self.record(next, &json!({"simulation_owner_receipt":record}))
+        self.record(next, &json!({"simulation_owner_receipt":record}))?;
+        self.owner_receipts.insert(record.trim().to_owned());
+        Ok(())
     }
 }
 
