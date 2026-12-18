@@ -1,8 +1,8 @@
-# Gex Echo v0.0.2 · Linux x86_64
+# Gex Echo · Rust
 
 ## 安装与试用
 
-从同一 Release 下载 Rust 压缩包和 `SHA256SUMS`。在下载目录执行下列命令。解压后的目录是完整安装，保留其中的模板、技能与许可文件。
+[v0.0.2](https://github.com/Hui4691/gex-echo-community/releases/tag/v0.0.2) 提供 Linux x86_64 的 tar.gz 和 `SHA256SUMS`。在下载目录执行下列命令。解压后的目录是完整安装，保留其中的模板、技能与许可文件。
 
 ```sh
 sha256sum -c SHA256SUMS
@@ -12,6 +12,8 @@ export PATH="$GEX_ROOT/bin:$PATH"
 gex-rs --version
 gex-rs doctor
 ```
+
+从源码构建的 ZIP 按目标平台命名。用同目录的 `SHA256SUMS` 校验，解压到独立目录，将其中的 `bin` 加入 PATH。运行 `gex-rs --version` 和 `gex-rs doctor` 检查安装。
 
 在新的业务目录试用。以下步骤只初始化项目、登记需求和查看进度。
 
@@ -29,7 +31,9 @@ gex-rs status
 
 ## Install and try it
 
-Download the Rust archive and checksum from the same release. Run the first shell block in the download directory. Keep the extracted folder intact. Run the second block to create a sample project and inspect its first task. These steps require no Python or model account.
+For the v0.0.2 Linux x86_64 release, download the Rust archive and checksum together. Run the first shell block in the download directory. Keep the extracted folder intact. Run the second block to create a sample project and inspect its first task. These steps require no Python or model account.
+
+For a native ZIP, verify SHA256SUMS, extract it separately and add its bin folder to PATH. Check the installation with `gex-rs --version` and `gex-rs doctor`.
 
 For real work, configure Codex CLI and Claude Code before running `gex-rs run`. Selected context is sent to the configured model providers. Interactive checks also need Ego Browser. Use `gex-rs --help` for commands and `gex-rs board --help` for optional board integration. Only enable a board watcher after authorizing the external client to read requests and post notices.
 

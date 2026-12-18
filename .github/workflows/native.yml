@@ -1,9 +1,9 @@
 name: Native Rust checks
 on:
   push:
-    branches: ['feat/rust-platforms']
+    branches: ['feat/rust-platforms', 'main']
   pull_request:
-    paths: ['Cargo.*', 'crates/**', '.github/workflows/native.yml', 'tests/release_smoke.py']
+    paths: ['Cargo.*', 'crates/**', '.github/workflows/native.yml', 'gex_echo/**']
 permissions:
   contents: read
 jobs:
@@ -28,16 +28,5 @@ jobs:
           uname -sm
           rustup toolchain install stable --profile minimal
           cargo test --locked -p gex-platform
-      - name: Build the native launcher
-        run: cargo build --locked -p gex-cli
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.13'
       - name: Verify four gates with Rust clients on an isolated PATH
-        run: |
-          set -euo pipefail
-          stage="$RUNNER_TEMP/native-test"
-          mkdir -p "$stage/gex-echo-community-native/bin"
-          cp target/debug/gex-rs "$stage/gex-echo-community-native/bin/"
-          COPYFILE_DISABLE=1 tar -czf "$stage/check.tar.gz" -C "$stage" gex-echo-community-native
-          python -B tests/release_smoke.py "$stage/check.tar.gz"
+        run: cargo test --locked -p gex-cli --test portable

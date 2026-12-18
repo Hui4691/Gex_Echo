@@ -126,11 +126,11 @@ Gex Echo 把这些交接放在同一条需求里。**工作 Agent 设计方案�
 
 | 模块 | 职责与扩展边界 |
 | --- | --- |
-| [终端](gex_echo/local.py)与 [Multica 看板](gex_echo/multica.py) | 接收需求、呈现待审稿和交付文件。新渠道需要保留项目、原任务、回复人与通知版本的对应关系。 |
-| [流程调度](gex_echo/engine.py)与[状态管理](gex_echo/flow.py) | 调用角色、检查结果、执行返修和审批。模型给出判断，程序校验身份、版本与状态。 |
-| [资料披露](gex_echo/disclosure.py)与[角色方法](gex_echo/skills/) | 按项目、角色和关卡组织资料。工作端可以读取获准的个人偏好，验收端依据业务事实判断。 |
-| [模型客户端](gex_echo/routes.py)与[交互验证](gex_echo/preview/) | 默认由 Codex CLI 起草、Claude Code 验收。Ego Browser 回放界面操作并记录可见结果。实际权限、数据写入和第三方接口仍需在目标环境联调。 |
-| [交付组装](gex_echo/assembly.py)与[文件校验](gex_echo/delivery.py) | 连接规则、场景、页面与验收用例，校验文件、图源和交付版本。 |
+| [终端](crates/gex-cli/src/local.rs)与 [Multica 看板](crates/gex-cli/src/board/multica.rs) | 接收需求、呈现待审稿和交付文件。新渠道需要保留项目、原任务、回复人与通知版本的对应关系。 |
+| [流程调度](crates/gex-engine/src/lib.rs)与[状态管理](crates/gex-storage/src/workflow/mod.rs) | 调用角色、检查结果、执行返修和审批。模型给出判断，程序校验身份、版本与状态。 |
+| [资料披露](crates/gex-knowledge/src/disclosure/mod.rs)与[角色方法](gex_echo/skills/) | 按项目、角色和关卡组织资料。工作端可以读取获准的个人偏好，验收端依据业务事实判断。 |
+| [模型客户端](crates/gex-runtime/src/lib.rs)与[交互验证](gex_echo/preview/) | 默认由 Codex CLI 起草、Claude Code 验收。Ego Browser 回放界面操作并记录可见结果。实际权限、数据写入和第三方接口仍需在目标环境联调。 |
+| [交付组装](crates/gex-core/src/checks/compose.rs)与[文件校验](crates/gex-delivery/src/lib.rs) | 连接规则、场景、页面与验收用例，校验文件、图源和交付版本。 |
 
 更多实现细节见[工作流与数据约定](docs/engineering-contracts.md)和[中英文图源](docs/figures/README.md)。
 
@@ -147,28 +147,28 @@ Gex Echo 可以为开发 Agent 提供上游输入。产品团队先确认业务�
 
 ## 快速开始
 
-在 Linux 上克隆仓库后，从源码根目录执行。使用系统 Python 3.13 或 3.14，离线测试用模拟角色，无需模型账号。
+在 Linux 或 macOS 上，从仓库根目录执行。需要 Rust 稳定版和本机 C 编译器。也可直接下载 [Linux x86_64 安装包](https://github.com/Hui4691/gex-echo-community/releases/tag/v0.0.2)，按[安装说明](docs/install-rust.md)操作。
 
 ```bash
-/usr/bin/python3 -m venv .venv
-.venv/bin/python -m pip install -r gex_echo/requirements.txt
-.venv/bin/python -B -m unittest discover -s gex_echo/tests -t .
-export PATH="$PWD/scripts:$PATH"
-gex --help
+cargo test --locked -p gex-cli --test portable
+cargo build --release --locked -p gex-cli
+export PATH="$PWD/target/release:$PATH"
+gex-rs --help
+gex-rs doctor
 ```
 
-真实任务默认由 Codex CLI 起草，Claude Code 验收。分别安装并登录后，用 `.venv/bin/python -B -m gex_echo.runtime` 检查客户端。交互回放还需要 Node.js、Chromium 和 Ego Browser。
+真实任务默认由 Codex CLI 起草，Claude Code 验收。分别安装并登录后运行 `gex-rs doctor` 检查客户端。Linux 交互回放还需要 Node.js、Chromium 和 Ego Browser。
 
 进入源码之外的业务项目目录，准备好 UTF-8 需求文件，再执行以下命令。初始化时可加 `--reviews 2` 或 `--reviews 1` 调整最低确认次数。
 
 ```bash
-gex init --name "项目名称"
-gex new "需求标题" --file requirement.md
-gex run
-gex status
+gex-rs init --name "项目名称"
+gex-rs new "需求标题" --file requirement.md
+gex-rs run
+gex-rs status
 ```
 
-查看本版文件后，用 `gex reply 任务ID 修订号 '回复内容'` 回复，任务 ID 和修订号取自当前通知。回复含义见[本人决定](#本人决定)。
+查看本版文件后，用 `gex-rs reply 任务ID 修订号 '回复内容'` 回复，任务 ID 和修订号取自当前通知。回复含义见[本人决定](#本人决定)。
 
 ### 初始化个人与项目记忆
 
@@ -183,7 +183,7 @@ gex status
 
 - 本地项目用 `.gex/` 保存任务记录，默认交付目录为 `deliveries/`。请在业务仓库中忽略这两个目录。真实任务会将选中的上下文发送给模型服务。
 - [Multica 看板](deploy/board.example.json) 与终端共用四关逻辑，分别保存任务记录。看板服务会收到评论和附件。将配置放在 `~/.local/share/gex-echo-community/board/board.json`，按安装位置调整[服务文件](deploy/)。
-- [MCP 入口](mcp/server.py) 独立管理项目登记、记忆和审批。启用前，在源码根目录运行 `.venv/bin/python -m pip install -r mcp/requirements.txt`。
+- [MCP 入口](crates/gex-cli/src/mcp.rs)通过标准输入输出工作。项目管理使用 `gex-rs --project <安装目录> mcp`，任务处理使用 `gex-rs --project <项目目录> mcp task`。
 
 ## 许可证
 

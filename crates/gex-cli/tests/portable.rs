@@ -1,0 +1,116 @@
+//! Exercise a real standalone executable with only two local, synthetic model clients on PATH.
+use gex_core::sha256;
+use serde_json::{Value, json};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    process::{Command, Output},
+};
+
+fn clients(root: &Path) -> PathBuf {
+    let bin = root.join("bin");
+    fs::create_dir(&bin).unwrap();
+    let executable = |name: &str| bin.join(format!("{name}{}", env::consts::EXE_SUFFIX));
+    let compiler = env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+    assert!(
+        Command::new(compiler)
+            .args(["--edition=2024", "tests/fixtures/client.rs", "-o"])
+            .arg(executable("codex"))
+            .status()
+            .unwrap()
+            .success()
+    );
+    fs::copy(executable("codex"), executable("claude")).unwrap();
+    let responses = root.join("responses");
+    fs::create_dir(&responses).unwrap();
+    let data: Value = serde_json::from_str(include_str!("fixtures/booking.json")).unwrap();
+    for name in ["codex", "claude"] {
+        fs::write(responses.join(name), "0").unwrap();
+        for (index, row) in data[name].as_array().unwrap().iter().enumerate() {
+            let text = row.to_string();
+            let message = if name == "codex" {
+                format!(
+                    "{}\n{}",
+                    json!({"type":"item.completed","item":{"type":"agent_message","text":text}}),
+                    json!({"type":"turn.completed"})
+                )
+            } else {
+                json!({"type":"result","subtype":"success","num_turns":1,"is_error":false,"result":text}).to_string()
+            };
+            fs::write(responses.join(format!("{name}-{index}")), message).unwrap();
+        }
+    }
+    bin
+}
+
+fn success(result: Output) -> Vec<u8> {
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    result.stdout
+}
+
+#[test]
+fn booking_with_restarts_and_verified_delivery() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let bin = clients(&root);
+    let project = root.join("试用 project");
+    let home = root.join("empty");
+    fs::create_dir(&project).unwrap();
+    fs::create_dir(&home).unwrap();
+    let binary =
+        env::var_os("GEX_TEST_BINARY").unwrap_or_else(|| env!("CARGO_BIN_EXE_gex-rs").into());
+    let call = |args: &[&str]| {
+        let mut cmd = Command::new(&binary);
+        cmd.current_dir(&project)
+            .env_clear()
+            .env("PATH", &bin)
+            .env("HOME", &home);
+        #[cfg(windows)]
+        cmd.env("USERPROFILE", &home)
+            .env("TEMP", &root)
+            .env("TMP", &root)
+            .env("SystemRoot", env::var_os("SystemRoot").unwrap());
+        cmd.args(args).output().unwrap()
+    };
+    let run = |args: &[&str]| -> Value { serde_json::from_slice(&success(call(args))).unwrap() };
+    assert_eq!(run(&["doctor"]), json!({"codex":true,"claude":true}));
+    success(call(&["init"]));
+    assert!(!call(&["init"]).status.success());
+    run(&[
+        "new",
+        "预约",
+        "--body",
+        "访客提交预约，值班员需要避免重复占用。",
+    ]);
+    let mut state = run(&["run"]);
+    for gate in 1..=4 {
+        assert_eq!(state["state"], "HUMAN", "{state}");
+        assert_eq!(state["gate"], gate);
+        assert_eq!(run(&["status"]), state);
+        let card = state["card"].as_str().unwrap();
+        let rev = state["rev"].to_string();
+        state = run(&["reply", card, &rev, "通过"]);
+    }
+    assert_eq!(state["state"], "CLOSED");
+    let folder = Path::new(state["folder"].as_str().unwrap());
+    let files: Vec<_> = fs::read_dir(folder)
+        .unwrap()
+        .map(|row| row.unwrap().path())
+        .filter(|file| file.extension().is_some_and(|x| x == "zip"))
+        .collect();
+    assert_eq!(files.len(), 1);
+    let name = files[0].to_str().unwrap();
+    let hash = sha256(&fs::read(name).unwrap());
+    let check = run(&["verify", "--archive", name, "--sha256", &hash, "--render"]);
+    assert_eq!(check["gates"], 4);
+    assert_eq!(check["approvals"], 4);
+    assert!(
+        !call(&["verify", "--archive", name, "--sha256", &"0".repeat(64)])
+            .status
+            .success()
+    );
+}

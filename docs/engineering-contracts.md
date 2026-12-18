@@ -4,10 +4,10 @@
 
 | 操作 | 维护入口 | 必须保持的行为 |
 | --- | --- | --- |
-| 发起需求 | [board.py](../gex_echo/board.py)、[service.py](../gex_echo/service.py) | 任务绑定输入版本。后续更新不能悄悄替换已确认依据。 |
-| 生成与核对 | [engine.py](../gex_echo/engine.py)、[disclosure.py](../gex_echo/disclosure.py)、[checks.py](../gex_echo/checks.py) | W 起草，R1 独立制定检查计划，R2 结合原文与候选稿验收。关卡编号不决定模型身份。 |
-| 真人决策 | [local.py](../gex_echo/local.py)、[multica.py](../gex_echo/multica.py)、[replies.py](../gex_echo/replies.py) | 先校验来源、操作者和当前版本。回复按完整指令解析。看板直接回复当前通知，另发更正评论须带匹配的 `V… R…`。 |
-| 重审与交付 | [flow.py](../gex_echo/flow.py)、[assembly.py](../gex_echo/assembly.py)、[delivery.py](../gex_echo/delivery.py) | 重审从最早受影响关开始。合成时复用有效版本，已失效的稿件、旧决定和候选记忆不能混入正式交付。 |
+| 发起需求 | [board.rs](../crates/gex-cli/src/board.rs)、[execution.rs](../crates/gex-storage/src/workflow/execution.rs) | 任务绑定输入版本。后续更新不能悄悄替换已确认依据。 |
+| 生成与核对 | [lib.rs](../crates/gex-engine/src/lib.rs)、[mod.rs](../crates/gex-knowledge/src/disclosure/mod.rs)、[mod.rs](../crates/gex-core/src/checks/mod.rs) | W 起草，R1 独立制定检查计划，R2 结合原文与候选稿验收。关卡编号不决定模型身份。 |
+| 真人决策 | [local.rs](../crates/gex-cli/src/local.rs)、[multica.rs](../crates/gex-cli/src/board/multica.rs)、[replies.rs](../crates/gex-core/src/replies.rs) | 先校验来源、操作者和当前版本。回复按完整指令解析。看板直接回复当前通知，另发更正评论须带匹配的 `V… R…`。 |
+| 重审与交付 | [mod.rs](../crates/gex-storage/src/workflow/mod.rs)、[compose.rs](../crates/gex-core/src/checks/compose.rs)、[lib.rs](../crates/gex-delivery/src/lib.rs) | 重审从最早受影响关开始。合成时复用有效版本，已失效的稿件、旧决定和候选记忆不能混入正式交付。 |
 
 ## 四关与真人审阅
 
@@ -19,7 +19,7 @@
 
 ## 版本与存储
 
-字段以 [schema.sql](../gex_echo/schema.sql) 和 [flow.sql](../gex_echo/flow.sql) 为准。变更时检查 [流程测试](../gex_echo/tests/test_flow.py) 和 [看板回复测试](../gex_echo/tests/test_mc_reply.py)。
+字段以 [schema.sql](../gex_echo/schema.sql) 和 [flow.sql](../gex_echo/flow.sql) 为准。变更时检查 [流程测试](https://github.com/Hui4691/gex-echo-community/blob/v0.0.2/gex_echo/tests/test_flow.py) 和 [看板回复测试](https://github.com/Hui4691/gex-echo-community/blob/v0.0.2/gex_echo/tests/test_mc_reply.py)。
 
 | 对外字段或标识 | 来源与约束 |
 | --- | --- |

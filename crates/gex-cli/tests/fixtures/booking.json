@@ -1,0 +1,310 @@
+{
+  "codex": [
+    {
+      "verdict": "PASS",
+      "risk": {
+        "count": 4,
+        "object": "时段",
+        "behavior": "预约",
+        "impact": "占用",
+        "reason": "冲突"
+      },
+      "disposition": "proceed",
+      "candidate": {
+        "summary": "预约",
+        "files": {
+          "scope.md": "访客提交预约，值班员需要避免重复占用。\n现在各窗口分别登记，无法及时看到彼此的占用情况。\n已有共享日历，可在确认前统一核对时段。\n[B1] 同一时段只接受首个预约"
+        },
+        "rules": [
+          {
+            "id": "B1",
+            "source": "row1",
+            "behavior": "同一时段只接受首个预约",
+            "test": "两人预约同一时段，后者收到冲突提示"
+          }
+        ]
+      },
+      "report": "完成",
+      "business_keys": {},
+      "changes": {}
+    },
+    {
+      "verdict": "PASS",
+      "risk": {
+        "count": 4,
+        "object": "时段",
+        "behavior": "预约",
+        "impact": "占用",
+        "reason": "冲突"
+      },
+      "candidate": {
+        "summary": "预约",
+        "files": {
+          "design.md": "[B1] 同一时段只接受首个预约",
+          "sequence.md": "提交时检查。\n```mermaid\nsequenceDiagram\n  Client->>Server: book\n  Server-->>Client: conflict\n```",
+          "scenarios.md": "| 编号 | 规则 | 角色 | 前提 | 事件 | 预期 | 影响 | 恢复 |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n| S1 | B1 | 访客 | 已有人预约 | 再次提交 | 提示冲突 | 保留首单 | 改选其他时段 |"
+        },
+        "rules": [
+          {
+            "id": "B1",
+            "source": "row1",
+            "behavior": "同一时段只接受首个预约",
+            "test": "两人预约同一时段，后者收到冲突提示"
+          }
+        ]
+      },
+      "report": "完成",
+      "business_keys": {},
+      "changes": {}
+    },
+    {
+      "verdict": "PASS",
+      "risk": {
+        "count": 4,
+        "object": "时段",
+        "behavior": "预约",
+        "impact": "占用",
+        "reason": "冲突"
+      },
+      "candidate": {
+        "summary": "预约",
+        "files": {
+          "map.md": "| 编号 | 名称 | 上级 | 类型 | 入口 | 操作 | 锚点 | 场景 |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n| P1 | 预约 | 服务台 | 节点 | 选时段 | 确认 | - | S1 |",
+          "controls.md": "## P1\n确认前检查时段，冲突时提示。\n[B1] 同一时段只接受首个预约",
+          "demo.md": "S1 已有人占用，提交时拒绝，提示重新选择。"
+        },
+        "rules": [
+          {
+            "id": "B1",
+            "source": "row1",
+            "behavior": "同一时段只接受首个预约",
+            "test": "两人预约同一时段，后者收到冲突提示"
+          }
+        ]
+      },
+      "report": "完成",
+      "business_keys": {},
+      "changes": {}
+    },
+    {
+      "verdict": "PASS",
+      "risk": {
+        "count": 4,
+        "object": "时段",
+        "behavior": "预约",
+        "impact": "占用",
+        "reason": "冲突"
+      },
+      "candidate": {
+        "summary": "交付",
+        "cases": {
+          "S1": "两名访客提交相同时间。"
+        },
+        "rollout": "先启用日历检查。"
+      },
+      "report": "完成",
+      "business_keys": {},
+      "changes": {}
+    }
+  ],
+  "claude": [
+    {
+      "verdict": "PASS",
+      "risk": {
+        "count": 4,
+        "object": "时段",
+        "behavior": "预约",
+        "impact": "占用",
+        "reason": "冲突"
+      },
+      "plan": [
+        {
+          "id": "T1",
+          "source": "row1",
+          "step": "预约同一时段",
+          "expected": "提示冲突",
+          "counterexample": "同一间会议室产生重复订单"
+        }
+      ]
+    },
+    {
+      "verdict": "PASS",
+      "risk": {
+        "count": 4,
+        "object": "时段",
+        "behavior": "预约",
+        "impact": "占用",
+        "reason": "冲突"
+      },
+      "disposition": "proceed",
+      "analysis": {
+        "need": "访客提交预约，值班员需要避免重复占用。",
+        "current": "现在各窗口分别登记，无法及时看到彼此的占用情况。",
+        "process": "访客提交预约，值班员需要避免重复占用。",
+        "feasibility": "已有共享日历，可在确认前统一核对时段。",
+        "direction": "[B1] 同一时段只接受首个预约"
+      },
+      "observations": [
+        {
+          "id": "T1",
+          "actual": "第二单无法确认",
+          "evidence": [
+            {
+              "rule": "B1",
+              "file": "scope.md",
+              "quote": "[B1] 同一时段只接受首个预约"
+            }
+          ],
+          "decision_quote": "已有共享日历，可在确认前统一核对时段。"
+        }
+      ],
+      "decision_checks": {},
+      "report": "已核对"
+    },
+    {
+      "verdict": "PASS",
+      "risk": {
+        "count": 4,
+        "object": "时段",
+        "behavior": "预约",
+        "impact": "占用",
+        "reason": "冲突"
+      },
+      "plan": [
+        {
+          "id": "T1",
+          "source": "row1",
+          "step": "预约同一时段",
+          "expected": "提示冲突"
+        }
+      ]
+    },
+    {
+      "verdict": "PASS",
+      "risk": {
+        "count": 4,
+        "object": "时段",
+        "behavior": "预约",
+        "impact": "占用",
+        "reason": "冲突"
+      },
+      "observations": [
+        {
+          "id": "T1",
+          "actual": "第二单无法确认",
+          "evidence": [
+            {
+              "rule": "B1",
+              "file": "design.md",
+              "quote": "[B1] 同一时段只接受首个预约"
+            }
+          ]
+        }
+      ],
+      "decision_checks": {},
+      "report": "已核对"
+    },
+    {
+      "verdict": "PASS",
+      "risk": {
+        "count": 4,
+        "object": "时段",
+        "behavior": "预约",
+        "impact": "占用",
+        "reason": "冲突"
+      },
+      "plan": [
+        {
+          "id": "T1",
+          "source": "row1",
+          "step": "预约同一时段",
+          "expected": "提示冲突"
+        }
+      ]
+    },
+    {
+      "verdict": "PASS",
+      "risk": {
+        "count": 4,
+        "object": "时段",
+        "behavior": "预约",
+        "impact": "占用",
+        "reason": "冲突"
+      },
+      "observations": [
+        {
+          "id": "T1",
+          "actual": "第二单无法确认",
+          "evidence": [
+            {
+              "rule": "B1",
+              "file": "controls.md",
+              "quote": "[B1] 同一时段只接受首个预约"
+            }
+          ]
+        }
+      ],
+      "decision_checks": {},
+      "report": "已核对"
+    },
+    {
+      "verdict": "PASS",
+      "risk": {
+        "count": 4,
+        "object": "时段",
+        "behavior": "预约",
+        "impact": "占用",
+        "reason": "冲突"
+      },
+      "plan": [
+        {
+          "id": "T1",
+          "source": "row1",
+          "step": "预约同一时段",
+          "expected": "提示冲突"
+        }
+      ]
+    },
+    {
+      "verdict": "RESTATE",
+      "behavior": "同一时段只接受首个预约",
+      "open_questions": []
+    },
+    {
+      "verdict": "PASS",
+      "risk": {
+        "count": 4,
+        "object": "时段",
+        "behavior": "预约",
+        "impact": "占用",
+        "reason": "冲突"
+      },
+      "observations": [
+        {
+          "id": "T1",
+          "actual": "第二单无法确认",
+          "evidence": [
+            {
+              "rule": "B1",
+              "file": "prd.md",
+              "quote": "[B1] 同一时段只接受首个预约"
+            },
+            {
+              "rule": "B1",
+              "file": "acceptance.md",
+              "quote": "[B1] 两人预约同一时段，后者收到冲突提示"
+            }
+          ],
+          "scenarios": [
+            {
+              "id": "S1",
+              "actual": "第二单未占用，首单保留。"
+            }
+          ]
+        }
+      ],
+      "decision_checks": {},
+      "report": "已核对"
+    }
+  ]
+}
