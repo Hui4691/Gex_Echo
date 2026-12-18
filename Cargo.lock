@@ -577,7 +577,7 @@ dependencies = [
 
 [[package]]
 name = "gex-cli"
-version = "0.0.7"
+version = "0.0.8"
 dependencies = [
  "clap",
  "getrandom 0.3.4",
@@ -604,7 +604,7 @@ dependencies = [
 
 [[package]]
 name = "gex-core"
-version = "0.0.7"
+version = "0.0.8"
 dependencies = [
  "html5gum",
  "regex",
@@ -614,7 +614,7 @@ dependencies = [
 
 [[package]]
 name = "gex-delivery"
-version = "0.0.7"
+version = "0.0.8"
 dependencies = [
  "crc32fast",
  "gex-core",
@@ -628,7 +628,7 @@ dependencies = [
 
 [[package]]
 name = "gex-engine"
-version = "0.0.7"
+version = "0.0.8"
 dependencies = [
  "gex-core",
  "gex-delivery",
@@ -641,7 +641,7 @@ dependencies = [
 
 [[package]]
 name = "gex-knowledge"
-version = "0.0.7"
+version = "0.0.8"
 dependencies = [
  "base64 0.22.1",
  "gex-core",
@@ -654,7 +654,7 @@ dependencies = [
 
 [[package]]
 name = "gex-learning"
-version = "0.0.7"
+version = "0.0.8"
 dependencies = [
  "getrandom 0.3.4",
  "gex-core",
@@ -671,7 +671,7 @@ dependencies = [
 
 [[package]]
 name = "gex-platform"
-version = "0.0.7"
+version = "0.0.8"
 dependencies = [
  "getrandom 0.3.4",
  "rustix",
@@ -683,7 +683,7 @@ dependencies = [
 
 [[package]]
 name = "gex-project"
-version = "0.0.7"
+version = "0.0.8"
 dependencies = [
  "gex-core",
  "gex-platform",
@@ -696,7 +696,7 @@ dependencies = [
 
 [[package]]
 name = "gex-runtime"
-version = "0.0.7"
+version = "0.0.8"
 dependencies = [
  "base64 0.22.1",
  "crc32fast",
@@ -712,7 +712,7 @@ dependencies = [
 
 [[package]]
 name = "gex-storage"
-version = "0.0.7"
+version = "0.0.8"
 dependencies = [
  "getrandom 0.3.4",
  "gex-core",

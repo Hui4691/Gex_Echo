@@ -137,6 +137,16 @@ impl Scope {
                     {
                         continue;
                     }
+                    // G4 R2 already has the verified package and its source map.
+                    // Leave the approved original available for any difference.
+                    if gate == 4
+                        && phase == "R2"
+                        && ctx["scoped_reads"] == true
+                        && approvals[i] == true
+                        && ctx["candidate"]["files"].get(file) == Some(body)
+                    {
+                        continue;
+                    }
                     let path = format!("G{}/{file}", i + 1);
                     self.register(
                         "approved",
@@ -261,7 +271,14 @@ impl Scope {
                 )?;
                 let mut source = item.clone();
                 let m = source.as_object_mut().ok_or("BAD_SOURCE")?;
-                for key in ["summary", "detail", "evidence", "gates", "roles"] {
+                for key in [
+                    "summary",
+                    "detail",
+                    "evidence",
+                    "gates",
+                    "roles",
+                    "prefetch_on",
+                ] {
                     m.remove(key);
                 }
                 source["title"] = json!(label_title);

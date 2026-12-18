@@ -208,6 +208,22 @@ fn entry(root: &Path, index: &str, row: &Value) -> Result<Value> {
         return Err("BAD_SOURCE");
     }
     let mut item = json!({"id":row["id"],"title":row["purpose"],"type":kind,"source":row["source"],"gates":gates,"roles":roles,"status":status});
+    // Explicit project policy. Freeze it in the library version, not in the
+    // client-facing source text or the hash of the underlying evidence.
+    if kind == "fact"
+        && let Some(terms) = row.get("prefetch_on")
+    {
+        if !terms.as_array().is_some_and(|a| {
+            (1..=8).contains(&a.len())
+                && a.iter().all(|v| {
+                    nonempty(v)
+                        .is_some_and(|s| s.trim() == s && (2..=64).contains(&s.chars().count()))
+                })
+        }) {
+            return Err("BAD_SOURCE");
+        }
+        item["prefetch_on"] = terms.clone();
+    }
     let path = row["path"].as_str();
     if matches!(kind, "observation" | "implementation") {
         item["environment"] = fallback(

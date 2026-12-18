@@ -32,7 +32,18 @@ fn summarize(task: &str, rows: Vec<Value>) -> Value {
     for gate in 1..=4 {
         let selected: Vec<_> = rows.iter().filter(|r| r["gate"] == gate).collect();
         if !selected.is_empty() {
-            gates[format!("G{gate}")] = totals(&selected);
+            let mut gate_totals = totals(&selected);
+            if selected.iter().all(|r| r["action"].is_string()) {
+                let reads: Vec<_> = selected
+                    .iter()
+                    .copied()
+                    .filter(|r| r["action"] == "READ")
+                    .collect();
+                gate_totals["read_requests"] = totals(&reads);
+            } else {
+                gate_totals["read_requests"] = Value::Null;
+            }
+            gates[format!("G{gate}")] = gate_totals;
         }
     }
     let all = rows.iter().collect::<Vec<_>>();
@@ -45,6 +56,7 @@ pub(super) fn report(db: &Connection, task: &str) -> Checked<Value> {
     let mut rows = stmt.query([task])?;
     let mut calls = vec![];
     let mut seen = BTreeSet::new();
+    let mut inputs = BTreeSet::new();
     let mut found = false;
     while let Some(row) = rows.next()? {
         found = true;
@@ -83,6 +95,27 @@ pub(super) fn report(db: &Connection, task: &str) -> Checked<Value> {
                 ] {
                     call[field] = run["meter"][field].clone();
                 }
+                // Compare the host payload and ordered attachments, never infer
+                // identical reasoning, billing or outcomes from the fingerprint.
+                call["repeated_input"] = match (
+                    run["prompt_sha256"].as_str(),
+                    run["image_sha256"].as_array(),
+                ) {
+                    (Some(hash), Some(images)) => json!(!inputs.insert((
+                        row.get::<_, u8>(1)?,
+                        phase,
+                        hash.to_owned(),
+                        json!(images).to_string()
+                    ))),
+                    _ => Value::Null,
+                };
+                call["prefetched_items"] =
+                    json!(receipt["usage"]["reads"].as_array().map(|reads| {
+                        reads
+                            .iter()
+                            .filter(|v| v["turn"] == idx + 1 && v["origin"] == "host")
+                            .count()
+                    }));
                 calls.push(call);
             }
         }
@@ -109,6 +142,38 @@ mod tests {
         assert_eq!(out["gates"]["G1"]["input_tokens"], 15);
         assert!(out["totals"]["cost_usd"].is_null());
         assert_eq!(out["calls"][0]["action"], "READ");
+        assert_eq!(out["gates"]["G1"]["read_requests"]["input_tokens"], 5);
+        assert!(out["calls"][0]["repeated_input"].is_null());
         assert!(report(&db, "unknown").is_err());
+    }
+
+    #[test]
+    fn repeated_input_requires_same_role_gate_and_images() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE attempt(task,gen,gate,retries,body);CREATE TABLE object(hash PRIMARY KEY,content);").unwrap();
+        for (i, (phase, gate, image)) in [
+            ("W", 1, "a"),
+            ("W", 1, "b"),
+            ("W", 1, "a"),
+            ("R1", 1, "a"),
+            ("W", 2, "a"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let key=store(&db,&json!({"run":i,"prompt_sha256":"same","image_sha256":[image],"usage":{"reads":[{"turn":1,"origin":"host"}]}})).unwrap();
+            let body = json!({(phase):{"evidence":key}}).to_string();
+            db.execute(
+                "INSERT INTO attempt VALUES('t',?,?,0,?)",
+                params![i, gate, body],
+            )
+            .unwrap();
+        }
+        let out = report(&db, "t").unwrap();
+        assert!(out["gates"]["G1"]["read_requests"].is_null());
+        for (idx, call) in out["calls"].as_array().unwrap().iter().enumerate() {
+            assert_eq!(call["repeated_input"], idx == 2);
+            assert_eq!(call["prefetched_items"], 1);
+        }
     }
 }

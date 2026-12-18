@@ -1,6 +1,7 @@
 //! Each Scope is created by a trusted host for one validated lease. The client
 //! may request items from the current directory, never a new path, role or source.
 mod index;
+mod prefetch;
 mod render;
 
 use super::*;
@@ -73,6 +74,7 @@ pub struct Scope {
     table: bool,
     available: Available,
     granted: Set,
+    prefetched: Set,
     reads: usize,
     payload: Value,
     trace: Vec<Value>,
@@ -201,6 +203,7 @@ impl Scope {
             table: false,
             available: Available::new(),
             granted: Set::new(),
+            prefetched: Set::new(),
             reads: 0,
             payload: Value::Null,
             trace: vec![],
@@ -211,6 +214,9 @@ impl Scope {
         scope.register_all(ctx, cat, gate, phase)?;
         scope.table = !v2 && scope.index.iter().filter(|r| !r.mandatory).count() > BATCH;
         scope.delayed = scope.index.iter().any(|r| r.delayed);
+        if v2 && ctx["scoped_reads"] == true {
+            scope.prepare(ctx);
+        }
         scope.max_turns += usize::from(scope.delayed) + usize::from(awaiting);
         if awaiting {
             let payload = json!({"gate":4,"phase":"R2","files":ctx["candidate"]["files"],

@@ -18,7 +18,7 @@ impl Scope {
         let shown: Set = self
             .index
             .iter()
-            .filter(|r| r.mandatory)
+            .filter(|r| r.mandatory || self.prefetched.contains(&r.id))
             .map(|r| r.id.clone())
             .chain(extra.iter().cloned())
             .collect();
@@ -86,7 +86,15 @@ impl Scope {
             }
         }
         payload["read_contract"] = json!(contract);
-        self.save(payload, available, extra)?;
+        // Automatic context must never push an otherwise valid first
+        // projection over the host limit. save() is atomic on error.
+        match self.save(payload, available, extra.clone()) {
+            Err("DISCLOSURE_BUDGET") if !self.prefetched.is_empty() && self.trace.is_empty() => {
+                self.prefetched.clear();
+                return self.commit(extra, purpose, submission);
+            }
+            result => result?,
+        }
         for (key, value) in submitted {
             self.base[key] = value.clone();
         }
@@ -101,8 +109,16 @@ impl Scope {
                 if seen.contains(&r.id) {
                     continue;
                 }
+                let purpose = if self.prefetched.contains(&r.id) {
+                    "宿主预取"
+                } else {
+                    purpose
+                };
                 let mut record = json!({"id":r.id,"kind":r.kind,"name":r.name,"hash":r.pin,"turn":self.metrics["round"],
                     "purpose":purpose,"read_at":timestamp(SystemTime::now())});
+                if self.prefetched.contains(&r.id) {
+                    record["origin"] = json!("host");
+                }
                 if let Some(source) = &r.source {
                     record["source"] = source.clone();
                 }

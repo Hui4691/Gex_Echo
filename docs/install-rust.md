@@ -2,10 +2,10 @@
 
 ## 安装与试用
 
-从 [v0.0.7](https://github.com/Hui4691/Gex_Echo/releases/tag/v0.0.7) 下载 Linux x64 安装包和 `SHA256SUMS`。在下载目录执行以下命令，保留整个安装目录。
+从 [v0.0.8](https://github.com/Hui4691/Gex_Echo/releases/tag/v0.0.8) 下载 Linux x64 安装包和 `SHA256SUMS`。在下载目录执行以下命令，保留整个安装目录。
 
 ```sh
-pkg="gex-echo-community-v0.0.7-rust-x86_64-unknown-linux-gnu"
+pkg="gex-echo-community-v0.0.8-rust-x86_64-unknown-linux-gnu"
 sha256sum -c SHA256SUMS &&
 unzip -q "$pkg.zip" &&
 export GEX_ROOT="$PWD/$pkg" &&
@@ -36,7 +36,7 @@ gex-rs status
 
 ## Install and try it
 
-Download the [Linux x64 ZIP and SHA256SUMS](https://github.com/Hui4691/Gex_Echo/releases/tag/v0.0.7). Run the shell block above in your download directory to verify and extract the package. Keep the folder intact. Check the installation with `gex-rs --version` and `gex-rs doctor`. The booking demo above needs no Python or model account.
+Download the [Linux x64 ZIP and SHA256SUMS](https://github.com/Hui4691/Gex_Echo/releases/tag/v0.0.8). Run the shell block above in your download directory to verify and extract the package. Keep the folder intact. Check the installation with `gex-rs --version` and `gex-rs doctor`. The booking demo above needs no Python or model account.
 
 For real work, configure Codex CLI and Claude Code before running `gex-rs run`. Selected context is sent to the configured model providers. Interactive checks also need Ego Browser. Use `gex-rs --help` for commands and `gex-rs board --help` for optional board integration. Only enable a board watcher after authorizing the external client to read requests and post notices.
 
