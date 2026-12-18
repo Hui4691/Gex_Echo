@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Use separate builds so a legacy protocol simulator cannot run inside Pi.
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/.."
+python3 -B -c 'assert __debug__'
+python3 -B tests/paired_transition_cases.py
+target=$(realpath -m "${CARGO_TARGET_DIR:-target}")
+temp=$(mktemp -d /tmp/gex-restart.XXXXXXXX)
+trap 'rm -rf -- "$temp"' EXIT
+mkdir -p "$temp/debug/examples"
+cargo build --locked -p gex-cli --example pi_workflow
+cp "$target/debug/examples/pi_workflow" "$temp/debug/examples/"
+cargo build --locked -p gex-cli --example pi_workflow --features pi-runtime
+cp "$target/debug/examples/pi_workflow" "$temp/reader"
+export CARGO_TARGET_DIR="$temp" PAIRED_READER="$temp/reader"
+for gate in 2 3 4; do
+  python3 -B tests/g1_lab.py "disk$gate"
+done

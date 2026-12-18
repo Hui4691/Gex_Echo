@@ -20,7 +20,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         reqs.append(o)
         idx = len(reqs)
         wire.append(len(b))
-        assert o["model"] == "demo"
+        expected = "workbuddy/glm-5.3-flash" if os.environ.get("PAIRED_READER") else "demo"
+        assert o["model"] == expected
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()

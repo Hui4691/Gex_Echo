@@ -31,7 +31,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         images: true,
         timeout: Duration::from_secs(20),
     };
-    let mut routes = json!({"worker":{"harness":"codex","binary":worker},"reviewer":{"harness":"pi","binary":pi,"fixture":true,"socket":endpoint,"capabilities":route.probe(&cancel)?}});
+    // Replaying history and checking an archive must not start a client.
+    // The paired reader probes the selected client only on an actual review.
+    let paired = env::var_os("TEST_PAIRED_RESTART").is_some();
+    let capabilities = if paired {
+        json!(null)
+    } else {
+        route.probe(&cancel)?
+    };
+    let mut routes = json!({"worker":{"harness":"codex","binary":worker},"reviewer":{"harness":"pi","binary":pi,"fixture":true,"socket":endpoint,"capabilities":capabilities}});
     let sample = env::var("TEST_PI_CASE")
         .ok()
         .map(|n| n.parse::<u8>())
@@ -59,6 +67,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let profile =
         json!({"scope":"offline/review","actors":["local"],"skills":policy_versions("v1")?});
     let disk = env::var("TEST_DISK_STEP").ok();
+    if paired {
+        if legacy.is_none() || disk.is_none() || sample.is_some() {
+            return Err("FIXTURE_ONLY".into());
+        }
+        // The source fixture and target must agree on the full worker identity.
+        origin["worker"] = json!({"harness":"codex","binary":worker,"socket":home.join("worker.sock"),
+            "model":"gpt-5.5","family":"openai","thinking":"high"});
+        routes["worker"] = origin["worker"].clone();
+        if disk.as_deref() != Some("save") && legacy != Some(4) {
+            routes = checkpoint::paired_fixture(&home, &worker, Path::new(&pi))?;
+        }
+    }
     if let Some(label) = disk.as_deref()
         && label != "save"
     {

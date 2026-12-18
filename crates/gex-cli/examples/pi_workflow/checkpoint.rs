@@ -56,6 +56,23 @@ pub fn save(label: &str, flow: &Workflow, original: &Value) -> Outcome {
     Ok(())
 }
 
+// Keep the offline marker on the checkpoint. Never transfer it to the CLI
+// or accept a caller-supplied network target in the replay fixture.
+pub fn paired_fixture(
+    root: &std::path::Path,
+    worker: &std::path::Path,
+    pi: &std::path::Path,
+) -> Result<Value, Box<dyn Error>> {
+    let mut target = gex_runtime::active_routes()?;
+    assert_eq!(target["transport"], "paired-v1");
+    assert_eq!(target["worker"]["binary"], json!(worker));
+    assert_eq!(target["reviewer"]["binary"], json!(pi));
+    assert_eq!(target["reviewer"]["socket"], json!(root.join("gateway")));
+    assert_eq!(target["reviewer"]["model"], "workbuddy/glm-5.3-flash");
+    target["reviewer"]["fixture"] = json!(true);
+    Ok(target)
+}
+
 pub fn resume(
     label: &str,
     gate: u8,
@@ -156,10 +173,21 @@ pub fn resume(
         return Ok(());
     }
     assert_eq!(status["state"], "PLAN");
+    let mut client_routes = pi;
+    if client_routes["transport"] == "paired-v1" {
+        assert_eq!(
+            client_routes["reviewer"]
+                .as_object_mut()
+                .unwrap()
+                .remove("fixture"),
+            Some(json!(true))
+        );
+        assert_eq!(client_routes, gex_runtime::active_routes()?);
+    }
     let engine = Engine {
         flow: &flow,
         client: Client {
-            routes: &pi,
+            routes: &client_routes,
             isolated: true,
             cancel,
         },

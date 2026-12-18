@@ -87,9 +87,22 @@ def run(root, requests, recovery=False, legacy=None, scoped=False, disk=False):
     if disk:
         assert legacy
         env["TEST_DISK_STEP"]="save"
+    reader=os.environ.get("PAIRED_READER")
+    if reader:
+        assert disk and legacy in (2,3,4)
+        env["TEST_PAIRED_RESTART"]="1"
+        if legacy==4:
+            env["TEST_PI"]=str(root / "absent-pi")
+            assert not Path(env["TEST_PI"]).exists()
     p = subprocess.run([binary], cwd=root, env=env, capture_output=True,
                        text=True, timeout=160)
     if disk:
+        if reader:
+            from paired_restart import prepare_reader
+            env["GEX_AGENT_ROUTES"], sink = prepare_reader(root,env["TEST_PI"])
+            if legacy==4:
+                Path(env.pop("GEX_AGENT_ROUTES")).unlink()
+            binary=Path(reader)
         snapshots={}
         for label in (["old"] if legacy==4 else ["old","new","reviewed"]):
             assert p.returncode==0,(p.stdout,p.stderr)
@@ -104,6 +117,9 @@ def run(root, requests, recovery=False, legacy=None, scoped=False, disk=False):
             p=subprocess.run([binary],cwd=root,env=env,capture_output=True,text=True,timeout=90)
             assert all(hashlib.sha256(f.read_bytes()).digest()==h for f,h in snapshots.items())
             print("disk restart",label,"immutable snapshots",len(snapshots),flush=True)
+        if reader:
+            from paired_restart import verify_reader
+            verify_reader(root,legacy,sink)
     print(p.stdout, p.stderr, len(requests), flush=True)
     if scoped:
         assert p.returncode == 0 and "scoped revision verified" in p.stdout
