@@ -1,5 +1,6 @@
 //! Independent Rust launcher. No lookup or fallback to the Python installation.
 mod board;
+mod build_identity;
 mod evaluate;
 mod evolution;
 mod local;
@@ -18,7 +19,7 @@ use std::{
 };
 
 #[derive(Parser)]
-#[command(name = "gex-rs", version, about = "Gex Echo · 独立项目与离线任务检查")]
+#[command(name = "gex-rs", version = build_identity::VERSION, about = "Gex Echo · 独立项目与离线任务检查")]
 struct Cli {
     #[arg(long, help = "本地项目根目录")]
     project: Option<PathBuf>,

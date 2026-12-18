@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Build and test a local Linux candidate. Nothing is installed or uploaded.
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/.."
+test "$(uname -s)" = Linux
+test -z "$(git status --porcelain --untracked-files=no)"
+root=$(mktemp -d /tmp/gex-linux.XXXXXXXX)
+trap 'rm -rf -- "$root"' EXIT
+target=$(realpath -m "${CARGO_TARGET_DIR:-target}")
+export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=/builder"$'\037'"--remap-path-prefix=$PWD=/build"
+cargo build --locked --release -p gex-cli --features pi-runtime --bin gex-rs --example package
+git rev-parse HEAD
+"$target/release/examples/package" "$root/dist"
+(
+  cd "$root/dist"
+  sha256sum -c SHA256SUMS
+  unzip -q '*.zip' -d "$root/unpacked"
+)
+files=("$root"/unpacked/*/bin/gex-rs)
+test "${#files[@]}" = 1
+export GEX_TEST_BINARY="${files[0]}"
+cmp "$target/release/gex-rs" "$GEX_TEST_BINARY"
+"$GEX_TEST_BINARY" --version
+cargo test --release --locked -p gex-platform
+cargo test --release --locked -p gex-cli --features pi-runtime --test portable
+python3 -B tests/paired_cli.py "$GEX_TEST_BINARY" 4

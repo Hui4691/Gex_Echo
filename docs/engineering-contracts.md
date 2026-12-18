@@ -218,3 +218,5 @@ Linux 隔离验证入口 worker_audit 只核对一次串行 Codex exec 事件，
 | release_smoke.py | 先核对历史脚本摘要。对同一解压出的 Linux 可执行文件，设 `GEX_TEST_BINARY` 运行 `cargo test --locked --release -p gex-cli --features pi-runtime --test portable`，再执行 `python3 -B tests/paired_cli.py "$GEX_TEST_BINARY" 4`。前者在空 HOME 和无 Python 的运行 PATH 下检查重启、核签、还原和渲染。后者检查真实客户端、协议、请求数与旧端零调用。Python 仅供测试夹具使用。 |
 
 通过以上本地测试仍须独立核实供应商、迁移、正式流水线及真实业务验收。
+
+在干净的 Linux 工作树执行 `scripts/check-paired-package` 可在临时目录复跑候选构建、校验、解压及两组冒烟。版本附带 Pi 和版本分支标识。打包器在生成文件前核对二进制的版本。该命令只用于本地验证，不触发发布。

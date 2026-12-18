@@ -11,7 +11,9 @@ use std::{
 use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-const VERSION: &str = env!("CARGO_PKG_VERSION");
+#[path = "../src/build_identity.rs"]
+mod build_identity;
+use build_identity::VERSION;
 
 fn run(name: &str, args: &[&str]) -> Result<Vec<u8>> {
     let output = Command::new(name).args(args).output()?;
@@ -125,7 +127,12 @@ fn main() -> Result<()> {
         .ok_or("native host")?;
     let commit = String::from_utf8(run("git", &["rev-parse", "HEAD"])?)?;
     let commit = commit.trim();
-    let id = format!("gex-echo-community-v{VERSION}-rust-{target}");
+    let distribution = if cfg!(feature = "pi-runtime") {
+        "community-candidate"
+    } else {
+        "community"
+    };
+    let id = format!("gex-echo-{distribution}-v{VERSION}-rust-{target}");
     if !run("git", &["status", "--porcelain", "--untracked-files=no"])?.is_empty() {
         return Err("package a clean checkout".into());
     }
@@ -145,6 +152,11 @@ fn main() -> Result<()> {
         {
             return Err("invalid release path".into());
         }
+        let path = if cfg!(feature = "pi-runtime") && name == "INSTALL.md" {
+            "docs/install-paired.md"
+        } else {
+            path
+        };
         let bytes = run("git", &["show", &format!("{commit}:{path}")])?;
         if files.insert(name.to_string(), bytes).is_some() {
             return Err("duplicate asset".into());
