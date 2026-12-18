@@ -22,6 +22,7 @@ test "${#files[@]}" = 1
 export GEX_TEST_BINARY="${files[0]}"
 cmp "$target/release/gex-rs" "$GEX_TEST_BINARY"
 "$GEX_TEST_BINARY" --version
+python3 -B tests/paired_retirement.py "$GEX_TEST_BINARY"
 cargo test --release --locked -p gex-platform
 cargo test --release --locked -p gex-cli --features pi-runtime --test portable
 python3 -B tests/paired_cli.py "$GEX_TEST_BINARY" 4
