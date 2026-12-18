@@ -61,6 +61,12 @@ Rust 存储模块已实现建单、W 起草、R1 独立制定验收计划、R2 �
 
 `evolution list` 和 `reads` 查询本项目结案记录及分关查阅依据。`record` 记录脱敏反馈，`propose` 使用 [similar](https://github.com/mitsuhiko/similar) 展示方法变更。`challenge` 先冻结人工标签，再向独立审阅端提供匿名样本。项目范围须有另一张结案单，全局范围还须有另一个项目的结案单。`approve` 复核依据和当前版本后写入本地 Git。若同一方法已有后续修改，`rollback` 拒绝覆盖，可用 `reverse` 提交逆向候选重新审阅。[互读测试](../tests/test_rust_learning.py)使用临时项目和本地仓库。
 
+### 隔离评测
+
+`evaluate freeze` 分开封存输入与人工评分依据。`calibrate` 用三份金标检查独立评分的一致率。`run` 按输入摘要接续，复用同一初稿做配对比较。`readback` 只返回当前盲号的匿名原稿。`report` 重放请求绑定并核对材料、评分与抽检，`retire` 将样本转为工程回归。
+
+[评测对照](../tests/test_rust_evaluation.py)包含原版封存后继续运行、失败恢复、三组与七组样本、污染拦截、配对评分和争议处理。正式留出评测需独立第三家族、真实授权和完整的客户端加载清单。现有两个命令行客户端不能证明只加载了指定材料，程序按原约定降为工程回归。测试中用于验证正式评分分支的历史格式回执均为合成数据。
+
 ## 复测与切换
 
 Linux 开发环境使用稳定版 Rust、rustfmt、Clippy 及 Python 3.13 或 3.14。安装编译工具和 Python 虚拟环境支持后，在仓库根目录执行以下命令。
@@ -74,6 +80,6 @@ scripts/check-rust
 
 复测脚本包含格式检查、静态检查、Rust 单测、Python 回归及跨语言对照。浏览器回放需单独配置运行环境并设置 `PM_VERIFY_BROWSER=1`。真实模型、看板和本人验收分别留证。性能对比记录启动、内存、资料读取、组装耗时和包大小，将模型等待时间单独计算。
 
-后续使用 [MCP Rust SDK](https://github.com/modelcontextprotocol/rust-sdk) 接入工具服务。终端保留现有操作，逐步增加 `mcp`、`mcp task`、`board watch` 和 `evaluate`。真实任务仍按需依赖模型客户端、Git 与浏览器环境。
+后续使用 [MCP Rust SDK](https://github.com/modelcontextprotocol/rust-sdk) 接入工具服务。终端保留现有操作，逐步增加 `mcp`、`mcp task` 和 `board watch`。真实任务仍按需依赖模型客户端、Git 与浏览器环境。
 
 正式切换前，先在副本上完成双向接续，核对审批记录、待办和交付清单。获得切换确认后停止旧写入端，做一致性备份并验证恢复，再启用新入口。出现异常先停止新写入，优先用兼容的旧程序接续最新数据。恢复旧快照前须核对之后新增的审批和交付，避免丢失记录。

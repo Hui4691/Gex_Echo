@@ -178,12 +178,22 @@ pub fn decode(bytes: &[u8]) -> Result<Value> {
 }
 
 pub fn replace_checked(path: &Path, expected: &[u8], bytes: &[u8]) -> Result<()> {
+    replace_inner(path, expected, bytes, true)
+}
+
+/// Legacy files inside an owner-only folder may have the original process umask.
+pub fn replace_in_private_folder(path: &Path, expected: &[u8], bytes: &[u8]) -> Result<()> {
+    local::owned(path.parent().ok_or("UNSAFE_PATH")?, true)?;
+    local::owned(path, false)?;
+    replace_inner(path, expected, bytes, false)
+}
+fn replace_inner(path: &Path, expected: &[u8], bytes: &[u8], private: bool) -> Result<()> {
     let parent = path.parent().ok_or("UNSAFE_PATH")?;
     check_path(path)?;
     let mut staged = tempfile::NamedTempFile::new_in(parent).map_err(|_| "CREATE_FAILED")?;
     staged.write_all(bytes).map_err(|_| "WRITE_FAILED")?;
     staged.as_file().sync_all().map_err(|_| "WRITE_FAILED")?;
-    if read_regular(path, expected.len(), true)? != expected {
+    if read_regular(path, expected.len(), private)? != expected {
         return Err("OUTPUT_CONFLICT");
     }
     staged.persist(path).map_err(|_| "WRITE_FAILED")?;

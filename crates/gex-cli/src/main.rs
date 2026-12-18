@@ -1,4 +1,5 @@
 //! Independent alpha launcher. No lookup or fallback to the Python installation.
+mod evaluate;
 mod evolution;
 mod local;
 mod progress;
@@ -27,6 +28,11 @@ enum MemoryKind {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// 封存、运行和核对隔离评测
+    Evaluate {
+        #[command(subcommand)]
+        action: evaluate::Action,
+    },
     /// 结案反馈、独立复验和本人确认启用
     Evolution {
         #[arg(long)]
@@ -112,6 +118,7 @@ fn run(cli: Cli) -> Result<(), String> {
     let root = std::path::absolute(cli.project.unwrap_or_else(|| PathBuf::from(".")))
         .map_err(|_| "BAD_PROJECT_ROOT")?;
     match cli.command {
+        Command::Evaluate { action } => println!("{:#}", evaluate::run(action)?),
         Command::Evolution { config, action } => {
             println!("{:#}", evolution::run(&root, config, action)?)
         }

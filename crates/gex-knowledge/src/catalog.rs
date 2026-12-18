@@ -191,6 +191,12 @@ pub fn package(records: &Value, project: &str) -> Result<Value> {
     Ok(json!({"methods":methods,"version":hash(&methods)?}))
 }
 
+/// The evaluation benchmark freezes unmodified G2 guidance, without private additions.
+pub fn design_guidance() -> Value {
+    let row = &DATA["gates"]["2"];
+    json!({"W":row[1],"R1":row[2],"R2":row[2]})
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

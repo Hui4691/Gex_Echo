@@ -1,4 +1,5 @@
 //! Post-close, local-only learning. Proposals and challenges cannot install anything.
+pub mod evaluation;
 mod proposal;
 mod review;
 use gex_core::{digest, sha256};

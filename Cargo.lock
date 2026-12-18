@@ -552,12 +552,15 @@ dependencies = [
 name = "gex-learning"
 version = "2.0.0-alpha.1"
 dependencies = [
+ "getrandom 0.3.4",
  "gex-core",
  "gex-knowledge",
  "gex-platform",
  "gex-runtime",
  "gex-storage",
+ "indexmap",
  "regex",
+ "serde",
  "serde_json",
  "similar",
 ]
