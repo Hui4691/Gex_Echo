@@ -16,3 +16,5 @@ pub fn sha256(bytes: &[u8]) -> String {
 pub fn digest(value: &Value) -> Result<String, String> {
     Ok(sha256(encode(value, Encoding::Ledger)?.as_bytes()))
 }
+pub mod records;
+pub mod workflow;

@@ -38,6 +38,18 @@ fn acquire(
     }
     // Validate under the writer lock so no other worker can change the snapshot.
     validate(&tx)?;
+    let result = claim_in(&tx, routes, task, now, deadline)?;
+    tx.commit()?;
+    Ok(result)
+}
+
+pub(crate) fn claim_in(
+    tx: &Connection,
+    routes: &str,
+    task: &str,
+    now: i64,
+    deadline: i64,
+) -> Checked<Value> {
     let (generation, state, seal): (i64, String, String) = tx
         .query_row(
             "SELECT a.gen,coalesce(t.paused,a.state),a.seal
@@ -48,12 +60,9 @@ fn acquire(
         )
         .optional()?
         .ok_or(Failure("NO_ACTION"))?;
-    let phase = match state.as_str() {
-        "WORK" => "W",
-        "PLAN" => "R1",
-        "REVIEW" => "R2",
-        _ => return Err(Failure("NO_ACTION")),
-    };
+    let phase = gex_core::workflow::Phase::for_state(&state)
+        .ok_or(Failure("NO_ACTION"))?
+        .id();
     let fence: i64 = tx
         .query_row(
             "UPDATE job SET deadline=?,fence=fence+1
@@ -64,7 +73,6 @@ fn acquire(
         )
         .optional()?
         .ok_or(Failure("NO_ACTION"))?;
-    tx.commit()?;
     Ok(
         json!({"task":task,"gen":generation,"phase":phase,"fence":fence,
         "context":seal,"routes_hash":routes}),

@@ -7,8 +7,9 @@ use gex_core::{SCOPE, digest, sha256};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value, json};
 
-struct Failure(&'static str);
-type Checked<T> = Result<T, Failure>;
+#[derive(Debug, PartialEq, Eq)]
+pub struct Failure(&'static str);
+pub type Checked<T> = Result<T, Failure>;
 
 const INVALID: Failure = Failure("INVALID_SNAPSHOT");
 const CHANGED: Failure = Failure("CHANGED");
@@ -310,3 +311,17 @@ fn task_heads(db: &Connection, scope: &str) -> Checked<Vec<Value>> {
 
 mod lease;
 pub use lease::claim;
+
+pub mod workflow;
+
+impl Failure {
+    pub fn code(&self) -> &'static str {
+        self.0
+    }
+}
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+impl std::error::Error for Failure {}
