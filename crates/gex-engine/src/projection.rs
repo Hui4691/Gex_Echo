@@ -225,14 +225,7 @@ pub(super) fn project(inputs: &Value) -> Result<(Value, String)> {
         let phase_note = match phase {
             "R1" => assurance::PLAN,
             "R2" => {
-                review = assurance::REVIEW.replace(
-                    "{scope_note}",
-                    if gate == 1 {
-                        assurance::ANALYSIS
-                    } else {
-                        assurance::BOUNDARY
-                    },
-                );
+                review = assurance::review_note(gate);
                 &review
             }
             "W" => assurance::WORK,

@@ -15,6 +15,10 @@ pub const VISIBLE: &str = include_str!("../../../gex_echo/skills/review-visible.
 pub const RESULT: &str = include_str!("../../../gex_echo/skills/review-result.txt");
 pub const HANDOFF: &str = include_str!("../../../gex_echo/skills/review-handoff.txt");
 pub const CHOICE: &str = include_str!("../../../gex_echo/skills/review-choice.txt");
+pub fn review_note(gate: u8) -> String {
+    REVIEW.replace("{scope_note}", if gate == 1 { ANALYSIS } else { BOUNDARY })
+}
+
 pub fn version() -> String {
     sha256(
         [
