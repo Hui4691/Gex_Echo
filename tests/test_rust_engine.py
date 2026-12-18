@@ -1,4 +1,5 @@
 """Drive the Rust executable with two throwaway CLI protocol simulators."""
+import base64
 import json
 import os
 import sqlite3
@@ -51,6 +52,7 @@ class Engine(unittest.TestCase):
         self.cfg=self.root/".gex/project.json"
         self.bin=self.home/"bin"
         self.bin.mkdir()
+        self.search_path=str(self.bin)
         self.enterContext(patch.dict(os.environ,HOME=str(self.home)))
         self.enterContext(patch.object(evolution,"_HOME",self.home/"methods"))
         for name in ["codex","claude"]:
@@ -73,8 +75,8 @@ class Engine(unittest.TestCase):
 
     def cli(self,*args,error=None):
         result=subprocess.run([RUST,"--project",self.root,*map(str,args)],
-                              env={"HOME":str(self.home),"PATH":str(self.bin)},
-                              capture_output=True,timeout=30,text=True,cwd=self.home)
+                              env={"HOME":str(self.home),"PATH":self.search_path},
+                              capture_output=True,timeout=180,text=True,cwd=self.home)
         self.assertEqual(result.returncode,1 if error else 0,result.stderr)
         self.assertEqual(result.stderr.strip(),error or "")
         if error:
@@ -225,6 +227,59 @@ class Engine(unittest.TestCase):
         self.assertEqual(st["state"],"ARBITRATION")
         self.assertFalse(list(Path(st["folder"]).rglob("scope.md")))
         self.assertEqual(self.reply(st,"终止：暂不实施")["state"],"CANCELLED")
+
+    def enable_browser(self):
+        self.model.ui=True
+        self.prepare()
+        self.search_path=os.pathsep.join([str(self.bin),os.environ["PATH"]])
+
+    @unittest.skipUnless(os.getenv("PM_VERIFY_BROWSER")=="1","isolated Ego Browser")
+    def test_offline_interaction(self):
+        self.enable_browser()
+        st=self.reply(self.reply(self.start()))
+        self.assert_pending(st,3)
+        seen=[json.loads(row) for row in (self.bin/"seen").read_text().splitlines()]
+        r2=seen[-1]
+        actual=r2["interaction"]
+        self.assertEqual(actual["external_requests"],0)
+        self.assertEqual([c["step"] for c in actual["clicks"]],["S1:open","S1:confirm"])
+        self.assertEqual(actual["after"]["text"],"时段已占用，请改选")
+        self.assertEqual(r2["prototype_screenshot"]["sha256"],actual["screenshot"])
+        with closing(board.Project(self.cfg)) as p:
+            body=json.loads(p.db.execute("SELECT body FROM attempt WHERE head=1").fetchone()[0])
+            receipt=body["R2"]["check_evidence"]
+            self.assertEqual(p.s.vault.get(receipt["interaction"]),actual)
+            files=p.s.vault.get(receipt["files"])
+            for key in ("trace","screenshot"):
+                self.assertEqual(sha(base64.b64decode(files[key],validate=True)),actual[key])
+            record=json.loads(base64.b64decode(files["trace"]))
+            self.assertEqual(record["binding"]["candidate"],actual["digest"])
+            self.assertEqual(record["binding"]["plan"],actual["plan"])
+            proof=p.s.vault.get(body["R2"]["evidence"])
+            self.assertEqual(proof["preview"]["capture"],receipt["files"])
+            self.assertEqual(proof["image_sha256"],[actual["screenshot"]])
+        result=self.reply(self.reply(st))
+        self.assertEqual(result["state"],"CLOSED")
+        archive=next(Path(result["folder"]).glob("*.zip"))
+        self.assertEqual(delivery.verify(archive,sha(archive.read_bytes()))["approvals"],4)
+
+    @unittest.skipUnless(os.getenv("PM_VERIFY_BROWSER")=="1","isolated Ego Browser")
+    def test_dead_control_returns_to_worker(self):
+        self.enable_browser()
+        answer=json.loads((self.bin/"3W").read_text())
+        answer["candidate"]["files"]["prototype.html"]=sample.UI.replace("hidden=false","hidden=true")
+        self.set("3W",answer)
+        st=self.reply(self.reply(self.start()))
+        self.assertEqual((st["gate"],st["state"]),(3,"ARBITRATION"),st)
+        self.assertIn("点击后无可见",st["feedback"])
+        with closing(board.Project(self.cfg)) as p:
+            refs=p.db.execute("SELECT feedback FROM invocation WHERE feedback IS NOT NULL").fetchall()
+            self.assertEqual(len(refs),3)
+            for row in refs:
+                c=p.s.vault.get(row[0])["result"]["clicks"][0]
+                self.assertEqual(c["before"],c["after"])
+        seen=[json.loads(row) for row in (self.bin/"seen").read_text().splitlines()]
+        self.assertFalse(any(row["gate"]==3 and row["phase"]=="R2" for row in seen))
 
     def test_pause_instead_of_simulated_browser_result(self):
         self.model.ui=True

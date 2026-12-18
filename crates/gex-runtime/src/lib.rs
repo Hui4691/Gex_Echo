@@ -1,5 +1,6 @@
 //! Invoke one projected prompt in a fresh client session. Only the trusted
 //! host supplies routes, credentials, media and the request binding.
+pub mod preview;
 mod process;
 pub mod protocol;
 use base64::{Engine, engine::general_purpose::STANDARD};

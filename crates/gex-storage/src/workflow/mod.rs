@@ -8,7 +8,7 @@ mod changes;
 mod decisions;
 mod execution;
 mod invocation;
-pub use invocation::Invocation;
+pub use invocation::{Invocation, Started};
 mod maintenance;
 mod memory;
 mod status;

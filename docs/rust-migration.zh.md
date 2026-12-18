@@ -55,7 +55,7 @@ Rust 存储模块已实现建单、W 起草、R1 独立制定验收计划、R2 �
 
 `doctor` 只检查 Codex 和 Claude Code 的可执行文件。`run` 调用客户端，遇到本人决策或异常时停止。`reply <卡片> <rev> <回复>` 核对通知、版本和本地稿件后接续。局部修订、撤销修订、撤销记忆和旧决定分类分别使用 `amend`、`restore`、`revoke`、`classify`。运行时使用嵌入的[输出约定](../gex_echo/skills/contracts.json)，回归脚本检查其与原约定的一致性。
 
-[终端集成测试](../tests/test_rust_engine.py)使用临时客户端，覆盖审阅分组、风险升级、澄清、失败后重试、方向分歧仲裁、恢复及结单。v2 合成样例由两版分别打包，比较完整 ZIP 字节并交叉验证。另用旧版 v1 样例核验历史归档。`verify --archive <文件> --sha256 <独立取得的摘要> [--render]` 通过 [zip-rs](https://github.com/zip-rs/zip2) 读取条目，在内存中重建标准包。加 `--render` 时还用 [Merman](https://github.com/Latias94/merman) 检查图表渲染。浏览器、真实模型和本人审批分别验收。
+[终端集成测试](../tests/test_rust_engine.py)使用临时客户端，覆盖审阅分组、风险升级、澄清、失败后重试、方向分歧仲裁、恢复及结单。v2 合成样例由两版分别打包，比较完整 ZIP 字节并交叉验证。另用旧版 v1 样例核验历史归档。`verify --archive <文件> --sha256 <独立取得的摘要> [--render]` 通过 [zip-rs](https://github.com/zip-rs/zip2) 读取条目，在内存中重建标准包。加 `--render` 时还用 [Merman](https://github.com/Latias94/merman) 检查图表渲染。Linux 通过 [Ego Browser 脚本](../gex_echo/preview/generic.mjs) 在临时隔离环境回放 G3 原型，轨迹和终态截图绑定同版原型、验收计划及执行记录。预约样例验证了两次点击的实际页面结果、零外部请求、无响应时退修及浏览器缺失时暂停。验收端拿到实际证据后仍须独立判断业务结果。真实模型和本人审批另验。
 
 ## 复测与切换
 

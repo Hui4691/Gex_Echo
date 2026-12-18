@@ -7,6 +7,10 @@ pub struct Invocation {
     pub manifest: Value,
     pub media: Vec<Vec<u8>>,
 }
+pub enum Started {
+    Ready(Invocation),
+    Paused(Value),
+}
 impl Invocation {
     pub fn lease(&self) -> &Value {
         &self.manifest["lease"]
@@ -119,29 +123,82 @@ impl Workflow {
         &self,
         task: &str,
         now: i64,
+        preview_version: &str,
+        project: impl FnOnce(&Value) -> Result<(Value, String), &'static str>,
+    ) -> Checked<Started> {
+        self.write(|| {
+            let issued = self.issue_inner(task, now, 600)?;
+            match self.prepare_call(task, &issued, preview_version, project) {
+                Ok(call) => Ok(Started::Ready(call)),
+                Err(Failure(
+                    code @ ("MEDIA_UNAVAILABLE" | "STALE_BINDING" | "SKILL_INTEGRITY"
+                    | "MISSING_CONTEXT"),
+                )) => {
+                    self.db.execute(
+                        "UPDATE task SET paused='BLOCKED_RUNTIME' WHERE id=?",
+                        [task],
+                    )?;
+                    self.event(task, now, code)?;
+                    Ok(Started::Paused(self.status_inner(task)?))
+                }
+                Err(e) => Err(e),
+            }
+        })
+    }
+    fn prepare_call(
+        &self,
+        task: &str,
+        issued: &Value,
+        preview_version: &str,
         project: impl FnOnce(&Value) -> Result<(Value, String), &'static str>,
     ) -> Checked<Invocation> {
-        self.write(||{
-            let issued=self.issue_inner(task,now,600)?;
-            let inputs=self.inputs(task,&issued)?;
-            let (context,version)=project(&inputs).map_err(Failure)?;
-            let phase=text(&issued["lease"]["phase"])?;
-            let key=format!("{}{phase}",issued["gate"]);
-            let pins=inputs["source"].get("method_versions").unwrap_or(&self.profile["skills"]);
-            ensure(pins[&key]==version,"STALE_BINDING")?;
-            let lease=&issued["lease"];
-            let token=token::<16>()?;
-            let manifest=json!({"lease":lease,"gate":issued["gate"],"profile":self.pin,"catalog":version,
+        let inputs = self.inputs(task, issued)?;
+        let (context, version) = project(&inputs).map_err(Failure)?;
+        let phase = text(&issued["lease"]["phase"])?;
+        let key = format!("{}{phase}", issued["gate"]);
+        let pins = inputs["source"]
+            .get("method_versions")
+            .unwrap_or(&self.profile["skills"]);
+        ensure(pins[&key] == version, "STALE_BINDING")?;
+        let lease = &issued["lease"];
+        let token = token::<16>()?;
+        let mut manifest = json!({"lease":lease,"gate":issued["gate"],"profile":self.pin,"catalog":version,
                 "input":hash(&context)?,"source":issued["source"],"invocation":token});
-            let mut media=vec![];
-            for item in context["media"].as_array().ok_or(CHANGED)?{
-                let key=text(&item["sha256"])?;
-                let blob:Vec<u8>=self.db.query_row("SELECT data FROM media_store WHERE hash=?",[key],|row|row.get(0)).optional()?.ok_or(Failure("MEDIA_UNAVAILABLE"))?;
-                ensure(sha256(&blob)==key && item["size"]==blob.len(),"MEDIA_UNAVAILABLE")?;
-                media.push(blob);
-            }
-            self.db.execute("INSERT INTO invocation VALUES(?,?,?,?,?,?,?,NULL)",params![token,task,lease["gen"].as_i64().ok_or(CHANGED)?,phase,lease["fence"].as_i64().ok_or(CHANGED)?,hash(&manifest)?,encode(&manifest,Encoding::Prompt).map_err(|_|CHANGED)?])?;
-            Ok(Invocation{context,manifest,media})
+        if context["gate"] == 3 && phase == "R2" && context.get("exercise").is_none() {
+            manifest["preview"] = json!(preview_version);
+        }
+        let mut media = vec![];
+        for item in context["media"].as_array().ok_or(CHANGED)? {
+            let key = text(&item["sha256"])?;
+            let blob: Vec<u8> = self
+                .db
+                .query_row("SELECT data FROM media_store WHERE hash=?", [key], |row| {
+                    row.get(0)
+                })
+                .optional()?
+                .ok_or(Failure("MEDIA_UNAVAILABLE"))?;
+            ensure(
+                sha256(&blob) == key && item["size"] == blob.len(),
+                "MEDIA_UNAVAILABLE",
+            )?;
+            media.push(blob);
+        }
+        self.db.execute(
+            "INSERT INTO invocation VALUES(?,?,?,?,?,?,?,NULL)",
+            params![
+                token,
+                task,
+                lease["gen"].as_i64().ok_or(CHANGED)?,
+                phase,
+                lease["fence"].as_i64().ok_or(CHANGED)?,
+                hash(&manifest)?,
+                encode(&manifest, Encoding::Prompt).map_err(|_| CHANGED)?
+            ],
+        )?;
+        Ok(Invocation {
+            context,
+            manifest,
+            media,
         })
     }
 
@@ -153,15 +210,24 @@ impl Workflow {
         objects: &[Value],
         now: i64,
     ) -> Checked<Value> {
-        self.write(||{
+        self.write(|| {
             let lease=call.lease();
             let task=text(&lease["task"])?;
             let (mut head,phase)=self.live(lease,now)?;
             let token=text(&call.manifest["invocation"])?;
             let context=hash(&call.manifest)?;
-            let expected:bool=self.db.query_row("SELECT EXISTS(SELECT 1 FROM invocation WHERE id=? AND task=? AND gen=? AND phase=? AND fence=? AND context=? AND feedback IS NULL)",
-                params![token,task,head.generation,phase.id(),lease["fence"].as_i64().ok_or(CHANGED)?,context],|r|r.get(0))?;
-            ensure(expected && call.manifest["input"]==hash(&call.context)? && call.manifest["source"]==self.version(task)?,"STALE")?;
+            let original:Option<String>=self.db.query_row("SELECT manifest FROM invocation WHERE id=? AND task=? AND gen=? AND phase=? AND fence=? AND context=? AND feedback IS NULL",
+                params![token,task,head.generation,phase.id(),lease["fence"].as_i64().ok_or(CHANGED)?,context],|r|r.get(0)).optional()?;
+            ensure(parse(&original.ok_or(Failure("STALE"))?)?==call.manifest && call.manifest["input"]==hash(&call.context)? && call.manifest["source"]==self.version(task)?,"STALE")?;
+            if let Some(version)=call.manifest.get("preview") {
+                let capture=&proof["preview"];
+                ensure(capture["binding"]==*version && capture["version"]==*version,"STALE_BINDING")?;
+                let files=objects.iter().find(|o|o.get("screenshot").is_some() && o.get("clicks").is_none()).ok_or(CHANGED)?;
+                let actual=objects.iter().find(|o|o.get("clicks").is_some()).ok_or(CHANGED)?;
+                ensure(hash(files)?==capture["capture"] && hash(actual)?==capture["observation"] && actual["trace"]==capture["trace"] &&
+                    actual["digest"]==hash(&call.context["candidate"])? && actual["plan"]==hash(&call.context["plan"])? &&
+                    proof["image_sha256"].as_array().and_then(|a|a.last())==Some(&actual["screenshot"]),"STALE_BINDING")?;
+            }
             let (role,route)=if phase==Phase::Work{("W","worker")}else{("R","reviewer")};
             let harness=&self.routes[route]["harness"];
             for run in proof["previous"].as_array().ok_or(CHANGED)?.iter().chain(std::iter::once(&proof)){
@@ -185,8 +251,67 @@ impl Workflow {
         })
     }
 
+    pub fn return_preview(
+        &self,
+        call: &Invocation,
+        actual: &Value,
+        files: &Value,
+        now: i64,
+    ) -> Checked<Value> {
+        self.write(|| {
+            let lease = call.lease();
+            let task = text(&lease["task"])?;
+            let (head, phase) = self.live(lease, now)?;
+            ensure(
+                phase.id() == "R2"
+                    && head.gate == 3
+                    && call.manifest.get("preview").is_some()
+                    && call.manifest["input"] == hash(&call.context)?,
+                "STALE",
+            )?;
+            let mut copy = call.context.clone();
+            copy["interaction"] = actual.clone();
+            ensure(
+                gex_core::checks::preview::interaction(&copy) == Err("INTERACTION_FAILED"),
+                "PREVIEW_UNAVAILABLE",
+            )?;
+            let mut reason = "原型实测发现阻断错误，按检查计划逐项修订".to_owned();
+            for step in actual["clicks"].as_array().ok_or(CHANGED)? {
+                let label = step["label"].as_str().ok_or(CHANGED)?;
+                if label.trim().is_empty() || step["before"] == step["after"] {
+                    let what = if label.trim().is_empty() {
+                        "未找到唯一可见且有名称的可用控件"
+                    } else {
+                        "点击后无可见文本或选中状态变化"
+                    };
+                    reason.push_str(&format!("。{} {what}", text(&step["step"])?));
+                    break;
+                }
+            }
+            if actual["external_requests"] != 0 {
+                reason.push_str("。原型尝试发出外部请求");
+            }
+            let bundle = store(&self.db, &json!({"result":actual,"files":files}))?;
+            let n = self.db.execute(
+                "UPDATE invocation SET feedback=? WHERE id=? AND context=? AND feedback IS NULL",
+                params![
+                    bundle,
+                    text(&call.manifest["invocation"])?,
+                    hash(&call.manifest)?
+                ],
+            )?;
+            ensure(n == 1, "STALE")?;
+            self.db.execute(
+                "UPDATE job SET status='VOID' WHERE task=? AND status='OPEN'",
+                [task],
+            )?;
+            self.revise(task, head, &reason)?;
+            self.event(task, now, "INTERACTION_FAILED")?;
+            self.status_inner(task)
+        })
+    }
     pub fn suspend(&self, call: &Invocation, code: &str, now: i64) -> Checked<Value> {
-        self.write(||{
+        self.write(|| {
             let lease=call.lease();
             let task=text(&lease["task"])?;
             let (a,phase)=self.live(lease,now)?;
@@ -195,6 +320,7 @@ impl Workflow {
             ensure(n==1,"STALE")?;
             if code=="INTERRUPTED"{
                 self.db.execute("UPDATE job SET deadline=0 WHERE task=? AND gen=? AND phase=? AND status='OPEN'",params![task,a.generation,phase.id()])?;
+                self.event(task,now,detail)?;
             }else{
                 let paused=match code{"RUN_MISMATCH"|"STALE_BINDING"|"PREVIEW_UNAVAILABLE"|"MEDIA_UNAVAILABLE"=>code,_=>"BLOCKED_RUNTIME"};
                 self.db.execute("UPDATE task SET paused=? WHERE id=?",params![paused,task])?;
@@ -204,7 +330,7 @@ impl Workflow {
         })
     }
     pub fn retry(&self, task: &str, generation: i64, rev: i64, now: i64) -> Checked<Value> {
-        self.write(||{
+        self.write(|| {
             self.access("local",task)?;
             let st=self.status_inner(task)?;
             ensure(st["rev"]==rev && st["generation"]==generation,"STALE")?;
