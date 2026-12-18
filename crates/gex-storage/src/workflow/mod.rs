@@ -12,6 +12,7 @@ mod invocation;
 pub use invocation::{Invocation, Started};
 mod maintenance;
 mod memory;
+mod rpc;
 mod status;
 pub use decisions::Reply;
 

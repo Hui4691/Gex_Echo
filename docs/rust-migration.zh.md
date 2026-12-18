@@ -67,6 +67,12 @@ Rust 存储模块已实现建单、W 起草、R1 独立制定验收计划、R2 �
 
 [评测对照](../tests/test_rust_evaluation.py)包含原版封存后继续运行、失败恢复、三组与七组样本、污染拦截、配对评分和争议处理。正式留出评测需独立第三家族、真实授权和完整的客户端加载清单。现有两个命令行客户端不能证明只加载了指定材料，程序按原约定降为工程回归。测试中用于验证正式评分分支的历史格式回执均为合成数据。
 
+### 任务 MCP
+
+`gex-rs --project <项目目录> mcp task [--sources <来源文件>]` 通过标准输入输出提供原来的九个工具。服务以本机所有者身份启动，进程存续期独占项目写入锁。新建任务只接受启动时登记的来源编号。来源文件为 JSON 对象，键为编号，值含 `title` 和可选的 `body`。接续已有任务时可省略文件。后台执行与查询使用各自的数据库连接。复用终端卡片时仍检查已通知版本和落盘稿件。
+
+[任务 MCP 测试](../tests/test_rust_task_mcp.py)通过 Python MCP SDK 对接 [Rust MCP SDK](https://github.com/modelcontextprotocol/rust-sdk) 服务，逐项比较工具参数，覆盖四关、澄清、终端接续、越权与重复请求。模型使用临时客户端。
+
 ## 复测与切换
 
 Linux 开发环境使用稳定版 Rust、rustfmt、Clippy 及 Python 3.13 或 3.14。安装编译工具和 Python 虚拟环境支持后，在仓库根目录执行以下命令。
@@ -74,12 +80,12 @@ Linux 开发环境使用稳定版 Rust、rustfmt、Clippy 及 Python 3.13 或 3.
 ```sh
 python3 -m venv .venv
 . .venv/bin/activate
-python -m pip install -r gex_echo/requirements.txt
+python -m pip install -r gex_echo/requirements.txt -r mcp/requirements.txt
 scripts/check-rust
 ```
 
 复测脚本包含格式检查、静态检查、Rust 单测、Python 回归及跨语言对照。浏览器回放需单独配置运行环境并设置 `PM_VERIFY_BROWSER=1`。真实模型、看板和本人验收分别留证。性能对比记录启动、内存、资料读取、组装耗时和包大小，将模型等待时间单独计算。
 
-后续使用 [MCP Rust SDK](https://github.com/modelcontextprotocol/rust-sdk) 接入工具服务。终端保留现有操作，逐步增加 `mcp`、`mcp task` 和 `board watch`。真实任务仍按需依赖模型客户端、Git 与浏览器环境。
+后续接入项目 MCP 和 `board watch`。真实任务仍按需依赖模型客户端、Git 与浏览器环境。
 
 正式切换前，先在副本上完成双向接续，核对审批记录、待办和交付清单。获得切换确认后停止旧写入端，做一致性备份并验证恢复，再启用新入口。出现异常先停止新写入，优先用兼容的旧程序接续最新数据。恢复旧快照前须核对之后新增的审批和交付，避免丢失记录。

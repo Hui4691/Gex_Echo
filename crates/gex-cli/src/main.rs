@@ -2,6 +2,7 @@
 mod evaluate;
 mod evolution;
 mod local;
+mod mcp;
 mod progress;
 use clap::{Parser, Subcommand, ValueEnum};
 use gex_knowledge::{Kind, MEMORY_LIMIT, memory};
@@ -28,6 +29,11 @@ enum MemoryKind {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// 启动本机 MCP 标准输入输出服务
+    Mcp {
+        #[command(subcommand)]
+        mode: mcp::Mode,
+    },
     /// 封存、运行和核对隔离评测
     Evaluate {
         #[command(subcommand)]
@@ -118,6 +124,7 @@ fn run(cli: Cli) -> Result<(), String> {
     let root = std::path::absolute(cli.project.unwrap_or_else(|| PathBuf::from(".")))
         .map_err(|_| "BAD_PROJECT_ROOT")?;
     match cli.command {
+        Command::Mcp { mode } => mcp::serve(&root, mode)?,
         Command::Evaluate { action } => println!("{:#}", evaluate::run(action)?),
         Command::Evolution { config, action } => {
             println!("{:#}", evolution::run(&root, config, action)?)

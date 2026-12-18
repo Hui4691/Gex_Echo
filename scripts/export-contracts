@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Refresh the portable model contracts while the Python reference is supported."""
+import asyncio
 import json
 import sys
 from pathlib import Path
@@ -23,11 +24,25 @@ def contracts():
     return result
 
 
-if __name__ == "__main__":
-    dest = ROOT / "gex_echo/skills/contracts.json"
-    output = json.dumps(contracts(),ensure_ascii=False,indent=2) + "\n"
+async def mcp_contracts():
+    from gex_echo.bridge import build
+    tasks = build(None)
+    sys.path.insert(0, str(ROOT / "mcp"))
+    from server import mcp
+    return {kind: dict(name=app.name,instructions=app.instructions,
+                        tools=[tool.model_dump(by_alias=True,exclude_none=True)
+                               for tool in await app.list_tools()])
+            for kind,app in (("task",tasks),("project",mcp))}
+
+
+def export(dest,value):
+    output = json.dumps(value,ensure_ascii=False,indent=2) + "\n"
     if sys.argv[1:] == ["--check"]:
         if dest.read_text(encoding="utf-8") != output:
             raise SystemExit("Rebuild the model contracts with scripts/export-contracts")
     else:
         dest.write_text(output,encoding="utf-8")
+
+if __name__ == "__main__":
+    export(ROOT / "gex_echo/skills/contracts.json", contracts())
+    export(ROOT / "mcp/contracts.json", asyncio.run(mcp_contracts()))

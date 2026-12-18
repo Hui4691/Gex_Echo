@@ -1,4 +1,5 @@
 mod action;
+pub mod task;
 use crate::progress;
 use clap::Args;
 use gex_core::{Encoding, digest, encode};
@@ -104,6 +105,10 @@ impl Local {
         let project = Project::load(root)?;
         let dir = root.join(".gex");
         let guard = lock_project(&dir)?;
+        Self::with_guard(project, guard)
+    }
+    fn with_guard(project: Project, guard: File) -> Result<Self, String> {
+        let dir = project.root.join(".gex");
         let binding = digest(&json!([
             project.root,
             project.name,
@@ -128,12 +133,9 @@ impl Local {
             _guard: guard,
         })
     }
-    pub fn create(&self, request: New) -> Result<Value, String> {
-        if self.flow.current_card().map_err(|e| e.code())?.is_some() {
-            return Err("ACTIVE_TASK".into());
-        }
+    fn snapshot(&self, request: &New) -> Result<(String, Value), String> {
         let p = &self.project;
-        let (title, mut source) = brief(&p.name, &request)?;
+        let (title, mut source) = brief(&p.name, request)?;
         if p.workflow == "v2" {
             let previous = self.flow.previous_library().map_err(|e| e.code())?;
             source["library"] = snapshot(
@@ -156,6 +158,13 @@ impl Local {
         {
             return Err("V2_REQUIRED".into());
         }
+        Ok((title, source))
+    }
+    pub fn create(&self, request: New) -> Result<Value, String> {
+        if self.flow.current_card().map_err(|e| e.code())?.is_some() {
+            return Err("ACTIVE_TASK".into());
+        }
+        let (title, source) = self.snapshot(&request)?;
         let mut bytes = [0u8; 8];
         getrandom::fill(&mut bytes).map_err(|_| "NO_ENTROPY")?;
         let cid = format!("local_{:016x}", u64::from_le_bytes(bytes));
