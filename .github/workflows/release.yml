@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        host: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel]
+        host: [windows-2025, ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel]
     runs-on: ${{ matrix.host }}
     timeout-minutes: 40
     env:
@@ -24,6 +24,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Build and verify the package from a clean checkout
+        if: runner.os != 'Windows'
         shell: bash
         run: |
           set -euo pipefail
@@ -36,6 +37,27 @@ jobs:
           unzip -q '*.zip' -d "$RUNNER_TEMP/extracted"
           cd "$GITHUB_WORKSPACE"
           export GEX_TEST_BINARY="$(echo "$RUNNER_TEMP"/extracted/*/bin/gex-rs)"
+          cargo test --release --locked -p gex-platform
+          cargo test --release --locked -p gex-cli --test portable
+      - name: Verify the Windows installation and package
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          rustup toolchain install stable --profile minimal
+          $env:RUSTFLAGS = "--remap-path-prefix=$env:GITHUB_WORKSPACE=/build --remap-path-prefix=$env:USERPROFILE=/builder"
+          cargo build --locked --release -p gex-cli --bin gex-rs --example package
+          $out = Join-Path $env:RUNNER_TEMP 'dist'
+          .\target\release\examples\package.exe $out
+          $archive = Get-ChildItem $out -Filter '*.zip' -File
+          if ($archive.Count -ne 1) { throw 'Expected exactly one archive' }
+          $digest = (Get-FileHash -Algorithm SHA256 $archive.FullName).Hash
+          if ((Get-Content "$out\SHA256SUMS") -ne "$digest  $($archive.Name)") { throw 'Checksum mismatch' }
+          $folder = Join-Path $env:RUNNER_TEMP 'extracted'
+          Expand-Archive -LiteralPath $archive.FullName -DestinationPath $folder
+          $env:GEX_TEST_BINARY = (Resolve-Path "$folder\*\bin\gex-rs.exe").Path
+          cargo test --release --locked -p gex-platform
           cargo test --release --locked -p gex-cli --test portable
       - uses: actions/upload-artifact@v4
         with:

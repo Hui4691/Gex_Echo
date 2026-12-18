@@ -147,7 +147,7 @@ Gex Echo 可以为开发 Agent 提供上游输入。产品团队先确认业务�
 
 ## 快速开始
 
-在 Linux 或 macOS 上，从仓库根目录执行。需要 Rust 稳定版和本机 C 编译器。也可直接下载 [Linux x86_64 安装包](https://github.com/Hui4691/gex-echo-community/releases/tag/v0.0.2)，按[安装说明](docs/install-rust.md)操作。
+在 Linux 或 macOS 上，从仓库根目录执行。需要 Rust 稳定版和本机 C 编译器。也可直接下载 [Linux x86_64 安装包](https://github.com/Hui4691/Gex_Echo/releases/tag/v0.0.2)，按[安装说明](docs/install-rust.md)操作。
 
 ```bash
 cargo test --locked -p gex-cli --test portable

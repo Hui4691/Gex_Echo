@@ -126,6 +126,27 @@ fn booking_with_restarts_and_verified_delivery() {
         state = run(&["reply", card, &rev, "通过"]);
     }
     assert_eq!(state["state"], "CLOSED");
+    // Closed backup, offline inspection and restoration of the very same
+    // approved versions, without touching a real project.
+    let db = project.join(".gex/board.sqlite");
+    let backup = root.join("快照 #%1.sqlite");
+    let no_progress = None::<fn(rusqlite::backup::Progress)>;
+    rusqlite::Connection::open(&db)
+        .unwrap()
+        .backup("main", &backup, no_progress)
+        .unwrap();
+    let inspected = run(&["inspect", backup.to_str().unwrap()]);
+    assert_eq!(inspected["tasks"].as_array().unwrap().len(), 1);
+    assert_eq!(inspected["attempts"], 4);
+    {
+        let mut target = rusqlite::Connection::open(&db).unwrap();
+        target
+            .execute_batch("CREATE TABLE after_backup (id INTEGER)")
+            .unwrap();
+        target.restore("main", &backup, no_progress).unwrap();
+        assert!(target.prepare("SELECT * FROM after_backup").is_err());
+    }
+    assert_eq!(run(&["status"]), state);
     let folder = Path::new(state["folder"].as_str().unwrap());
     let files: Vec<_> = fs::read_dir(folder)
         .unwrap()

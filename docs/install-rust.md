@@ -2,7 +2,7 @@
 
 ## 安装与试用
 
-[v0.0.2](https://github.com/Hui4691/gex-echo-community/releases/tag/v0.0.2) 提供 Linux x86_64 的 tar.gz 和 `SHA256SUMS`。在下载目录执行下列命令。解压后的目录是完整安装，保留其中的模板、技能与许可文件。
+[v0.0.2](https://github.com/Hui4691/Gex_Echo/releases/tag/v0.0.2) 提供 Linux x86_64 的 tar.gz 和 `SHA256SUMS`。在下载目录执行下列命令。解压后的目录是完整安装，保留其中的模板、技能与许可文件。
 
 ```sh
 sha256sum -c SHA256SUMS

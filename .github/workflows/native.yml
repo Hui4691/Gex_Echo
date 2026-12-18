@@ -1,9 +1,7 @@
 name: Native Rust checks
 on:
-  push:
-    branches: [main, feat/rust-platforms]
   pull_request:
-    paths: ['Cargo.*', 'crates/**', '.github/workflows/native.yml', 'gex_echo/**']
+    paths: ['Cargo.*', 'crates/**', '.github/workflows/native.yml', 'gex_echo/**', '.gitattributes']
 permissions:
   contents: read
 jobs:
@@ -14,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        host: [windows-2025]
+        host: [windows-2025, macos-15, ubuntu-24.04-arm, macos-15-intel]
     env:
       CARGO_BUILD_JOBS: '3'
       CARGO_PROFILE_DEV_DEBUG: '0'

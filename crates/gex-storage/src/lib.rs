@@ -58,6 +58,16 @@ fn snapshot_uri(path: &Path) -> Checked<String> {
     // SQLite decodes percent escapes in file: URIs. Literal '?' or '#' in the
     // filename must never inject URI options or change which file is opened.
     let name = canonical.to_str().ok_or(UNSAFE)?;
+    // std returns verbatim drive names on Windows. SQLite URI paths take
+    // forward slashes, and the '?' in the verbatim prefix is not file data.
+    #[cfg(windows)]
+    let name = {
+        let local = name.strip_prefix(r"\\?\").unwrap_or(name);
+        if local.as_bytes().get(1) != Some(&b':') {
+            return Err(UNSAFE);
+        }
+        format!("/{}", local.replace('\\', "/"))
+    };
     let encoded = name
         .replace('%', "%25")
         .replace('?', "%3F")

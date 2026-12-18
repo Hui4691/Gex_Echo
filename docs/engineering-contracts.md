@@ -19,7 +19,7 @@
 
 ## 版本与存储
 
-字段以 [schema.sql](../gex_echo/schema.sql) 和 [flow.sql](../gex_echo/flow.sql) 为准。变更时检查 [流程测试](https://github.com/Hui4691/gex-echo-community/blob/v0.0.2/gex_echo/tests/test_flow.py) 和 [看板回复测试](https://github.com/Hui4691/gex-echo-community/blob/v0.0.2/gex_echo/tests/test_mc_reply.py)。
+字段以 [schema.sql](../gex_echo/schema.sql) 和 [flow.sql](../gex_echo/flow.sql) 为准。变更时检查 [流程测试](https://github.com/Hui4691/Gex_Echo/blob/v0.0.2/gex_echo/tests/test_flow.py) 和 [看板回复测试](https://github.com/Hui4691/Gex_Echo/blob/v0.0.2/gex_echo/tests/test_mc_reply.py)。
 
 | 对外字段或标识 | 来源与约束 |
 | --- | --- |
