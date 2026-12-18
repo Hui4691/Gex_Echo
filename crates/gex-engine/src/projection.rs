@@ -182,6 +182,9 @@ pub(super) fn project(inputs: &Value) -> Result<(Value, String)> {
     }
     if assured {
         ctx["assured"] = json!(true);
+        if gate == 1 && phase != "W" {
+            contract = contract.replace("全局限定可单独一行写「适用范围：…」，正文只写一次。", "");
+        }
         if gate == 2 && phase == "W" {
             contract.push_str(assurance::MEASURE);
         }

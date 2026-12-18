@@ -1,0 +1,70 @@
+"""Helpers for the real Pi client + local-only synthetic Responses fixture."""
+import base64
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+
+def prepare(root, fixture):
+    commands = root / "bin"
+    commands.mkdir()
+    sentinel = commands / "claude"
+    sentinel.write_text('#!/bin/sh\ntouch "$0.called"\nexit 1\n')
+    sentinel.chmod(0o700)
+    subprocess.run(["rustc", "--edition=2024", "crates/gex-cli/tests/fixtures/client.rs",
+                    "-o", commands / "codex"], check=True)
+    state = root / "responses"
+    state.mkdir()
+    (state / "codex").write_text("0")
+    w = fixture["codex"]
+    files = w[2]["candidate"]["files"]
+    del files["demo.md"]
+    files["prototype.html"] = """<html><body id="room"><button data-pm="open" onclick="document.getElementById('send').hidden=false">选择</button>
+<button id="send" hidden data-pm="confirm" onclick="document.body.innerText='时段已占用，请改选'">确认</button><script>void 0</script></body></html>"""
+    files["map.md"] = files["map.md"].replace("节点", "页面").replace("| - |", "| #room |") + "\nS1: open confirm"
+    for i, draft in enumerate(w):
+        item = dict(type="agent_message", text=json.dumps(draft))
+        (state / f"codex-{i}").write_text(json.dumps(dict(type="item.completed", item=item))
+                                          + '\n{"type":"turn.completed"}')
+    review = fixture["claude"]
+    for gate, pos in enumerate((2, 4, 6), 1):
+        review[pos]["plan"][0]["covers"] = [f"G{g}/B1" for g in range(1, gate+1)]
+    for pos in (3, 5, 8):
+        review[pos]["additional_checks"] = []
+    review[8]["handoff_checks"] = dict(B1=dict(quote=review[7]["behavior"],
+                                                status="match", reason="只接受首单"))
+    return review
+
+
+def run(root, requests):
+    env = dict(HOME=str(root), PATH=f"{root}/bin:/usr/bin:/bin",
+               TEST_PI=os.path.realpath(shutil.which("pi")))
+    (root / "bin/ego-browser").symlink_to(shutil.which("ego-browser"))
+    (root / "bin/node").symlink_to(shutil.which("node"))
+    binary = Path(os.environ["CARGO_TARGET_DIR"]) / "debug/examples/pi_workflow"
+    p = subprocess.run([binary], cwd=root, env=env, capture_output=True,
+                       text=True, timeout=160)
+    print(p.stdout, p.stderr, len(requests), flush=True)
+    assert p.returncode == 0 and "synthetic CLOSED" in p.stdout
+    assert (root / "responses/codex").read_text().strip() == "4"
+    assert not (root / "bin/claude.called").exists()
+    assert len(requests) == 9
+    for index, req in enumerate(requests):
+        assert not req.get("tools")
+        content = [x for v in req["input"] if v["role"] == "user" for x in v["content"]]
+        images = [v for v in content if v["type"] == "input_image"]
+        payload = json.loads(next(v["text"] for v in content if v["type"] == "input_text"))
+        if index == 5:
+            image, = images
+            data = base64.b64decode(image["image_url"].split(",")[1], validate=True)
+            assert hashlib.sha256(data).hexdigest() == payload["prototype_screenshot"]["sha256"]
+        else:
+            assert not images
+        if index in (0, 2, 4, 6):
+            assert payload["phase"] == "R1" and "candidate" not in payload
+        if index == 7:
+            assert set(payload) == {"gate","phase","files","contract"}
+    print("PASS Pi 4 gates, 9 isolated calls, browser PNG digest, G4 blind handoff, zero legacy calls")

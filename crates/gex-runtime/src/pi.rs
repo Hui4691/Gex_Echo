@@ -134,7 +134,22 @@ impl Route<'_> {
         cancel: &AtomicBool,
         dispatch: Option<(bool, &'a mut Handler<'a>)>,
     ) -> Result<Reply> {
+        self.run_media(phase, prompt, binding, cancel, dispatch, &[])
+    }
+    pub fn run_media<'a>(
+        &self,
+        phase: &str,
+        prompt: &str,
+        binding: &str,
+        cancel: &AtomicBool,
+        dispatch: Option<(bool, &'a mut Handler<'a>)>,
+        images: &[&[u8]],
+    ) -> Result<Reply> {
         self.validate()?;
+        if !images.is_empty() && !self.images {
+            return Err("PI_IMAGE_UNAVAILABLE");
+        }
+        let hashes = protocol::manifest(images, phase == "R2")?;
         check(
             matches!(phase, "R1" | "R2")
                 && !prompt.is_empty()
@@ -146,11 +161,17 @@ impl Route<'_> {
         directory(&work, true)?;
         let models = json!({"providers":{"gex":{"api":"openai-responses",
             "baseUrl":"http://127.0.0.1:17773/v1","apiKey":"GEX_LOCAL",
-            "models":[{"id":self.model,"name":self.model,"input":["text"],"contextWindow":64000,"maxTokens":8192,"reasoning":self.thinking!="off"}]}}});
+            "models":[{"id":self.model,"name":self.model,"input":if self.images {json!(["text","image"])}else{json!(["text"])},"contextWindow":64000,"maxTokens":8192,"reasoning":self.thinking!="off"}]}}});
         create_once(
             &tmp.path().join("models.json"),
             models.to_string().as_bytes(),
         )?;
+        if !images.is_empty() {
+            create_once(
+                &tmp.path().join("settings.json"),
+                br#"{"images":{"autoResize":false,"blockImages":false}}"#,
+            )?;
+        }
         let mut cmd = self.isolated(tmp.path())?;
         cmd.current_dir(&work)
             .env("GEX_LOCAL", "offline")
@@ -188,8 +209,20 @@ impl Route<'_> {
         let mut nonce = [0; 16];
         getrandom::fill(&mut nonce).map_err(|_| BLOCKED)?;
         let id = format!("{:032x}", u128::from_le_bytes(nonce));
-        let request = format!("{}\n", json!({"id":id,"type":"prompt","message":prompt}));
+        let mut message = json!({"id":id,"type":"prompt","message":prompt});
+        if !images.is_empty() {
+            message["images"] = json!(
+                images
+                    .iter()
+                    .map(
+                        |b| json!({"type":"image","data":STANDARD.encode(b),"mimeType":"image/png"})
+                    )
+                    .collect::<Vec<_>>()
+            );
+        }
+        let request = format!("{message}\n");
         let mut session = events::Stream::new(&id, self);
+        let mut seen_media = images.is_empty();
         let started = Instant::now();
         process::stream(
             &mut cmd,
@@ -198,6 +231,27 @@ impl Route<'_> {
             cancel,
             Some(&mut |line| {
                 let event = decode(line)?;
+                if event["type"] == "message_end"
+                    && event["message"]["role"] == "user"
+                    && !images.is_empty()
+                {
+                    let parts = event["message"]["content"]
+                        .as_array()
+                        .ok_or("PI_IMAGE_MISMATCH")?;
+                    let received = parts
+                        .iter()
+                        .filter(|r| r["type"] == "image")
+                        .collect::<Vec<_>>();
+                    if seen_media
+                        || received.len() != images.len()
+                        || received.iter().zip(images).any(|(r, b)| {
+                            r["mimeType"] != "image/png" || r["data"] != STANDARD.encode(b)
+                        })
+                    {
+                        return Err("PI_IMAGE_MISMATCH");
+                    }
+                    seen_media = true;
+                }
                 let settled = session.push(&event)?;
                 if event["type"] == "tool_execution_start" {
                     session.expected = Some(bridge.as_mut().ok_or(BAD)?.exchange(
@@ -209,10 +263,13 @@ impl Route<'_> {
                 Ok(settled)
             }),
         )?;
+        if !seen_media {
+            return Err("PI_IMAGE_MISMATCH");
+        }
         let (text, meter) = session.finish()?;
         let evidence = json!({"phase":phase,"binding":binding,"harness":"pi","run_id":id,
             "prompt_sha256":sha256(prompt.as_bytes()),"text_sha256":sha256(text.as_bytes()),
-            "image_sha256":[],"elapsed_ms":started.elapsed().as_millis(),"meter":meter});
+            "image_sha256":hashes,"elapsed_ms":started.elapsed().as_millis(),"meter":meter});
         Ok(Reply { text, evidence })
     }
 }

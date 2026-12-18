@@ -110,6 +110,31 @@ impl Client<'_> {
         };
         let route = &self.routes[route];
         let harness = route["harness"].as_str().ok_or(BLOCKED)?;
+        #[cfg(target_os = "linux")]
+        if harness == "pi" {
+            check(
+                self.isolated
+                    && route["fixture"] == true
+                    && other == "worker"
+                    && self.routes[other]["harness"] == "codex",
+            )?;
+            let reviewer = pi::Route {
+                binary: Path::new(route["binary"].as_str().ok_or(BLOCKED)?),
+                worker: Path::new(self.routes["worker"]["binary"].as_str().ok_or(BLOCKED)?),
+                endpoint: Path::new(route["socket"].as_str().ok_or(BLOCKED)?),
+                model: "demo",
+                family: "fixture",
+                worker_family: "openai",
+                images: true,
+                thinking: "off",
+                timeout: Duration::from_secs(20).min(timeout),
+            };
+            check(reviewer.probe(self.cancel)? == route["capabilities"])?;
+            let mut response =
+                reviewer.run_media(phase, prompt, binding, self.cancel, None, images)?;
+            response.evidence["fixture_only"] = json!(true);
+            return Ok(response);
+        }
         let exe = binary(route)?;
         check(self.routes[other]["harness"] != harness)?;
         if let Ok(second) = binary(&self.routes[other]) {

@@ -186,6 +186,14 @@ for i, field in enumerate(("current", "feasibility"), 1):
         id=f"A{i}", base="T1", claim=claim, source="row1", quote=claim,
         kind="verified", step="核实需求出处", expected="有明确依据", actual="本人原文确认",
     ))
+if sys.argv[1:] == ["four"]:
+    import pi_four
+
+    tools, reqs, wire = False, [], []
+    answers = pi_four.prepare(Path(tmpdir.name), fixture)
+    pi_four.run(Path(tmpdir.name), reqs)
+    server.shutdown()
+    sys.exit(0)
 for mode in sys.argv[1:] or ["P0"]:
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)

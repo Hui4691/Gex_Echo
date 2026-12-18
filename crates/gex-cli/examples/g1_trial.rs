@@ -21,21 +21,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cancel = AtomicBool::new(false);
     // Still only a local socket. The independent fixture runner controls the
     // subscription, request limit, permitted inputs and provider receipts.
-    let subscription = match args.get("route").and_then(Value::as_str) {
-        None if args.get("route").is_none() => false,
-        Some("agy-cli/gemini-4-neon") => true,
+    let (model, family, worker_family) = match args.get("route").and_then(Value::as_str) {
+        None if args.get("route").is_none() => ("demo", "fixture", "openai"),
+        Some("agy-cli/gemini-4-neon") => ("agy-cli/gemini-4-neon", "gemini", "openai"),
+        Some("workbuddy/glm-5.3-flash")
+            if args["fixed_source"] == "workbuddy/deepseek-v4.1-flash" =>
+        {
+            ("workbuddy/glm-5.3-flash", "glm", "deepseek")
+        }
         _ => return Err("UNKNOWN_ROUTE".into()),
     };
+    let subscription = model != "demo";
     let route = Route {
         binary: Path::new(args["pi"].as_str().ok_or("PI_BINARY")?),
         worker: Path::new(args["codex"].as_str().ok_or("WORKER_BINARY")?),
-        model: if subscription {
-            "agy-cli/gemini-4-neon"
-        } else {
-            "demo"
-        },
-        family: if subscription { "gemini" } else { "fixture" },
-        worker_family: "openai",
+        model,
+        family,
+        worker_family,
         thinking: "off",
         endpoint: Path::new(args["endpoint"].as_str().ok_or("PI_ENDPOINT")?),
         timeout: Duration::from_secs(if subscription { 240 } else { 15 }),

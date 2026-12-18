@@ -1,0 +1,80 @@
+//! Disposable integration fixture only. No live routes, task paths or user input.
+#[cfg(target_os = "linux")]
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    use gex_engine::Engine;
+    use gex_knowledge::catalog::policy_versions;
+    use gex_platform::local::now;
+    use gex_runtime::{Client, pi::Route};
+    use gex_storage::workflow::{Reply, Workflow};
+    use serde_json::json;
+    use std::{env, path::Path, sync::atomic::AtomicBool, time::Duration};
+    if std::env::args().nth(1).as_deref() == Some("gateway") {
+        return Ok(gex_runtime::pi::gateway()?);
+    }
+    let cancel = AtomicBool::new(false);
+    let home = env::current_dir()?;
+    let worker = home.join("bin/codex");
+    let endpoint = home.join("gateway");
+    let pi = env::var("TEST_PI")?;
+    let route = Route {
+        binary: Path::new(&pi),
+        worker: &worker,
+        endpoint: &endpoint,
+        model: "demo",
+        family: "fixture",
+        worker_family: "openai",
+        thinking: "off",
+        images: true,
+        timeout: Duration::from_secs(20),
+    };
+    let routes = json!({"worker":{"harness":"codex","binary":worker},"reviewer":{"harness":"pi","binary":pi,"fixture":true,"socket":endpoint,"capabilities":route.probe(&cancel)?}});
+    let profile =
+        json!({"scope":"offline/review","actors":["local"],"skills":policy_versions("v1")?});
+    let flow = Workflow::open(
+        rusqlite::Connection::open_in_memory()?,
+        profile,
+        routes.clone(),
+        "lab",
+    )?;
+    let source = json!({"workflow":"v2","product_version":gex_engine::review_version(),"method_versions":policy_versions("v2")?,
+    "scope":"fixture","entries":{"row1":"访客提交预约，值班员需要避免重复占用。现在各窗口分别登记，无法及时看到彼此的占用情况。已有共享日历，可在确认前统一核对时段。"},"preferences":[],"media":[],"review_count":4,"library":{}});
+    let status = flow.create("local", "example", "sample", "create", &source, now()?)?;
+    let task = status["task_id"].as_str().ok_or("NO_TASK")?;
+    let engine = Engine {
+        flow: &flow,
+        client: Client {
+            routes: &routes,
+            isolated: true,
+            cancel: &cancel,
+        },
+    };
+    for gate in 1..=4 {
+        for expected in ["PLAN", "REVIEW", "HUMAN"] {
+            let st = engine.step(task)?;
+            println!("{} {} {}", gate, st["state"], st["detail"]);
+            if st["state"] != expected || st["gate"] != gate {
+                return Err("FAILED_GATE".into());
+            }
+        }
+        let st = flow.status("local", task)?;
+        let next = flow.reply(
+            &Reply {
+                actor: "local",
+                task,
+                generation: st["generation"].as_i64().ok_or("GEN")?,
+                rev: st["rev"].as_i64().ok_or("REV")?,
+                request_id: &format!("sim-{gate}"),
+                message: "通过",
+                supply_input: false,
+            },
+            now()?,
+        )?;
+        if gate == 4 && next["state"] != "CLOSED" {
+            return Err("NOT_CLOSED".into());
+        }
+    }
+    println!("synthetic CLOSED");
+    Ok(())
+}
+#[cfg(not(target_os = "linux"))]
+fn main() {}

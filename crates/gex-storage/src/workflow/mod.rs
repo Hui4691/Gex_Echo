@@ -114,7 +114,8 @@ impl Workflow {
                 matches!(
                     routes[key]["harness"].as_str(),
                     Some("codex" | "claude-code")
-                ) || (scope == "offline/g1"
+                ) || ((scope == "offline/g1"
+                    || scope == "offline/review" && routes[key]["fixture"] == true)
                     && key == "reviewer"
                     && routes[key]["harness"] == "pi"
                     && routes["worker"]["harness"] == "codex"),
