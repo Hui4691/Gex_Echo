@@ -66,7 +66,7 @@ def verify_rounds(w, reviews, counts):
     uri = w.cfg.with_name("board.sqlite").as_uri() + "?mode=ro"
     with closing(sqlite3.connect(uri, uri=True)) as db:
         ((task,),) = db.execute("SELECT task FROM binding").fetchall()
-    verify_usage(w.cli("usage", task))
+    verify_usage(w.cli("usage", task), interrupted_phase="R1")
     assert w.cli()["state"] == "IDLE" and counts() == (4, 9)
     return after
 

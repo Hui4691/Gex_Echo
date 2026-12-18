@@ -134,6 +134,7 @@ impl Trial<'_> {
             self.cancel,
             Some((stage, &mut handle)),
         )?;
+        call.measured(&reply.evidence);
         self.flow
             .renew(call.lease(), now()?, 600)
             .map_err(|e| e.code())?;

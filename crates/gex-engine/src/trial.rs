@@ -51,6 +51,9 @@ impl Trial<'_> {
                 i,
                 hash(&json!(trail))?
             ]))?;
+            if phase != "W" {
+                call.start_turn();
+            }
             let (answer, mut proof) = if phase == "W" {
                 let body = self.fixed.to_string();
                 (
@@ -71,6 +74,7 @@ impl Trial<'_> {
                 {
                     return Err("RUN_MISMATCH");
                 }
+                call.measured(&p);
                 (response::parse(&response.text, &mut p)?, p)
             };
             proof["fixture_only"] = json!(true);

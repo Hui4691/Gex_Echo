@@ -87,6 +87,7 @@ impl Engine<'_> {
                 images.as_slice()
             };
             let start = Instant::now();
+            call.start_turn();
             let response = self.client.run(
                 phase,
                 &prompt,
@@ -105,11 +106,12 @@ impl Engine<'_> {
                 return Err("RUN_MISMATCH");
             }
             proof["elapsed_ms"] = json!(start.elapsed().as_millis() as u64);
-            let answer = response::parse(&response.text, &mut proof)?;
-            proof["meter"]["action"] = json!(answer["verdict"].as_str().unwrap_or("UNKNOWN"));
             proof["meter"]["images"] = json!(selected.len());
             proof["meter"]["image_bytes"] = json!(selected.iter().map(|b| b.len()).sum::<usize>());
             proof["meter"]["prompt_bytes"] = json!(prompt.len());
+            call.measured(&proof);
+            let answer = response::parse(&response.text, &mut proof)?;
+            proof["meter"]["action"] = json!(answer["verdict"].as_str().unwrap_or("UNKNOWN"));
             if matches!(
                 answer["verdict"].as_str(),
                 Some("READ" | "FRAME" | "RESTATE" | "SEARCH" | "OPEN")

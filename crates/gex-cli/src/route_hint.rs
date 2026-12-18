@@ -1,6 +1,6 @@
 //! Exact, side-effect-free route failure hints for CLI and board surfaces.
 
-const HINTS: [(&str, &str); 16] = [
+const HINTS: [(&str, &str); 17] = [
     (
         "PI_ENDPOINT",
         "验收端 Pi 的本地离线网关不可用或权限错误，请联系管理员检查网关。",
@@ -50,6 +50,10 @@ const HINTS: [(&str, &str); 16] = [
         "验收端 Pi 收到的截图未通过完整性校验，请联系管理员检查截图。",
     ),
     (
+        "PI_RESPONSE_REUSED",
+        "验收端 Pi 返回了已使用的响应编号，当前验收已暂停。请联系管理员核对网关回执，确认响应编号唯一。",
+    ),
+    (
         "PI_RECEIPT",
         "验收端 Pi 的用量回执缺失或不匹配，请联系管理员核对用量记录。",
     ),
@@ -76,7 +80,7 @@ pub(crate) fn route_hint(code: &str) -> Option<&'static str> {
 mod tests {
     use super::{HINTS, route_hint};
 
-    const CASES: [(&str, &str, &str); 16] = [
+    const CASES: [(&str, &str, &str); 17] = [
         ("PI_ENDPOINT", "本地离线网关 不可用 权限", ""),
         ("WORKER_ENDPOINT", "本地离线网关 不可用 权限", ""),
         ("ROUTE_ALIAS", "共用 文件 套接字 分别配置", ""),
@@ -89,6 +93,11 @@ mod tests {
         ("WORKER_MODEL", "模型选择 身份 不匹配", ""),
         ("PI_IMAGE_UNAVAILABLE", "不支持图像输入", "镜像"),
         ("PI_IMAGE_MISMATCH", "截图 完整性校验", "镜像"),
+        (
+            "PI_RESPONSE_REUSED",
+            "已使用 响应编号 核对网关回执 唯一",
+            "通过",
+        ),
         ("PI_RECEIPT", "用量回执 缺失或不匹配", ""),
         ("WORKER_RECEIPT", "用量回执 缺失或不匹配", ""),
         ("PI_TIMEOUT", "超时配置无效 1 到 300 秒", "导致超时"),

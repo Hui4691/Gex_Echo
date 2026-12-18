@@ -6,6 +6,7 @@ pub struct Invocation {
     pub context: Value,
     pub manifest: Value,
     pub media: Vec<Vec<u8>>,
+    pub(super) turns: std::cell::RefCell<Vec<Value>>,
 }
 pub enum Started {
     Ready(Invocation),
@@ -239,6 +240,7 @@ impl Workflow {
             context,
             manifest,
             media,
+            turns: Default::default(),
         })
     }
 
@@ -366,6 +368,7 @@ impl Workflow {
             let detail=if !code.is_empty() && code.len()<64 && code.bytes().all(|c|c.is_ascii_uppercase() || c.is_ascii_digit() || c==b'_'){code}else{"CHECK_FAILED"};
             let n=self.db.execute("UPDATE invocation SET feedback=? WHERE id=? AND context=? AND feedback IS NULL",params![detail,text(&call.manifest["invocation"])?,hash(&call.manifest)?])?;
             ensure(n==1,"STALE")?;
+            usage::unsettled::persist(&self.db, call)?;
             if code=="INTERRUPTED"{
                 self.db.execute("UPDATE job SET deadline=0 WHERE task=? AND gen=? AND phase=? AND status='OPEN'",params![task,a.generation,phase.id()])?;
                 self.event(task,now,detail)?;

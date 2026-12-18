@@ -1,6 +1,7 @@
 //! Read the existing content-addressed receipts without changing the ledger.
 //! Summing a partial column would make incomplete reports look artificially cheap.
 use super::*;
+pub(super) mod unsettled;
 
 fn digests(v: &Value) -> Option<&[Value]> {
     let ids = v.as_array()?;
@@ -119,7 +120,7 @@ fn totals(rows: &[&Value]) -> Value {
     out
 }
 
-fn summarize(task: &str, mut rows: Vec<Value>) -> Value {
+fn mark_conflicts(rows: &mut [Value]) {
     // Mark both sides of a replay, including when they belong to different gates.
     let mut seen = BTreeSet::new();
     let mut repeats = BTreeSet::new();
@@ -133,7 +134,7 @@ fn summarize(task: &str, mut rows: Vec<Value>) -> Value {
             repeats.insert(id.to_owned());
         }
     }
-    for row in &mut rows {
+    for row in rows {
         let ids = digests(&row["requests"]);
         let conflict = ids.map_or(!row["requests"].is_null(), |ids| {
             ids.iter()
@@ -147,6 +148,9 @@ fn summarize(task: &str, mut rows: Vec<Value>) -> Value {
         row["model_requests"] = json!(count);
         row["request_conflict"] = json!(conflict);
     }
+}
+fn summarize(task: &str, mut rows: Vec<Value>) -> Value {
+    mark_conflicts(&mut rows);
     let mut phases = json!({});
     for phase in ["W", "R1", "R2"] {
         let selected: Vec<_> = rows.iter().filter(|row| row["phase"] == phase).collect();
@@ -182,6 +186,7 @@ pub(super) fn report(db: &Connection, task: &str) -> Checked<Value> {
     let mut rows = stmt.query([task])?;
     let mut calls = vec![];
     let mut seen = BTreeSet::new();
+    let mut settled = BTreeSet::new();
     let mut inputs = BTreeSet::new();
     let mut found = false;
     while let Some(row) = rows.next()? {
@@ -196,6 +201,9 @@ pub(super) fn report(db: &Connection, task: &str) -> Checked<Value> {
                 continue;
             }
             let receipt = object(db, key)?;
+            if let Some(id) = receipt["invocation"].as_str() {
+                settled.insert(id.to_owned());
+            }
             let previous = receipt["previous"]
                 .as_array()
                 .map_or(&[][..], Vec::as_slice);
@@ -252,7 +260,10 @@ pub(super) fn report(db: &Connection, task: &str) -> Checked<Value> {
         }
     }
     ensure(found, "UNKNOWN_TASK")?;
-    Ok(summarize(task, calls))
+    let billing = unsettled::audit(db, task, &settled, &calls)?;
+    let mut report = summarize(task, calls);
+    report["billing"] = billing;
+    Ok(report)
 }
 
 #[cfg(test)]

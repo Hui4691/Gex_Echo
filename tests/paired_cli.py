@@ -255,7 +255,13 @@ def deployment(root, stack, reviews):
     return home, tools, routes, env, project, need, servers, config, save
 
 
-def verify_usage(report):
+def verify_usage(report, *, interrupted_phase):
+    billing = report["billing"]
+    assert billing["incomplete"] and billing["cost_usd"] is None, billing
+    (missing,) = billing["unsettled"]
+    assert missing["phase"] == interrupted_phase and missing["reason"] == "PI_ENDPOINT", missing
+    assert missing["receipts"] == [] and missing["client_attempts"] == 1
+    assert billing["observed"] == report["totals"]
     totals = report["totals"]
     assert totals["calls"] == 13 and totals["identified_requests"] == 9, totals
     assert totals["model_requests"] is None and totals["cost_usd"] is None
@@ -274,7 +280,7 @@ def verify_usage(report):
     print("usage verified: 13 processes, 9 Pi responses, worker request count unknown")
 
 
-def pair(root, binary, stack, reviews=4, replay=False):
+def pair(root, binary, stack, reviews=4, replay=False, rejected=False):
     home, tools, routes, env, project, need, servers, config, save = deployment(
         root, stack, reviews
     )
@@ -356,23 +362,51 @@ def pair(root, binary, stack, reviews=4, replay=False):
 
     (task,) = run("evolution", "list")["tasks"]
     assert task["card"] == st["card"]
+    if rejected:
+        servers["reviewer"].answers[0] = {"verdict": "BROKEN_TEST_PLAN"}
+        halted = run("run")
+        assert halted["state"] == "BLOCKED_RUNTIME" and counts() == (1, 1)
+        report = run("evolution", "usage", task["task"])
+        billing = report["billing"]
+        assert report["totals"]["calls"] == 1 and "R1" not in report["phases"]
+        assert not billing["incomplete"] and billing["cost_usd"] is None
+        assert billing["observed"]["calls"] == 2
+        (attempt,) = billing["unsettled"]
+        assert attempt["phase"] == "R1" and attempt["client_attempts"] == 1
+        (measured,) = attempt["receipts"]
+        assert measured["input_tokens"] > 0 and measured["output_tokens"] > 0
+        assert measured["requests"] == [hashlib.sha256(b"resp_1").hexdigest()]
+        assert "BROKEN_TEST_PLAN" not in json.dumps(report)
+        print("Rejected R1 metered, no plan accepted, upstream cost unknown")
+        return
     if replay:
         servers["reviewer"].replay = True
         blocked = run("run")
         assert blocked["state"] == "BLOCKED_RUNTIME" and blocked["detail"] == "PI_RESPONSE_REUSED", str(blocked)[:350]
+        assert "已使用的响应编号" in blocked["review_pause"]
         assert run("status") == blocked and counts() == (1, 2)
         report = run("evolution", "usage", task["task"])
         assert report["totals"]["calls"] == 2 and "R2" not in report["phases"]
+        billing = report["billing"]
+        assert billing["incomplete"] and billing["cost_usd"] is None
+        assert billing["observed"]["request_conflict"] and billing["observed"]["calls"] == 3
+        (failed,) = billing["unsettled"]
+        assert failed["reason"] == "PI_RESPONSE_REUSED" and failed["phase"] == "R2"
+        assert failed["receipts"][0]["input_tokens"] > 0
+        assert "resp_1" not in json.dumps(billing)
         reviewer = servers["reviewer"]
         reviewer.replay = False
         reviewer.retry_r2 = True
         reviewer.answers.insert(2, reviewer.answers[1])
         recovered = run("reply", blocked["card"], str(blocked["rev"]), "重试")
         assert counts() == (1, 3) and recovered["state"] == "HUMAN", str(recovered)[:350]
+        after = run("evolution", "usage", task["task"])
+        assert after["billing"]["unsettled"] == [failed]
+        assert after["totals"]["calls"] == 3 and after["billing"]["observed"]["calls"] == 4
         print("PI_RESPONSE_REUSED blocked, retry only R2")
         return
     verify_reviews(reviews, start, run, counts)
-    verify_usage(run("evolution", "usage", task["task"]))
+    verify_usage(run("evolution", "usage", task["task"]), interrupted_phase="W")
     print(f"reviews {reviews} verified", flush=True)
     print("PASS 4 Codex + 9 Pi, G3 PNG, G4 blind handoff, CLOSED, zero legacy calls")
 
@@ -391,3 +425,5 @@ if __name__ == "__main__":
         if reviews == 4:
             with tempfile.TemporaryDirectory() as retry_dir, ExitStack() as retry_stack:
                 pair(Path(retry_dir), Path(sys.argv[1]).resolve(), retry_stack, replay=True)
+            with tempfile.TemporaryDirectory() as bad_dir, ExitStack() as bad_stack:
+                pair(Path(bad_dir), Path(sys.argv[1]).resolve(), bad_stack, rejected=True)
