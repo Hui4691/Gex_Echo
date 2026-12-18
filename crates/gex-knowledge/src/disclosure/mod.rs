@@ -1,5 +1,6 @@
 //! Each Scope is created by a trusted host for one validated lease. The client
 //! may request items from the current directory, never a new path, role or source.
+mod coverage;
 mod handoff;
 mod index;
 pub mod investigation;
@@ -126,7 +127,11 @@ impl Scope {
         }
         let mut base = select(ctx, &common);
         if ctx["assured"] == true && gate > 1 {
-            base["prior_approved"] = ctx["prior_approved"].clone();
+            if phase == "R1" {
+                base["prior_rules"] = coverage::grouped(ctx)?;
+            } else {
+                base["prior_approved"] = ctx["prior_approved"].clone();
+            }
         }
         if present(&ctx["amendment"]) {
             let a = &ctx["amendment"];

@@ -1,0 +1,1 @@
+第一关在 risk 内独立给 track 建议。纯局部可逆展示且权限、数据、流程不变用 local 并写 boundary 与 rollback；单一目标用 standard；高风险或不明用 sensitive；多结果相依用 coupled；无关事项用 mixed，items 逐字列出对应的不同原文短句。

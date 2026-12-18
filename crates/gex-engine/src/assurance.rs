@@ -4,6 +4,7 @@ use super::*;
 use gex_core::checks::{exact, ident};
 use std::collections::BTreeSet;
 
+pub const ROUTE: &str = include_str!("../../../gex_echo/skills/review-route.txt");
 pub const PLAN: &str = include_str!("../../../gex_echo/skills/review-plan.txt");
 pub const REVIEW: &str = include_str!("../../../gex_echo/skills/review-review.txt");
 pub const WORK: &str = include_str!("../../../gex_echo/skills/review-work.txt");
@@ -22,6 +23,7 @@ pub fn version() -> String {
             RESULT.into(),
             HANDOFF.into(),
             CHOICE.into(),
+            ROUTE.into(),
         ]
         .concat()
         .as_bytes(),

@@ -19,7 +19,7 @@ if request.get("contract") and "files" not in request and text.startswith("{"):
             r["candidate"]["files"]["scope.md"]=conditions(body)
             r["qualifications"]=[dict(claim=conditions(v),kind="conditional") for v in body.splitlines() if v.startswith(("现在各窗口分别登记，","已有共享日历，"))]
         if key.endswith("R1") and request.get("prior_rules") and "covers" in request["contract"]:
-            r["plan"][0]["covers"]=["G%d/%s"%(n,rule["id"]) for n,rules in enumerate(request["prior_rules"],1) for rule in rules]
+            r["plan"][0]["covers"]=[ref for group in request["prior_rules"] for ref in group["covers"]]
         if key.endswith("R2") and "additional_checks" in request["contract"]:
             if key=="4R2":
                 r["handoff_checks"]={row["id"]:dict(quote=request["restatement"]["behavior"],status="match",reason="已核对规则") for row in request["candidate"]["rules"]}

@@ -206,12 +206,16 @@ pub(super) fn project(inputs: &Value) -> Result<(Value, String)> {
                 contract.push_str(assurance::RESULT);
             }
         }
-        contract.push_str(match phase {
+        let phase_note = match phase {
             "R1" => assurance::PLAN,
             "R2" => assurance::REVIEW,
             "W" => assurance::WORK,
             _ => return Err("INVALID_SCOPE"),
-        });
+        };
+        contract.push_str(phase_note);
+        if gate == 1 && matches!(phase, "W" | "R1") {
+            contract.push_str(assurance::ROUTE);
+        }
         if !prior.is_empty() {
             ctx["prior_approved"] = inputs["approved"].clone();
         }
