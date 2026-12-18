@@ -138,3 +138,5 @@ For a reviewed first gate, risk.track from existing W and R1 calls can produce r
 Only an explicitly chosen synthetic gate in the isolated Pi lab can use a second, metered sample route. Bind both probes and the selected gate to the deployment. A missing probe, unsupported gate, or out-of-budget request fails closed. The entire mixed run is marked fixture-only and stops before any synthetic owner reply at the sampled gate. The caller must independently verify the free provider, exact synthetic input, request count and per-request cost.
 
 For assured R1 only, prior_rules groups byte-equivalent parsed rules with equal approval status. covers lists every original gate-qualified key. The host validates the returned plan against ungrouped rules. It never infers coverage for omitted gate keys. R2 and W keep their full previous projections.
+
+A fixed-plan control pins fixed_plan=true in the lab manifest before task creation. It uses the offline planner for the selected gate and a metered sample only for R2. It cannot change an existing plan or count as end-to-end verification.

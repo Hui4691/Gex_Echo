@@ -38,6 +38,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             return Err("BAD_SAMPLE".into());
         }
         routes["reviewer"]["sample_gate"] = json!(g);
+        routes["reviewer"]["fixed_plan"] = json!(env::var("TEST_FIXED_PLAN").as_deref() == Ok("1"));
         routes["reviewer"]["sample_capabilities"] = route.flash_sample().probe(&cancel)?;
     }
     let profile =

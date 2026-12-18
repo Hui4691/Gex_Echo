@@ -123,7 +123,7 @@ impl Client<'_> {
             let selected = if let Some(target) = route.get("sample_gate") {
                 let payload = gex_platform::decode(prompt.as_bytes())?;
                 check(matches!(target.as_u64(), Some(2..=4)) && payload["gate"].is_number())?;
-                payload["gate"] == *target
+                payload["gate"] == *target && (phase == "R2" || route["fixed_plan"] != true)
             } else {
                 false
             };
