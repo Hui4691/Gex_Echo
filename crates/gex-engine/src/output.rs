@@ -64,6 +64,30 @@ fn worker(ctx: &Value, mut answer: Value, mut keys: Vec<&str>) -> Result<(Value,
             return Err("BAD_BUSINESS_KEYS");
         }
     }
+    if ctx["assured"] == true
+        && let Some(rows) = answer.get("qualifications")
+    {
+        keys.push("qualifications");
+        let mut seen = std::collections::BTreeSet::new();
+        for row in rows
+            .as_array()
+            .filter(|a| a.len() <= 100)
+            .ok_or("BAD_FORMAT")?
+        {
+            exact(row, &["claim", "kind"])?;
+            let claim = text(&row["claim"])?.trim();
+            if !seen.insert(claim)
+                || !matches!(text(&row["kind"])?, "conditional" | "proposed" | "gap")
+                || !answer["candidate"]["files"]
+                    .as_object()
+                    .ok_or("BAD_FORMAT")?
+                    .values()
+                    .any(|v| v.as_str().is_some_and(|s| s.contains(claim)))
+            {
+                return Err("BAD_QUALIFICATION");
+            }
+        }
+    }
     keys.extend(["candidate", "changes", "report"]);
     exact(&answer, &keys)?;
     text(&answer["report"])?;
@@ -106,6 +130,9 @@ fn reviewer(ctx: &Value, mut answer: Value, mut keys: Vec<&str>) -> Result<(Valu
             }
             text(&result["actual"])?;
         }
+    }
+    if ctx["assured"] == true && answer.get("additional_checks").is_some() {
+        keys.push("additional_checks");
     }
     keys.extend(["observations", "decision_checks"]);
     let analysis = ctx["workflow"] == "v2" && ctx["gate"] == 1;
@@ -191,6 +218,9 @@ pub(super) fn check(ctx: &Value, answer: Value) -> Result<(Value, Vec<Value>)> {
                     keys.push("plan");
                     exact(&answer, &keys)?;
                     checks::plan(&answer["plan"], ctx)?;
+                    if ctx["assured"] == true {
+                        assurance::plan(ctx, &answer["plan"])?;
+                    }
                 }
                 "R2" => return reviewer(ctx, answer, keys),
                 _ => return Err("INVALID_SCOPE"),

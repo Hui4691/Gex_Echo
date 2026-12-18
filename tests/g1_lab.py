@@ -175,6 +175,17 @@ if case == "equipment":
         raw = raw.replace(a, b)
         need = need.replace(a, b)
 fixture = json.loads(raw)
+# Positive control. This case now includes independent evidence from the user.
+# The original negative (no such facts) remains in the unmodified booking file.
+review = fixture["claude"][1]
+review["additional_checks"] = []
+for i, field in enumerate(("current", "feasibility"), 1):
+    claim = review["analysis"][field]
+    need += claim
+    review["additional_checks"].append(dict(
+        id=f"A{i}", base="T1", claim=claim, source="row1", quote=claim,
+        kind="verified", step="核实需求出处", expected="有明确依据", actual="本人原文确认",
+    ))
 for mode in sys.argv[1:] or ["P0"]:
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)

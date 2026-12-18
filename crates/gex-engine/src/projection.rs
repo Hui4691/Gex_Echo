@@ -58,7 +58,9 @@ pub(super) fn project(inputs: &Value) -> Result<(Value, String)> {
         .map(|item| catalog.read(text(&item["id"])?, text(&item["version"])?))
         .collect::<Result<Vec<_>>>()?;
     let enhanced = source.get("product_version").is_some();
-    if enhanced && (workflow != "v2" || source["product_version"] != product_version()) {
+    let assured = source["product_version"] == review_version();
+    if enhanced && (workflow != "v2" || !assured && source["product_version"] != product_version())
+    {
         return Err("STALE_BINDING");
     }
     let mut contract = instructions(gate, phase, workflow, enhanced)?;
@@ -160,6 +162,9 @@ pub(super) fn project(inputs: &Value) -> Result<(Value, String)> {
         if workflow == "v2" && gate == 1 {
             ctx["disposition"] = inputs["disposition"].clone();
         }
+        if assured && let Some(rows) = inputs.get("qualifications") {
+            ctx["qualifications"] = rows.clone();
+        }
         ctx["candidate"] = inputs["candidate"].clone();
         ctx["plan"] = view["plan"].clone();
         ctx["proposed_changes"] = view["proposed_changes"].clone();
@@ -174,6 +179,18 @@ pub(super) fn project(inputs: &Value) -> Result<(Value, String)> {
         && let Some(parent) = prior.last()
     {
         ctx["upstream"] = parent.clone();
+    }
+    if assured {
+        ctx["assured"] = json!(true);
+        contract.push_str(match phase {
+            "R1" => assurance::PLAN,
+            "R2" => assurance::REVIEW,
+            "W" => assurance::WORK,
+            _ => return Err("INVALID_SCOPE"),
+        });
+        if !prior.is_empty() {
+            ctx["prior_approved"] = inputs["approved"].clone();
+        }
     }
     ctx["contract"] = json!(contract);
     Ok((ctx, catalog.fingerprint))

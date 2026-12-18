@@ -1,5 +1,7 @@
 //! Trusted invocation host. The model receives the role projection only.
 //! Evidence, revisions and receipts are constructed by this process.
+mod assurance;
+pub use assurance::version as review_version;
 mod media;
 mod output;
 mod projection;
@@ -43,7 +45,7 @@ impl Engine<'_> {
         call: &Invocation,
         ctx: &Value,
         capture: Option<&Capture>,
-    ) -> Result<(Value, Value)> {
+    ) -> Result<(Value, Value, Vec<Value>)> {
         let phase = text(&ctx["phase"])?;
         let mut scope = Scope::new(ctx)?;
         let mut trail = vec![];
@@ -116,7 +118,7 @@ impl Engine<'_> {
                 scope.finish(&mut answer)?;
                 proof["previous"] = Value::Array(trail);
                 proof["usage"] = scope.usage();
-                return Ok((answer, proof));
+                return Ok((answer, proof, scope.originals()));
             }
         }
         Err("READ_BUDGET")
@@ -139,8 +141,8 @@ impl Engine<'_> {
         } else {
             None
         };
-        let (answer, mut proof) = self.infer(call, &ctx, capture.as_ref())?;
-        let (mut output, mut objects) = output::check(&ctx, answer)?;
+        let (answer, mut proof, sources) = self.infer(call, &ctx, capture.as_ref())?;
+        let (mut output, mut objects) = assurance::finish(&ctx, answer, &sources)?;
         if let Some(item) = capture {
             if output["verdict"] == "PASS" {
                 output["check_evidence"]["interaction"] = item.proof["observation"].clone();

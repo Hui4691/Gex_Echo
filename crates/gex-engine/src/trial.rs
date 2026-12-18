@@ -23,7 +23,7 @@ impl Trial<'_> {
         "reviewer":{"harness":"pi","binary":route.binary,"mode":mode,"capabilities":probe}}),
         )
     }
-    fn infer(&self, call: &Invocation) -> Result<(Value, Value)> {
+    fn infer(&self, call: &Invocation) -> Result<(Value, Value, Vec<Value>)> {
         let ctx = &call.context;
         let phase = text(&ctx["phase"])?;
         check_gate(ctx, call)?;
@@ -86,7 +86,7 @@ impl Trial<'_> {
                 scope.finish(&mut answer)?;
                 proof["usage"] = scope.usage();
                 proof["previous"] = json!(trail);
-                return Ok((answer, proof));
+                return Ok((answer, proof, scope.originals()));
             }
         }
         Err("READ_BUDGET")
@@ -106,8 +106,8 @@ impl Trial<'_> {
             Started::Paused(s) => return Ok(s),
         };
         let run = || {
-            let (answer, proof) = self.infer(&call)?;
-            let (output, objects) = output::check(&call.context, answer)?;
+            let (answer, proof, sources) = self.infer(&call)?;
+            let (output, objects) = assurance::finish(&call.context, answer, &sources)?;
             let mut status = self
                 .flow
                 .finish_call(&call, output, proof.clone(), &objects, now()?)

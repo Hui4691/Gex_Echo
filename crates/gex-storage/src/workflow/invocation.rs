@@ -122,6 +122,9 @@ impl Workflow {
         if phase == "R2" {
             ctx["candidate"] = object(&self.db, text(&issued["view"]["candidate"])?)?;
             ctx["disposition"] = head.body["W"]["disposition"].clone();
+            if let Some(rows) = head.body["W"].get("qualifications") {
+                ctx["qualifications"] = rows.clone();
+            }
             ctx["findings"] = self.outstanding(task, &head)?;
         }
         if phase == "W"

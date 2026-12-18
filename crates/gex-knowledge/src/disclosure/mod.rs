@@ -85,6 +85,7 @@ pub struct Scope {
     awaiting: bool,
     max_turns: usize,
     research: Option<lookup::Research>,
+    originals: Vec<Value>,
 }
 
 impl Scope {
@@ -122,6 +123,9 @@ impl Scope {
             return Err("MISSING_CONTEXT");
         }
         let mut base = select(ctx, &common);
+        if ctx["assured"] == true && gate > 1 {
+            base["prior_approved"] = ctx["prior_approved"].clone();
+        }
         if present(&ctx["amendment"]) {
             let a = &ctx["amendment"];
             base["amendment"] = if phase == "R1" {
@@ -159,6 +163,9 @@ impl Scope {
             gex_core::checks::candidate(&ctx["candidate"], ctx)?;
             if v2 && gate == 4 {
                 gex_core::checks::compose::verify(&ctx["prior"], &ctx["candidate"])?;
+            }
+            if let Some(rows) = ctx.get("qualifications") {
+                base["qualifications"] = rows.clone();
             }
             base["plan"] = ctx["plan"].clone();
             base["candidate"] = ctx["candidate"].clone();
@@ -215,6 +222,7 @@ impl Scope {
             awaiting,
             max_turns: 1 + EXPANSIONS,
             research: None,
+            originals: vec![],
         };
         scope.register_all(ctx, cat, gate, phase)?;
         scope.table = !v2 && scope.index.iter().filter(|r| !r.mandatory).count() > BATCH;
@@ -244,6 +252,25 @@ impl Scope {
     }
     pub fn max_turns(&self) -> usize {
         self.max_turns
+    }
+    /// Only explicit disclosures, never the archive or candidate.
+    pub fn originals(&self) -> Vec<Value> {
+        let mut rows = self.originals.clone();
+        for group in ["implementation_facts", "knowledge"] {
+            for r in self.payload[group].as_array().into_iter().flatten() {
+                if r["status"] == "valid"
+                    && r["level"] == "evidence"
+                    && matches!(
+                        r["type"].as_str(),
+                        Some("fact" | "constraint" | "implementation")
+                    )
+                    && let Some(body) = r["text"].as_str()
+                {
+                    rows.push(json!({"id":r["id"],"text":body,"kind":r["type"],"sha256":sha256(body.as_bytes())}));
+                }
+            }
+        }
+        rows
     }
     pub fn render(&self) -> &Value {
         &self.payload

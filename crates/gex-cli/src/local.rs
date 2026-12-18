@@ -207,7 +207,7 @@ pub(crate) fn freeze(
         )?;
         source["workflow"] = json!("v2");
         source["method_versions"] = policy_versions("v2")?;
-        source["product_version"] = json!(gex_engine::product_version());
+        source["product_version"] = json!(gex_engine::review_version());
         source["preferences"] = json!(preferences()?);
         source["review_count"] = json!(p.reviews);
         source["revision"] = json!(request.revision);

@@ -15,6 +15,7 @@ trap 'rm -rf -- "$scratch"' EXIT
 git archive "$reference" -- gex_echo mcp scripts/export-contracts scripts/gex tests | tar -x -C "$scratch"
 # Verify current schemas, prompts and templates with the frozen reference.
 git ls-files -z -- gex_echo mcp skills standards templates core | tar --null -T - -cf - | tar -xf - -C "$scratch"
+python -B tests/upgrade_review_fixture.py "$scratch"
 cd "$scratch"
 # New Rust tasks include a pinned product contract. Extend only the expected
 # snapshot in the disposable reference. Keep equality and all legacy cases.
@@ -28,6 +29,9 @@ expected = """        from hashlib import sha256
         roles = Path(__file__).resolve().parents[1] / "gex_echo" / "skills"
         source["product_version"] = sha256((roles / "v2.json").read_bytes() +
                                            (roles / "product.json").read_bytes()).hexdigest()
+"""
+expected += """        source["product_version"] = sha256(source["product_version"].encode() +
+            b"".join((roles / f"review-{k}.txt").read_bytes() for k in ("plan","review","work"))).hexdigest()
 """
 path.write_text(text.replace(key, expected + key))
 PY

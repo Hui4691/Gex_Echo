@@ -232,6 +232,9 @@ pub fn plan(items: &Value, ctx: &Value) -> Result<Value> {
     let mut sources = BTreeSet::new();
     for (i, item) in items.iter().enumerate() {
         let mut keys = vec!["id", "source", "step", "expected"];
+        if ctx["assured"] == true && item.get("covers").is_some() {
+            keys.push("covers");
+        }
         if ctx["gate"] == 1 && i == 0 {
             let case = text(&item["counterexample"])
                 .map_err(|_| "MISSING_GOAL_CHECK")?

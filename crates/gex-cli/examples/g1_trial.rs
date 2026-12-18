@@ -62,7 +62,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         )?)
     };
     let flow = open()?;
-    let source = json!({"workflow":"v2","product_version":gex_engine::product_version(),"method_versions":policy_versions("v2")?,
+    let source = json!({"workflow":"v2","product_version":gex_engine::review_version(),"method_versions":policy_versions("v2")?,
         "library":snapshot(&std::env::current_dir()?,scope,&[],false,None)?,
         "scope":"fixture","entries":{"row1":args["need"]},"preferences":[],"media":[],"review_count":4});
     let st = flow.create(

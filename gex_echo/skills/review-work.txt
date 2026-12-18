@@ -1,0 +1,1 @@
+区分已证实的现状、待核条件和拟新增能力，写清依据位置、缺口影响与验证办法。对未核实但不阻断的假设、拟建能力、次要缺口，在正文明确性质，PASS 顶层附 qualifications 数组，每项仅含 claim（原句）与 kind（conditional、proposed、gap）。

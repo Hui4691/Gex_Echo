@@ -24,7 +24,21 @@ fn clients(root: &Path) -> PathBuf {
     fs::copy(executable("codex"), executable("alma")).unwrap();
     let responses = root.join("responses");
     fs::create_dir(&responses).unwrap();
-    let data: Value = serde_json::from_str(include_str!("fixtures/booking.json")).unwrap();
+    let mut data: Value = serde_json::from_str(include_str!("fixtures/booking.json")).unwrap();
+    let review = &mut data["claude"];
+    for (n, index) in [2, 4, 6].into_iter().enumerate() {
+        review[index]["plan"][0]["covers"] =
+            json!((1..=n + 1).map(|g| format!("G{g}/B1")).collect::<Vec<_>>());
+    }
+    for index in [3, 5, 8] {
+        review[index]["additional_checks"] = json!([]);
+    }
+    let checks=["current","feasibility"].iter().enumerate().map(|(i,k)| {
+        let claim=&review[1]["analysis"][*k];
+        json!({"id":format!("A{i}"),"base":"T1","claim":claim,"source":"row1","quote":claim,
+        "kind":"verified","step":"核对需求原文","expected":"用户有说明","actual":"原文明确描述此条件"})
+    }).collect::<Vec<_>>();
+    review[1]["additional_checks"] = json!(checks);
     for name in ["codex", "claude"] {
         fs::write(responses.join(name), "0").unwrap();
         for (index, row) in data[name].as_array().unwrap().iter().enumerate() {
@@ -114,7 +128,7 @@ fn booking_with_restarts_and_verified_delivery() {
         "new",
         "预约",
         "--body",
-        "访客提交预约，值班员需要避免重复占用。",
+        "访客提交预约，值班员需要避免重复占用。现在各窗口分别登记，无法及时看到彼此的占用情况。已有共享日历，可在确认前统一核对时段。",
     ]);
     let mut state = run(&["run"]);
     for gate in 1..=4 {

@@ -130,6 +130,9 @@ impl Scope {
             record["hash"] = json!(pin);
             record["text_hash"] = json!(sha256(v["text"].as_str().ok_or(BAD)?.as_bytes()));
             r.reused.push(record);
+            let mut original = v.clone();
+            original["sha256"] = r.reused.last().ok_or(BAD)?["sha256"].clone();
+            self.originals.push(original);
             append(&mut self.base, "investigation", v)?;
         }
         Ok(())
@@ -140,6 +143,7 @@ impl Scope {
             && !r.reused.is_empty()
         {
             r.reused.clear();
+            self.originals.clear();
             r.seen.clear();
             r.spent = 0;
             self.base
@@ -222,6 +226,18 @@ impl Scope {
             records.push(record);
             results.push(hit);
         }
+        let originals = results
+            .iter()
+            .zip(&records)
+            .filter(|(v, _)| {
+                v.get("excerpt").is_none() && matches!(v["kind"].as_str(), Some("code" | "wiki"))
+            })
+            .map(|(v, r)| {
+                let mut v = v.clone();
+                v["sha256"] = r["sha256"].clone();
+                v
+            })
+            .collect::<Vec<_>>();
         let mut submission = json!({"investigation":self.base["investigation"]});
         let miss = results.is_empty();
         if !miss {
@@ -246,6 +262,7 @@ impl Scope {
             (r.seen, r.spent, r.misses) = old;
             return Err(e);
         }
+        self.originals.extend(originals);
         self.trace.extend(records);
         Ok(())
     }

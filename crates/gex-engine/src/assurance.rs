@@ -1,0 +1,185 @@
+//! A quotation from a candidate identifies the claim, never its authority.
+//! Only the current lease's independently disclosed originals can support it.
+use super::*;
+use gex_core::checks::{exact, ident};
+use std::collections::BTreeSet;
+
+pub const PLAN: &str = include_str!("../../../gex_echo/skills/review-plan.txt");
+pub const REVIEW: &str = include_str!("../../../gex_echo/skills/review-review.txt");
+pub const WORK: &str = include_str!("../../../gex_echo/skills/review-work.txt");
+pub fn version() -> String {
+    sha256(
+        [product_version(), PLAN.into(), REVIEW.into(), WORK.into()]
+            .concat()
+            .as_bytes(),
+    )
+}
+
+pub fn plan(ctx: &Value, items: &Value) -> Result<()> {
+    let mut needed = BTreeSet::new();
+    for (i, rules) in ctx["prior_rules"]
+        .as_array()
+        .ok_or("BAD_CHAIN")?
+        .iter()
+        .enumerate()
+    {
+        for r in rules.as_array().ok_or("BAD_CHAIN")? {
+            needed.insert(format!("G{}/{}", i + 1, ident(&r["id"])?));
+        }
+    }
+    let mut seen = BTreeSet::new();
+    for row in items.as_array().ok_or("PLAN")? {
+        if let Some(covers) = row.get("covers") {
+            for id in covers.as_array().ok_or("BAD_UPSTREAM")? {
+                let k = text(id)?;
+                if !needed.contains(k) {
+                    return Err("BAD_UPSTREAM");
+                }
+                seen.insert(k.to_string());
+            }
+        }
+    }
+    if needed != seen {
+        return Err("INCOMPLETE_UPSTREAM");
+    }
+    Ok(())
+}
+
+fn bind(ctx: &Value, sources: &[Value], check: &Value) -> Result<Value> {
+    let id = text(&check["source"])?;
+    let quote = text(&check["quote"])?.trim();
+    let mut rows = vec![];
+    if let Some(body) = ctx["entries"].get(id).and_then(Value::as_str) {
+        rows.push(json!({"kind":"need","id":id,"text":body,"sha256":sha256(body.as_bytes())}));
+    }
+    for (n, c) in ctx["clarifications"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+    {
+        if id == format!("answer{}", n + 1)
+            && let Some(body) = c["answer"].as_str()
+        {
+            rows.push(
+                json!({"kind":"answer","id":id,"text":body,"sha256":sha256(body.as_bytes())}),
+            );
+        }
+    }
+    rows.extend(sources.iter().filter(|s| s["id"] == id).cloned());
+    for s in rows {
+        if s.get("excerpt").is_some()
+            || !matches!(
+                s["kind"].as_str(),
+                Some(
+                    "wiki" | "code" | "need" | "answer" | "fact" | "implementation" | "constraint"
+                )
+            )
+        {
+            continue;
+        }
+        let body = text(&s["text"])?;
+        if let Some(n) = body.find(quote) {
+            let first = s["start"].as_u64().unwrap_or(1) + body[..n].matches('\n').count() as u64;
+            return Ok(
+                json!({"id":id,"kind":s["kind"],"start":first,"end":first+quote.matches('\n').count() as u64,
+                "version":text(&s["sha256"])?,"quote_hash":sha256(quote.as_bytes()),"receipt":s["receipt"]}),
+            );
+        }
+    }
+    Err("UNBOUND_SOURCE")
+}
+
+fn audit(ctx: &Value, answer: &Value, sources: &[Value]) -> Result<Value> {
+    let base = ctx["plan"].as_array().ok_or("PLAN")?;
+    let mut missing = BTreeSet::new();
+    if ctx["gate"] == 1 {
+        for field in ["current", "feasibility"] {
+            missing.insert(text(&answer["analysis"][field])?.trim());
+        }
+    }
+    let mut pending = BTreeSet::new();
+    for item in ctx["qualifications"].as_array().into_iter().flatten() {
+        pending.insert((text(&item["claim"])?, text(&item["kind"])?));
+    }
+    let mut ids = BTreeSet::new();
+    let mut bound = json!({});
+    let items = answer["additional_checks"]
+        .as_array()
+        .filter(|a| a.len() <= 100)
+        .ok_or("MISSING_BASIS")?;
+    for c in items {
+        let id = ident(&c["id"])?;
+        if !ids.insert(id)
+            || base.iter().any(|b| b["id"] == id)
+            || !base.iter().any(|b| b["id"] == c["base"])
+        {
+            return Err("UNKNOWN_CHECK");
+        }
+        let claim = text(&c["claim"])?.trim();
+        if !ctx["candidate"]["files"]
+            .as_object()
+            .ok_or("BAD_FORMAT")?
+            .values()
+            .any(|s| s.as_str().is_some_and(|s| s.contains(claim)))
+        {
+            return Err("EVIDENCE_MISMATCH");
+        }
+        let mut keys = vec!["id", "base", "claim", "step", "expected", "actual", "kind"];
+        for k in ["step", "expected", "actual"] {
+            text(&c[k])?;
+        }
+        match text(&c["kind"])? {
+            "verified" => {
+                keys.extend(["source", "quote"]);
+                bound[id] = bind(ctx, sources, c)?;
+            }
+            "conditional" | "proposed" | "gap" => {
+                if !pending.remove(&(claim, text(&c["kind"])?)) {
+                    return Err("UNDECLARED_GAP");
+                }
+                keys.extend(["impact", "verify"]);
+                text(&c["impact"])?;
+                text(&c["verify"])?;
+                bound[id] = json!({"unverified":c["kind"]});
+            }
+            "unsupported" | "conflict" => return Err("UNSUPPORTED_CLAIM"),
+            _ => return Err("BAD_FORMAT"),
+        }
+        exact(c, &keys)?;
+        missing.remove(claim);
+    }
+    if !pending.is_empty() {
+        return Err("UNCHECKED_QUALIFICATION");
+    }
+    if !missing.is_empty() {
+        return Err("MISSING_BASIS");
+    }
+    Ok(bound)
+}
+
+pub fn finish(ctx: &Value, answer: Value, sources: &[Value]) -> Result<(Value, Vec<Value>)> {
+    let (mut result, objects) = output::check(ctx, answer)?;
+    if ctx["assured"] == true && ctx["phase"] == "R2" && result["verdict"] == "PASS" {
+        match audit(ctx, &result, sources) {
+            Ok(bound) => result["check_evidence"]["independent"] = bound,
+            Err("MISSING_BASIS") if ctx["gate"] == 1 => {
+                return Ok((
+                    json!({"verdict":"NEEDS_INPUT","question":format!("现状或可行性缺少独立依据。请核实「{}」「{}」或提供出处。若不成立需调整方案。",text(&result["analysis"]["current"])?,text(&result["analysis"]["feasibility"])?) }),
+                    vec![],
+                ));
+            }
+            Err("UNSUPPORTED_CLAIM") => {
+                return Ok((
+                    json!({"verdict":"REVISE","reason":"独立核验发现关键前提与原始依据冲突。请修正结论及依赖路径。","findings":result["additional_checks"].as_array().ok_or("BAD_FORMAT")?.iter().filter(|r|matches!(r["kind"].as_str(),Some("unsupported"|"conflict"))).map(|r|format!("{} {}",r["claim"],r["actual"])).collect::<Vec<_>>() }),
+                    vec![],
+                ));
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Ok((result, objects))
+}
+
+#[cfg(test)]
+mod tests;

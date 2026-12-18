@@ -132,6 +132,9 @@ impl<'a> Inquiry<'a> {
         self.terms.push(edge);
         Ok(())
     }
+    pub fn originals(&self) -> Vec<Value> {
+        self.scope.originals()
+    }
     pub fn revoke(&mut self) {
         self.revoked = true;
         self.cursors.clear();
@@ -369,6 +372,16 @@ impl<'a> Inquiry<'a> {
         let pin = hash(&row)?;
         row["ref"] = json!(pin);
         out["evidence_ref"] = json!(pin);
+        if name == "read_source" {
+            for mut hit in hits {
+                if matches!(hit["kind"].as_str(), Some("wiki" | "code"))
+                    && hit.get("excerpt").is_none()
+                {
+                    hit["receipt"] = row["ref"].clone();
+                    self.scope.originals.push(hit);
+                }
+            }
+        }
         self.receipts.push(row);
         Ok(out)
     }

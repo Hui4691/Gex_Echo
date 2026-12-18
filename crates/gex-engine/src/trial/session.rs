@@ -52,7 +52,13 @@ impl Staged {
         {
             return Err(BAD);
         }
-        if let Err(code) = output::check(ctx, payload.clone()) {
+        let originals = inquiry.originals();
+        let disclosed = originals
+            .iter()
+            .filter(|s| s.get("receipt").is_none() || refs.contains(&s["receipt"]))
+            .cloned()
+            .collect::<Vec<_>>();
+        if let Err(code) = assurance::finish(ctx, payload.clone(), &disclosed) {
             self.corrections += 1;
             if self.corrections > 1 {
                 return Err(BAD);
