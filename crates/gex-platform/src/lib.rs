@@ -4,6 +4,7 @@ use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 pub type Result<T> = std::result::Result<T, &'static str>;
+pub mod local;
 pub mod project;
 
 pub fn home() -> Result<PathBuf> {
@@ -174,4 +175,24 @@ pub fn decode(bytes: &[u8]) -> Result<Value> {
     }
     serde_json::from_slice::<Unique>(bytes).map_err(|_| "INVALID_JSON")?;
     serde_json::from_slice(bytes).map_err(|_| "INVALID_JSON")
+}
+
+pub fn replace_checked(path: &Path, expected: &[u8], bytes: &[u8]) -> Result<()> {
+    let parent = path.parent().ok_or("UNSAFE_PATH")?;
+    check_path(path)?;
+    let mut staged = tempfile::NamedTempFile::new_in(parent).map_err(|_| "CREATE_FAILED")?;
+    staged.write_all(bytes).map_err(|_| "WRITE_FAILED")?;
+    staged.as_file().sync_all().map_err(|_| "WRITE_FAILED")?;
+    if read_regular(path, expected.len(), true)? != expected {
+        return Err("OUTPUT_CONFLICT");
+    }
+    staged.persist(path).map_err(|_| "WRITE_FAILED")?;
+    if read_regular(path, bytes.len(), true)? != bytes {
+        return Err("READBACK_MISMATCH");
+    }
+    #[cfg(unix)]
+    File::open(parent)
+        .and_then(|f| f.sync_all())
+        .map_err(|_| "WRITE_FAILED")?;
+    Ok(())
 }

@@ -1,0 +1,309 @@
+use gex_core::{Encoding, encode, sha256};
+use gex_platform::{
+    Result, check_path, create_once, directory, project::Project, read_regular, replace_checked,
+};
+use gex_storage::workflow::Workflow;
+use regex::Regex;
+use serde_json::{Value, json};
+use std::{
+    path::{Path, PathBuf},
+    sync::LazyLock,
+};
+
+fn txt(v: &Value) -> Result<&str> {
+    v.as_str().ok_or("MISSING_CONTENT")
+}
+fn escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#x27;")
+}
+fn immutable(path: &Path, data: &[u8]) -> Result<()> {
+    check_path(path)?;
+    if !path.exists() {
+        return create_once(path, data);
+    }
+    if read_regular(path, data.len(), false).map_err(|_| "OUTPUT_CONFLICT")? != data {
+        return Err("OUTPUT_CONFLICT");
+    }
+    Ok(())
+}
+
+fn destination(p: &Project, st: &Value) -> Result<PathBuf> {
+    static INVALID: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#"[/\\:*?"<>|\x00-\x1f]+"#).unwrap());
+    let cid = txt(&st["card"])?;
+    if cid.len() > 128
+        || !cid
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+    {
+        return Err("BAD_CARD_ID");
+    }
+    let suffix = format!(" [{cid}]");
+    let stem: String = INVALID
+        .replace_all(txt(&st["title"])?, "-")
+        .trim_matches([' ', '.'])
+        .chars()
+        .take(36)
+        .collect();
+    let stem = if stem.is_empty() { "需求" } else { &stem };
+    directory(&p.output, false)?;
+    let mut target = None;
+    for entry in p.output.read_dir().map_err(|_| "OUTPUT_CONFLICT")? {
+        let entry = entry.map_err(|_| "OUTPUT_CONFLICT")?;
+        if entry.file_name().to_string_lossy().ends_with(&suffix)
+            && target.replace(entry.path()).is_some()
+        {
+            return Err("OUTPUT_CONFLICT");
+        }
+    }
+    let path = if let Some(existing) = target {
+        check_path(&existing)?;
+        if !existing.is_dir() || !existing.join(".pm-task").is_file() {
+            return Err("OUTPUT_CONFLICT");
+        }
+        existing
+    } else {
+        let path = p.output.join(format!("{stem}{suffix}"));
+        directory(&path, true)?;
+        path
+    };
+    let identity =
+        encode(&json!([cid, st["task_id"]]), Encoding::Prompt).map_err(|_| "BAD_CARD_ID")?;
+    immutable(&path.join(".pm-task"), identity.as_bytes())?;
+    Ok(path)
+}
+
+fn save(path: &Path, task: &str, rev: i64, lines: &[String]) -> Result<()> {
+    static HEADER: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^<!-- pm ([a-z0-9]+) ([0-9]+) ([a-f0-9]{64}) -->$").unwrap());
+    let body = lines.join("\n\n") + "\n";
+    let full = format!(
+        "<!-- pm {task} {rev} {} -->\n{body}",
+        sha256(body.as_bytes())
+    );
+    check_path(path)?;
+    if !path.exists() {
+        return create_once(path, full.as_bytes());
+    }
+    let old = read_regular(path, 40 * 1024 * 1024, true)?;
+    if old == full.as_bytes() {
+        return Ok(());
+    }
+    let (label, previous) = std::str::from_utf8(&old)
+        .ok()
+        .and_then(|s| s.split_once('\n'))
+        .ok_or("OUTPUT_CONFLICT")?;
+    let header = HEADER.captures(label).ok_or("OUTPUT_CONFLICT")?;
+    if &header[1] != task || header[3] != sha256(previous.as_bytes()) {
+        return Err("OUTPUT_CONFLICT");
+    }
+    if header[2].parse::<i64>().map_err(|_| "OUTPUT_CONFLICT")? >= rev {
+        return Err("STALE_PROGRESS");
+    }
+    replace_checked(path, &old, full.as_bytes())
+}
+fn gate_name(v2: bool, gate: u64) -> Result<&'static str> {
+    match (gate, v2) {
+        (1, _) => Ok("需求分析"),
+        (2, true) => Ok("产品设计"),
+        (2, false) => Ok("页面结构"),
+        (3, true) => Ok("页面与交互设计"),
+        (3, false) => Ok("交互原型"),
+        (4, _) => Ok("交付"),
+        _ => Err("INVALID_GATE"),
+    }
+}
+fn approvals(st: &Value, lines: &mut Vec<String>) -> Result<()> {
+    let mut reuse = None;
+    for (key, value) in st["changes"].as_object().ok_or("MISSING_CONTENT")? {
+        let row = &st["reuse"][key];
+        let mut decision = escape(txt(value)?);
+        if let Some(n) = row["current"][0].as_i64().filter(|v| *v > 0) {
+            decision = format!(
+                "现有 V{n} {} → {decision}（涉及 {} 单）",
+                escape(txt(&row["current"][1])?),
+                row["dependents"]
+            );
+        }
+        if !row["business_key"].is_null() && reuse.is_none() {
+            reuse = Some(escape(key))
+        }
+        lines.push(format!("- {}　{decision}", escape(key)));
+    }
+    if matches!(st["disposition"].as_str(), Some("stop" | "defer")) {
+        let label = if st["disposition"] == "stop" {
+            "不做"
+        } else {
+            "暂缓"
+        };
+        lines.push(format!("建议{label}。回复「通过」认可此结论，或「退回：修改意见」。也可明确回复「暂缓：恢复条件」或「终止：原因」。"));
+        return Ok(());
+    }
+    let mut action = "请核对文件，回复「通过」或「退回：修改意见」。".to_owned();
+    if st["disposition"] == "proceed" {
+        action.push_str("也可回复「暂缓：恢复条件」或「终止：原因」。");
+    }
+    if let Some(key) = reuse
+        && st["trial_g2"] != true
+    {
+        action.push_str(&format!(
+            "默认仅本单生效。跨单复用请注明编号，如「通过，复用 {key}」。"
+        ));
+    }
+    lines.push(action);
+    Ok(())
+}
+
+fn append(folder: &Path, row: &Value, st: &Value, lines: &mut Vec<String>) -> Result<()> {
+    static MEMBER: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,126}\.(?:md|html|json|svg)$").unwrap()
+    });
+    static RESERVED: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])\.").unwrap());
+    let gate = row["gate"].as_u64().ok_or("INVALID_GATE")?;
+    let generation = row["generation"].as_u64().ok_or("INVALID_GENERATION")?;
+    let v2 = st["workflow"] == "v2";
+    let name = gate_name(v2, gate)?;
+    let dir = format!("G{gate}-V{generation}");
+    let path = folder.join(&dir);
+    directory(&path, false)?;
+    let mut links = vec![];
+    let original = &row["original"];
+    for (file, data) in original["files"].as_object().ok_or("MISSING_CONTENT")? {
+        if !MEMBER.is_match(file) || RESERVED.is_match(file) {
+            return Err("INVALID_MEMBER");
+        }
+        immutable(&path.join(file), txt(data)?.as_bytes())?;
+        links.push(format!("[{file}]({dir}/{file})"));
+    }
+    let approved = row["approved"] == true;
+    let stage = match (st["trial_g2"] == true, approved) {
+        (true, true) => "试验已核对",
+        (true, false) => "试验待核对",
+        (false, true) => "本人已确认",
+        (false, false) => "待本人确认",
+    };
+    let links = links.join(" · ");
+    if v2 {
+        let mut caption = format!("G{gate} {name} · V{generation}");
+        if approved {
+            caption.push_str(&format!(" · {stage}"))
+        } else if st["state"] != "HUMAN" {
+            caption.push_str(" · 待合并确认")
+        }
+        lines.push(if !approved && st["review_gates"] == json!([gate]) {
+            links
+        } else {
+            format!("{caption}　{links}")
+        });
+        if !approved {
+            return Ok(());
+        }
+    } else {
+        lines.extend([
+            format!("## 第 {gate} 关 · {name} · V{generation} · {stage}"),
+            links,
+            escape(txt(&original["summary"])?),
+            format!("独立验收意见　{}", escape(txt(&row["review"])?)),
+        ]);
+    }
+    let shared = row["shared"].as_array().ok_or("MISSING_CONTENT")?;
+    for (key, content) in row["changes"].as_object().ok_or("MISSING_CONTENT")? {
+        let scope = if shared.iter().any(|v| v == key) {
+            "跨单复用"
+        } else if approved {
+            "本单"
+        } else {
+            "拟签"
+        };
+        lines.push(format!(
+            "- {}（{scope}）{}",
+            escape(key),
+            escape(txt(content)?)
+        ));
+    }
+    Ok(())
+}
+
+pub fn present(p: &Project, flow: &Workflow, st: &mut Value) -> Result<()> {
+    let task = txt(&st["task_id"])?;
+    let rev = st["rev"].as_i64().ok_or("STALE")?;
+    let state = txt(&st["state"])?;
+    let v2 = st["workflow"] == "v2";
+    let gate = st["gate"].as_u64().ok_or("INVALID_GATE")?;
+    let name = gate_name(v2, gate)?;
+    let heading = match state {
+        "WORK" if st["revisions"] != 0 => "退回修改",
+        "WORK" => "工作中",
+        "PLAN" => "独立列验收计划",
+        "REVIEW" => "独立验收中",
+        "HUMAN" => "待本人确认",
+        "DEFERRED" => "已暂缓",
+        "NEEDS_INPUT" => "待补充",
+        "ARBITRATION" => "待本人裁决",
+        "TRIAL_ENDED" => "试验结束，未正式交付",
+        "CANCELLED" => "已终止",
+        // Preserve the existing package and receipt until the archive exporter is available.
+        "CLOSED" => return Ok(()),
+        _ => &format!("已暂停 · {state}"),
+    };
+    let folder = destination(p, st)?;
+    let mut stage = format!("第 {gate} 关 · {name}");
+    let revision = if v2 {
+        format!(" R{rev}")
+    } else {
+        String::new()
+    };
+    if v2 && state == "HUMAN" {
+        let gates = st["review_gates"].as_array().ok_or("INVALID_GATE")?;
+        stage = if gates.len() > 1 {
+            gates
+                .iter()
+                .map(|n| format!("G{n}"))
+                .collect::<Vec<_>>()
+                .join("、")
+        } else {
+            format!("G{gate} {name}")
+        };
+    }
+    let mut lines = vec![
+        format!(
+            "# {}",
+            escape(
+                folder
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .ok_or("OUTPUT_CONFLICT")?
+            )
+        ),
+        format!("{stage} · V{}{revision} · {heading}", st["generation"]),
+    ];
+    if v2 && state == "HUMAN" {
+        approvals(st, &mut lines)?;
+    }
+    if v2 && state == "DEFERRED" {
+        lines.push("条件满足后回复「恢复：具体变化」，重新分析。".into());
+    }
+    for key in ["question", "feedback", "detail"] {
+        if let Some(value) = st[key].as_str().filter(|v| !v.is_empty()) {
+            lines.push(escape(value));
+        }
+    }
+    for row in flow.documents(task, rev).map_err(|e| e.code())? {
+        append(&folder, &row, st, &mut lines)?;
+    }
+    save(&folder.join("进度与决策.md"), task, rev, &lines)?;
+    flow.rendered(
+        txt(&st["card"])?,
+        task,
+        rev,
+        folder.to_str().ok_or("UNSAFE_PATH")?,
+    )
+    .map_err(|e| e.code())?;
+    st["folder"] = json!(folder);
+    Ok(())
+}

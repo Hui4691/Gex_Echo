@@ -1,4 +1,6 @@
 //! Independent alpha launcher. No lookup or fallback to the Python installation.
+mod local;
+mod progress;
 use clap::{Parser, Subcommand, ValueEnum};
 use gex_knowledge::{Kind, MEMORY_LIMIT, memory};
 use gex_platform::project::Project;
@@ -36,6 +38,10 @@ enum Command {
         #[arg(long, default_value = "deliveries")]
         output: String,
     },
+    /// 登记需求并冻结本单资料，不调用模型
+    New(local::New),
+    /// 查看当前或最近一单
+    Status,
     /// 读取标准输入中的 JSON 数组，默认只预览
     Memory {
         kind: MemoryKind,
@@ -58,6 +64,8 @@ fn run(cli: Cli) -> Result<(), String> {
             let path = Project::init(&root, name.as_deref(), &workflow, reviews, &output)?;
             println!("{}", path.display());
         }
+        Command::New(request) => println!("{:#}", local::Local::open(&root)?.create(request)?),
+        Command::Status => println!("{:#}", local::Local::open(&root)?.status()?),
         Command::Memory { kind, confirm } => {
             let mut raw = Vec::new();
             io::stdin()

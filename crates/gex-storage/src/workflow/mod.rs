@@ -2,6 +2,8 @@
 //! submit verified execution receipts. Models receive projections, never this API.
 mod amendments;
 mod attempts;
+mod board;
+pub use board::Card;
 mod changes;
 mod decisions;
 mod execution;
@@ -255,65 +257,74 @@ impl Workflow {
         source: &Value,
         now: i64,
     ) -> Checked<Value> {
+        self.write(|| self.create_inner(actor, external, origin, id, source, now))
+    }
+    fn create_inner(
+        &self,
+        actor: &str,
+        external: &str,
+        origin: &str,
+        id: &str,
+        source: &Value,
+        now: i64,
+    ) -> Checked<Value> {
         self.actor(actor)?;
         ident(external)?;
         ident(origin)?;
         let signature = hash(
             &json!(["create_task",{"external_id":external,"source_ref":origin,"request_id":id}]),
         )?;
-        self.write(|| {
-            if let Some(result) = self.replay(actor, id, &signature)? {
-                return Ok(result);
-            }
+        if let Some(result) = self.replay(actor, id, &signature)? {
+            return Ok(result);
+        }
+        ensure(
+            !self.db.query_row::<bool, _, _>(
+                "SELECT EXISTS(SELECT 1 FROM binding WHERE actor=? AND external_id=?)",
+                params![actor, external],
+                |r| r.get(0),
+            )?,
+            "ALREADY_BOUND",
+        )?;
+        let task = token::<16>()?;
+        let snapshot = store(&self.db, source)?;
+        self.db.execute(
+            "INSERT INTO task VALUES(?,?,?,?,NULL,?,?)",
+            params![task, origin, snapshot, self.pin, wire(&self.profile)?, now],
+        )?;
+        self.db.execute(
+            "INSERT INTO binding VALUES(?,?,?)",
+            params![actor, external, task],
+        )?;
+        if source["workflow"] == "v2" {
+            let count = source
+                .get("review_count")
+                .map_or(Some(4), Value::as_u64)
+                .and_then(Reviews::from_count)
+                .ok_or(Failure("BAD_PATH"))?;
+            let trial = source
+                .get("trial_g2")
+                .map_or(Some(false), Value::as_bool)
+                .ok_or(Failure("BAD_TRIAL"))?;
+            self.db.execute(
+                "INSERT INTO review_path VALUES(?,?,?,?)",
+                params![
+                    task,
+                    count.count(),
+                    if trial { 4 } else { count.count() },
+                    trial
+                ],
+            )?;
+        } else {
             ensure(
-                !self.db.query_row::<bool, _, _>(
-                    "SELECT EXISTS(SELECT 1 FROM binding WHERE actor=? AND external_id=?)",
-                    params![actor, external],
-                    |r| r.get(0),
-                )?,
-                "ALREADY_BOUND",
+                source.get("workflow").is_none() || source["workflow"] == "v1",
+                "BAD_WORKFLOW",
             )?;
-            let task = token::<16>()?;
-            let snapshot = store(&self.db, source)?;
-            self.db.execute(
-                "INSERT INTO task VALUES(?,?,?,?,NULL,?,?)",
-                params![task, origin, snapshot, self.pin, wire(&self.profile)?, now],
-            )?;
-            self.db.execute(
-                "INSERT INTO binding VALUES(?,?,?)",
-                params![actor, external, task],
-            )?;
-            if source["workflow"] == "v2" {
-                let count = source
-                    .get("review_count")
-                    .map_or(Some(4), Value::as_u64)
-                    .and_then(Reviews::from_count)
-                    .ok_or(Failure("BAD_PATH"))?;
-                let trial = source
-                    .get("trial_g2")
-                    .map_or(Some(false), Value::as_bool)
-                    .ok_or(Failure("BAD_TRIAL"))?;
-                self.db.execute(
-                    "INSERT INTO review_path VALUES(?,?,?,?)",
-                    params![
-                        task,
-                        count.count(),
-                        if trial { 4 } else { count.count() },
-                        trial
-                    ],
-                )?;
-            } else {
-                ensure(
-                    source.get("workflow").is_none() || source["workflow"] == "v1",
-                    "BAD_WORKFLOW",
-                )?;
-            }
-            self.begin(&task, 1, &self.definition(&snapshot)?, 0, None)?;
-            self.event(&task, now, "")?;
-            let result = self.status_inner(&task)?;
-            self.remember(actor, id, &signature, &result)?;
-            Ok(result)
-        })
+        }
+        self.begin(&task, 1, &self.definition(&snapshot)?, 0, None)?;
+        self.event(&task, now, "")?;
+        let result = self.status_inner(&task)?;
+        self.remember(actor, id, &signature, &result)?;
+        Ok(result)
     }
     fn definition(&self, version: &str) -> Checked<String> {
         hash(&json!({"snapshot":version,"profile":self.pin}))

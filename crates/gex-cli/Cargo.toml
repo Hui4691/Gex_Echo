@@ -16,3 +16,6 @@ serde_json.workspace = true
 gex-knowledge.workspace = true
 gex-platform.workspace = true
 clap.workspace = true
+rusqlite.workspace = true
+regex.workspace = true
+getrandom.workspace = true
