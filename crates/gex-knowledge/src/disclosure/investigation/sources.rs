@@ -138,3 +138,41 @@ pub(super) fn read_lines(
     }
     Ok(())
 }
+
+pub(super) fn skill_group(docs: &Archive, key: &str, meta: &Value) -> Result<Vec<Value>> {
+    let mut group = vec![];
+    closure(docs, key, &mut Set::new(), &mut group)?;
+    for row in meta["references"].as_array().ok_or("REQUIRED_SOURCE")? {
+        closure(
+            docs,
+            &format!("{key}/{}", text(row)?),
+            &mut Set::new(),
+            &mut group,
+        )?;
+    }
+    Ok(group)
+}
+
+/// The index is navigation, never proof of reading the linked documents.
+/// Keep the exact routing text and source positions, not a generated summary.
+pub(super) fn skill_index(docs: &Archive, key: &str, meta: &Value) -> Result<Value> {
+    let group = skill_group(docs, key, meta)?;
+    let mut index = meta.clone();
+    let mut links = vec![];
+    for source in group {
+        let name = text(&source["id"])?;
+        let doc = docs.get(name).ok_or("REQUIRED_SOURCE")?;
+        let mut lines = vec![];
+        for (line, s) in text(&doc["body"])?.lines().enumerate() {
+            if s.contains("](references/") || s.starts_with("**适用") || s.starts_with("**例外")
+            {
+                lines.push(json!([line + 1, s]));
+            }
+        }
+        if name == key || !lines.is_empty() {
+            links.push(json!({"source":name,"version":doc["sha256"],"lines":lines}));
+        }
+    }
+    index["routing"] = json!(links);
+    Ok(index)
+}

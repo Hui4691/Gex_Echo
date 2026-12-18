@@ -232,17 +232,18 @@ impl<'a> Inquiry<'a> {
                         if meta.is_null() || !fields(item, &["id", "level"]) {
                             return Err(DENY);
                         }
-                        match text(&item["level"])?{
-                          "L1"=>out.push(json!({"id":id,"kind":"skill_index","text":meta,"sha256":hash(meta)?})),
-                          "L2"=>{
-                            let mut group=vec![];
-                            closure(docs,key,&mut Set::new(),&mut group)?;
-                            for row in meta["references"].as_array().ok_or("REQUIRED_SOURCE")?{
-                                closure(docs,&format!("{key}/{}",text(row)?),&mut Set::new(),&mut group)?;
+                        match text(&item["level"])? {
+                            "L1" => {
+                                let index = sources::skill_index(docs, key, meta)?;
+                                out.push(json!({"id":id,"kind":"skill_index","text":index,"sha256":hash(&index)?}));
                             }
-                            for r in group{needed.insert(hash(&r)?);out.push(r);}
-                          }
-                          _=>return Err(BAD)
+                            "L2" => {
+                                for r in sources::skill_group(docs, key, meta)? {
+                                    needed.insert(hash(&r)?);
+                                    out.push(r);
+                                }
+                            }
+                            _ => return Err(BAD),
                         }
                     } else if fields(item, &["id", "start", "end"]) {
                         sources::read_lines(docs, item, purpose, id, &mut covered, &mut out)?;
@@ -387,6 +388,6 @@ impl<'a> Inquiry<'a> {
     }
 }
 mod sources;
-use sources::{closure, directory, valid_repo};
+use sources::{directory, valid_repo};
 #[cfg(test)]
 mod tests;

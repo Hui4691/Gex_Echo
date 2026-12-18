@@ -120,3 +120,7 @@ Linux 运行 cargo build --locked -p gex-cli --examples 后，设置 CARGO_TARGE
 g1_trial 可在另行授权的合成题对照中用固定 DeepSeek 稿与显式 GLM 路由，来源为实验者声明，必须另核服务端回执。固定稿不代表执行过 Codex。实验入口无审批。正式配置不接受试验路由。
 
 G1 追加核验的 claim 也可用 analysis.current 或 analysis.feasibility，先按原有规则定位候选原句，再与独立来源分开核查，禁止以出处原文顶替候选主张。G1、G2 两个方向都成立且影响显著时，R2 可直接交 ARBITRATION，同附工作稿原句、独立出处、方向、代价、反例与改选条件。沿用原有裁决权限，不能作为通过。
+
+### Snapshot skill navigation
+
+In the G1 inquiry, L1 verifies the same root and dependency closure as L2. Its routing entries contain original link lines, explicit condition/exception markers, line numbers and source digests. L1 is an index only. It does not consume L2 or satisfy an evidence requirement. L2 retains complete text and dependencies under the existing role and project grants.

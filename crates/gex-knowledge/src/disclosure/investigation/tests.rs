@@ -258,3 +258,32 @@ fn short_contract_rejects_alias_and_overflow_but_accepts_valid_shape() {
     s.expand(&bad).unwrap();
     assert!(s.render()["investigation"].to_string().contains("booking"));
 }
+
+#[test]
+fn index_verifies_but_does_not_consume_or_prove_required_sources() {
+    let mut s = scope("R1");
+    let mut archive = fixture();
+    let trigger = "有持久化状态才必读[规则](references/rules.md)，临时筛选除外。";
+    let body = format!("引言\n{trigger}\n正文");
+    archive.insert("verify".into(), doc("skill", &body));
+    let ask = |l| json!({"purpose":"条件","items":[{"id":"installed:verify","level":l}]});
+    s.research.as_mut().unwrap().test_docs(archive.clone());
+    let mut r = Inquiry::new(&mut s, "r").unwrap();
+    let index = r.read("read_skill", &ask("L1")).unwrap();
+    let info = &index["hits"][0]["text"]["routing"][0];
+    assert_eq!(info["lines"], json!([[2, trigger]]));
+    assert_eq!(info["version"], sha256(body.as_bytes()));
+    assert!(!index.to_string().contains("删除前核引用"));
+    assert!(r.scope.originals().is_empty());
+    let full = r.read("read_skill", &ask("L2")).unwrap();
+    assert_eq!(full["hits"][0]["text"], body);
+    assert_eq!(full["hits"][1]["text"], "删除前核引用，草稿例外");
+    archive.get_mut("verify/rules.md").unwrap()["sha256"] = json!("wrong");
+    s.research.as_mut().unwrap().test_docs(archive);
+    assert_eq!(
+        Inquiry::new(&mut s, "r")
+            .unwrap()
+            .read("read_skill", &ask("L1")),
+        Err("STALE_SKILL")
+    );
+}
