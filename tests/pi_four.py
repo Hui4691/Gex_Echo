@@ -182,6 +182,7 @@ def run(root, requests, recovery=False, legacy=None, scoped=False, disk=False, f
         return
     if fast:
         assert p.returncode == 0 and "shadow source verified" in p.stdout, (p.stdout,p.stderr)
+        assert "shadow F2 restarted and stale review rejected" in p.stdout
         print("PASS host-bound fast preview, stale and unread references rejected")
     assert p.returncode == 0 and "synthetic CLOSED" in p.stdout
     assert (root / "responses/codex").read_text().strip() == "4"

@@ -1,7 +1,26 @@
 use super::*;
 fn local() -> Value {
     let r = json!({"object":"export","behavior":"wording","impact":"message","reason":"display only","count":1,"track":"local","boundary":"one popup","rollback":"restore text"});
-    json!({"fast_basis":{"task":"T1","generation":1,"source":"source","trace":"worker","originals":{"Q1":digest(&json!("approved")).unwrap()}},"W":{"verdict":"PASS","disposition":"proceed","changes":{},"risk":r},"R1":{"verdict":"PASS","risk":r},"R2":{"verdict":"PASS","disposition":"proceed"}})
+    json!({"fast_basis":{"task":"T1","generation":1,"source":"source","trace":"worker","originals":{"Q1":digest(&json!("approved")).unwrap()}},"W":{"verdict":"PASS","disposition":"proceed","changes":{},"risk":r},"entries":{"Q1":"approved"},"R1":{"verdict":"PASS","risk":r,"plan":plan(true)},"R2":{"verdict":"PASS","disposition":"proceed"}})
+}
+fn plan(first: bool) -> Value {
+    let mut q = json!([{"id":"A","source":"Q1","step":"export outside org","expected":"denied"}]);
+    if first {
+        q[0]["counterexample"] = json!("tenant data disclosed");
+    }
+    q
+}
+fn prepare(f: &mut FastLab, q: &mut Value) {
+    if f.state() == State::F2Plan {
+        f.freeze_plan(&f.version.clone(), &plan(false)).unwrap();
+    }
+    f.freeze_draft(&f.version.clone(), &q["draft"]).unwrap();
+    q["review"]["plan"] = f.review_basis().unwrap()["binding"].clone();
+}
+fn pass(f: &mut FastLab, first: bool) {
+    let mut q = packet(first);
+    prepare(f, &mut q);
+    f.submit(&f.version.clone(), &q).unwrap();
 }
 fn packet(first: bool) -> Value {
     let mut w = if first {
@@ -11,23 +30,25 @@ fn packet(first: bool) -> Value {
     };
     w["impact"] = json!("local");
     w["evidence"] = json!(["Q1"]);
-    json!({"draft":w,"review":{"reason":"same scope","verdict":"PASS","impact":"local","draft":digest(&w).unwrap(),"plan":"outside org","observation":"denied"}})
+    json!({"draft":w,"review":{"reason":"same scope","verdict":"PASS","impact":"local","draft":digest(&w).unwrap(),"observations":[{"id":"A","actual":"denied"}]}})
 }
 #[test]
 fn export_wording_and_tenant_scope() {
     for policy in [Policy::FinalOnly, Policy::Both] {
         let mut f = FastLab::open(&local(), policy, Reviews::Each).unwrap();
         let stale = f.version.clone();
-        f.submit(&stale, &packet(true)).unwrap();
+        pass(&mut f, true);
         assert_eq!(f.owner(&stale, "x"), Err("STALE"));
         if policy == Policy::Both {
             f.owner(&f.version.clone(), "range").unwrap();
         }
-        assert_eq!(f.state(), State::F2);
-        let mut wrong = packet(false);
+        let mut correct = packet(false);
+        prepare(&mut f, &mut correct);
+        assert_eq!(f.state(), State::F2Review);
+        let mut wrong = correct.clone();
         wrong["draft"]["design"] = json!("export other org");
         assert_eq!(f.submit(&f.version.clone(), &wrong), Err("UNBOUND_REVIEW"));
-        f.submit(&f.version.clone(), &packet(false)).unwrap();
+        f.submit(&f.version.clone(), &correct).unwrap();
         assert_eq!(f.state(), State::F2Confirmation);
         f.owner(&f.version.clone(), "final").unwrap();
         assert_eq!(f.state(), State::Delivered);
@@ -52,14 +73,15 @@ fn escalation_retains_record_and_cannot_be_reversed() {
         "unknown",
     ] {
         let mut f = FastLab::open(&local(), Policy::FinalOnly, Reviews::Final).unwrap();
-        f.submit(&f.version.clone(), &packet(true)).unwrap();
+        pass(&mut f, true);
         let mut q = packet(false);
         q["review"]["impact"] = json!(impact);
         q["approved_g1"] = json!(f.history[0]["previous"]);
+        prepare(&mut f, &mut q);
         f.submit(&f.version.clone(), &q).unwrap();
         assert_eq!(f.state(), State::Standard(1));
-        assert_eq!(f.history[1]["body"], q);
-        assert_eq!(f.history()[1]["escalation"], "NON_LOCAL_IMPACT");
+        assert_eq!(f.history[4]["body"], q);
+        assert_eq!(f.history()[4]["escalation"], "NON_LOCAL_IMPACT");
         assert_eq!(f.standard(), Reviews::Each);
         assert!(f.submit(&f.version.clone(), &packet(false)).is_err());
     }
@@ -87,11 +109,12 @@ fn missing_evidence_freezes_the_draft_and_prevents_automatic_downgrade() {
     for first in [true, false] {
         let mut f = FastLab::open(&local(), Policy::FinalOnly, Reviews::Final).unwrap();
         if !first {
-            f.submit(&f.version.clone(), &packet(true)).unwrap();
+            pass(&mut f, true);
         }
         let mut bad = packet(first);
         bad["draft"]["evidence"] = json!([]);
         bad["review"]["draft"] = json!(digest(&bad["draft"]).unwrap());
+        prepare(&mut f, &mut bad);
         let old = f.version.clone();
         f.submit(&old, &bad).unwrap();
         assert_eq!(f.state(), State::Standard(1));
@@ -111,12 +134,13 @@ fn veto_must_be_bound_and_cannot_be_replaced_with_an_approval() {
     let mut q = packet(true);
     q["review"]["verdict"] = json!("REVISE");
     q["review"]["draft"] = json!("different");
+    prepare(&mut f, &mut q);
     let start = f.pin().to_owned();
     assert_eq!(f.submit(&start, &q), Err("UNBOUND_REVIEW"));
-    assert!(f.history().is_empty());
+    assert_eq!(f.history().len(), 1);
     q["review"]["draft"] = json!(digest(&q["draft"]).unwrap());
     f.submit(&start, &q).unwrap();
-    assert_eq!(f.history()[0]["escalation"], "REVIEW_VETO");
+    assert_eq!(f.history()[1]["escalation"], "REVIEW_VETO");
     assert_eq!(f.state(), State::Standard(1));
     assert_eq!(f.submit(&start, &packet(true)), Err("STALE"));
 }
@@ -125,17 +149,18 @@ fn veto_must_be_bound_and_cannot_be_replaced_with_an_approval() {
 fn stale_evidence_binding() {
     for evidence in [json!(["Q2"]), json!(["Q1", "Q1"])] {
         let mut f = FastLab::open(&local(), Policy::FinalOnly, Reviews::Final).unwrap();
-        let old_pin = f.pin().to_owned();
         let mut q = packet(true);
         assert_eq!(q["draft"]["evidence"], json!(["Q1"]));
         q["draft"]["evidence"] = evidence;
         q["review"]["draft"] = json!(digest(&q["draft"]).unwrap());
+        prepare(&mut f, &mut q);
+        let old_pin = f.pin().to_owned();
         f.submit(&old_pin, &q).unwrap();
         assert_eq!(f.state(), State::Standard(1));
         assert_eq!(f.submit(&old_pin, &q), Err("STALE"));
         let pin = f.pin().to_owned();
         assert_eq!(f.submit(&pin, &packet(true)), Err("STALE"));
-        assert_eq!(f.history()[0]["body"], q);
+        assert_eq!(f.history()[1]["body"], q);
     }
 }
 
@@ -167,7 +192,7 @@ fn restore_replays_owner_stops_and_rejects_changed_or_truncated_history() {
     let new = || FastLab::open(&local(), Policy::Both, Reviews::Each).unwrap();
     let mut f = new();
     for first in [true, false] {
-        f.submit(&f.version.clone(), &packet(first)).unwrap();
+        pass(&mut f, first);
         f.owner(&f.version.clone(), if first { "range" } else { "final" })
             .unwrap();
     }
@@ -177,7 +202,7 @@ fn restore_replays_owner_stops_and_rejects_changed_or_truncated_history() {
     );
     assert!(new().restore(&f.history()[..3], f.pin()).is_err());
     let mut edited = f.history().to_vec();
-    edited[3]["body"]["simulation_owner_receipt"] = json!("substitute");
+    edited[6]["body"]["simulation_owner_receipt"] = json!("substitute");
     assert!(new().restore(&edited, f.pin()).is_err());
     let mut edited = f.history().to_vec();
     edited[0]["to"] = json!("Delivered");
@@ -192,12 +217,14 @@ fn restore_replays_owner_stops_and_rejects_changed_or_truncated_history() {
 fn scope_change_after_range_confirmation_requires_fresh_owner_receipt() {
     let new = || FastLab::open(&local(), Policy::Both, Reviews::Final).unwrap();
     let mut f = new();
-    f.submit(&f.version.clone(), &packet(true)).unwrap();
+    pass(&mut f, true);
     f.owner(&f.version.clone(), "range").unwrap();
     let mut change = packet(false);
     change["draft"]["scope_changed"] = json!(true);
     change.as_object_mut().unwrap().remove("review");
-    f.submit(&f.version.clone(), &change).unwrap();
+    f.freeze_plan(&f.version.clone(), &plan(false)).unwrap();
+    f.freeze_draft(&f.version.clone(), &change["draft"])
+        .unwrap();
     assert_eq!(f.state(), State::ScopeDecision);
     let mut resumed = new().restore(f.history(), f.pin()).unwrap();
     let pin = resumed.pin().to_owned();
@@ -223,9 +250,19 @@ fn invalid_scope_flags_cannot_silently_continue() {
         let mut q = packet(true);
         q[role]["scope_changed"] = json!("true");
         q["review"]["draft"] = json!(digest(&q["draft"]).unwrap());
-        assert!(f.submit(&f.version.clone(), &q).is_err());
-        assert_eq!(f.state(), State::F1);
-        assert!(f.history().is_empty());
+        if role == "draft" {
+            assert_eq!(
+                f.freeze_draft(&f.version.clone(), &q["draft"]),
+                Err("INVALID_SCOPE")
+            );
+            assert_eq!(f.state(), State::F1);
+            assert!(f.history().is_empty());
+        } else {
+            prepare(&mut f, &mut q);
+            assert_eq!(f.submit(&f.version.clone(), &q), Err("UNBOUND_REVIEW"));
+            assert_eq!(f.state(), State::F1Review);
+            assert_eq!(f.history().len(), 1);
+        }
     }
 }
 
@@ -233,14 +270,12 @@ fn invalid_scope_flags_cannot_silently_continue() {
 fn owner_receipt_reuse_is_stale_and_new_id_delivers() {
     let mut f = FastLab::open(&local(), Policy::Both, Reviews::Final).unwrap();
 
-    let pin = f.pin().to_owned();
-    assert_eq!(f.submit(&pin, &packet(true)), Ok(()));
+    pass(&mut f, true);
 
     let pin = f.pin().to_owned();
     assert_eq!(f.owner(&pin, "x"), Ok(()));
 
-    let pin = f.pin().to_owned();
-    assert_eq!(f.submit(&pin, &packet(false)), Ok(()));
+    pass(&mut f, false);
 
     let pin = f.pin().to_owned();
     let state = f.state();
@@ -259,15 +294,17 @@ fn owner_receipt_reuse_is_stale_and_new_id_delivers() {
 fn unbound_stale_review_does_not_trigger_scope_decision() {
     let mut f = FastLab::open(&local(), Policy::Both, Reviews::Final).unwrap();
 
-    let pin = f.pin().to_owned();
     let mut stale = packet(true);
+    prepare(&mut f, &mut stale);
+    let pin = f.pin().to_owned();
     stale["review"]["draft"] = json!("wrong");
     stale["review"]["scope_changed"] = json!(true);
     assert_eq!(f.submit(&pin, &stale), Err("UNBOUND_REVIEW"));
-    assert_eq!(f.history().len(), 0);
+    assert_eq!(f.history().len(), 1);
 
     let pin = f.pin().to_owned();
     let mut valid = packet(true);
+    valid["review"]["plan"] = stale["review"]["plan"].clone();
     valid["review"]["scope_changed"] = json!(true);
     assert_eq!(f.submit(&pin, &valid), Ok(()));
     assert_eq!(f.state(), State::ScopeDecision);
@@ -279,12 +316,78 @@ fn restore_rejects_replayed_receipt_even_with_matching_event_digest() {
     let mut f = new();
     let mut first = packet(true);
     first["simulation_owner_receipt"] = json!("real");
+    prepare(&mut f, &mut first);
     f.submit(&f.version.clone(), &first).unwrap();
     f.owner(&f.version.clone(), "real").unwrap();
-    f.submit(&f.version.clone(), &packet(false)).unwrap();
+    pass(&mut f, false);
     f.owner(&f.version.clone(), "final").unwrap();
     let mut history = f.history().to_vec();
-    history[3]["body"]["simulation_owner_receipt"] = json!("real");
-    let head = digest(&history[3]).unwrap();
+    history[6]["body"]["simulation_owner_receipt"] = json!("real");
+    let head = digest(&history[6]).unwrap();
     assert!(matches!(new().restore(&history, &head), Err("STALE")));
+}
+
+#[test]
+fn missing_independent_plan_blocks_shadow() {
+    let mut body = local();
+    body["R1"].as_object_mut().unwrap().remove("plan");
+    assert!(FastLab::open(&body, Policy::FinalOnly, Reviews::Final).is_err());
+}
+#[test]
+fn combined_packet_cannot_introduce_its_own_plan() {
+    let mut f = FastLab::open(&local(), Policy::FinalOnly, Reviews::Final).unwrap();
+    let mut q = packet(true);
+    q["review"]["plan"] = json!("invented after seeing the draft");
+    assert!(f.submit(&f.version.clone(), &q).is_err());
+    assert!(f.history().is_empty());
+}
+
+#[test]
+fn isolated_f2_plan_survives_restart_and_cannot_be_replaced() {
+    let new = || FastLab::open(&local(), Policy::FinalOnly, Reviews::Final).unwrap();
+    let mut f = new();
+    let mut first = packet(true);
+    first["draft"]["private_notes"] = json!("must not project");
+    first["review"]["draft"] = json!(digest(&first["draft"]).unwrap());
+    prepare(&mut f, &mut first);
+    f.submit(&f.version.clone(), &first).unwrap();
+    let previous = f.pin().to_owned();
+    let basis = f.planning_basis().unwrap();
+    assert_eq!(basis["entries"], local()["entries"]);
+    assert_eq!(basis["scope"]["goal"], "show retry");
+    assert!(basis["scope"].get("private_notes").is_none());
+    assert!(basis.get("review").is_none());
+    assert!(f.review_basis().is_err());
+    let mut next = packet(false);
+    assert!(f.freeze_draft(&previous, &next["draft"]).is_err());
+    let mut wrong = plan(false);
+    wrong[0]["source"] = json!("unread");
+    assert!(f.freeze_plan(&previous, &wrong).is_err());
+    f.freeze_plan(&previous, &plan(false)).unwrap();
+    assert!(f.freeze_plan(&f.version.clone(), &plan(false)).is_err());
+    let mut f = new().restore(f.history(), f.pin()).unwrap();
+    f.freeze_draft(&f.version.clone(), &next["draft"]).unwrap();
+    let mut f = new().restore(f.history(), f.pin()).unwrap();
+    assert!(f.planning_basis().is_err());
+    assert_eq!(f.review_basis().unwrap()["plan"], plan(false));
+    let pin = f.pin().to_owned();
+    next["review"]["plan"] = first["review"]["plan"].clone();
+    assert_eq!(f.submit(&pin, &next), Err("UNBOUND_REVIEW"));
+    next["review"]["plan"] = f.review_basis().unwrap()["binding"].clone();
+    for bad in [
+        json!([]),
+        json!([{"id":"A","actual":" "}]),
+        json!([{"id":"other","actual":"ok"}]),
+    ] {
+        let mut stale = next.clone();
+        stale["review"]["observations"] = bad;
+        assert_eq!(f.submit(&pin, &stale), Err("UNBOUND_REVIEW"));
+        assert_eq!(f.pin(), pin);
+    }
+    let mut changed = next.clone();
+    changed["draft"]["design"] = json!("different");
+    changed["review"]["draft"] = json!(digest(&changed["draft"]).unwrap());
+    assert_eq!(f.submit(&pin, &changed), Err("UNBOUND_REVIEW"));
+    f.submit(&pin, &next).unwrap();
+    assert_eq!(f.state(), State::F2Confirmation);
 }

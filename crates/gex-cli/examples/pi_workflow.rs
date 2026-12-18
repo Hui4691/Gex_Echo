@@ -231,21 +231,57 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     origin.clone(),
                     "fast-reboot",
                 )?;
-                for (id, expected) in [("row1", State::F2), ("unknown", State::Standard(1))] {
+                for (id, expected) in [("row1", State::F2Plan), ("unknown", State::Standard(1))] {
                     let mut fresh = flow.fast_lab("local", task, Policy::FinalOnly)?;
                     assert_eq!(fresh.pin(), pin);
                     let draft = json!({"current":"error","goal":"clarify","change":"label","boundary":"one","risk":"low","rollback":"restore","impact":"local","evidence":[id]});
-                    let packet = json!({"draft":draft,"review":{"verdict":"PASS","draft":gex_core::digest(&draft).unwrap(),"impact":"local","reason":"one","plan":"test","observation":"unchanged"}});
-                    assert_eq!(lab.submit("stale", &packet), Err("STALE"));
-                    fresh.submit(&pin, &packet)?;
+                    assert_eq!(lab.freeze_draft("stale", &draft), Err("STALE"));
+                    fresh.freeze_draft(&pin, &draft)?;
+                    let basis = fresh.review_basis()?;
+                    let observations: Vec<_> = basis["plan"]
+                        .as_array()
+                        .ok_or("PLAN")?
+                        .iter()
+                        .map(|case| json!({"id":case["id"],"actual":"unchanged"}))
+                        .collect();
+                    let review = json!({"verdict":"PASS","draft":gex_core::digest(&draft).unwrap(),"impact":"local","reason":"one","plan":basis["binding"],"observations":observations});
+                    assert_eq!(fresh.submit_review(&pin, &review), Err("STALE"));
+                    let revision = fresh.pin().to_owned();
+                    fresh.submit_review(&revision, &review)?;
                     assert_eq!(fresh.state(), expected);
                     let saved = serde_json::to_vec(fresh.history())?;
                     let events: Vec<serde_json::Value> = serde_json::from_slice(&saved)?;
-                    let resumed = restored
+                    let mut resumed = restored
                         .fast_lab("local", task, Policy::FinalOnly)?
                         .restore(&events, fresh.pin())?;
                     assert_eq!(resumed.state(), expected);
                     assert_eq!(resumed.history(), fresh.history());
+                    if expected == State::F2Plan {
+                        let scope = resumed.planning_basis()?;
+                        assert_eq!(scope["scope"]["goal"], "clarify");
+                        let plan = json!([{"id":"F2A","source":"row1","step":"retry export","expected":"clear message"}]);
+                        let revision = resumed.pin().to_owned();
+                        resumed.freeze_plan(&revision, &plan)?;
+                        let second = json!({"before":"error","after":"retry","design":"label","verification":"retry export","adjacent":"success","prd":"delta","delivery":"message","impact":"local","evidence":[id]});
+                        let revision = resumed.pin().to_owned();
+                        resumed.freeze_draft(&revision, &second)?;
+                        let mut again = restored
+                            .fast_lab("local", task, Policy::FinalOnly)?
+                            .restore(resumed.history(), resumed.pin())?;
+                        let current = again.pin().to_owned();
+                        assert_eq!(
+                            again.submit_review(&current, &review),
+                            Err("UNBOUND_REVIEW")
+                        );
+                        let basis = again.review_basis()?;
+                        assert_eq!(basis["plan"], plan);
+                        again.submit_review(&current,&json!({"verdict":"PASS","draft":gex_core::digest(&second).unwrap(),"plan":basis["binding"],"observations":[{"id":"F2A","actual":"retry shown"}],"reason":"one","impact":"local"}))?;
+                        assert_eq!(again.state(), State::F2Confirmation);
+                        let revision = again.pin().to_owned();
+                        again.owner(&revision, "synthetic-final")?;
+                        assert_eq!(again.state(), State::Delivered);
+                        println!("shadow F2 restarted and stale review rejected");
+                    }
                 }
                 assert_eq!(flow.status("local", task)?, st);
                 println!("shadow source verified");

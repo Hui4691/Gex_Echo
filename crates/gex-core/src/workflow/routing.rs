@@ -6,6 +6,7 @@ use crate::{
     digest,
 };
 use std::collections::BTreeSet;
+mod review;
 type Result<T> = std::result::Result<T, &'static str>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,7 +83,10 @@ pub fn shadow(body: &Value, policy: Policy) -> Value {
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum State {
     F1,
+    F1Review,
     F1Confirmation,
+    F2Plan,
+    F2Review,
     F2,
     F2Confirmation,
     Delivered,
@@ -94,6 +98,8 @@ pub struct FastLab {
     policy: Policy,
     standard: Reviews,
     version: String,
+    plan: Value,
+    entries: Value,
     history: Vec<Value>,
     disclosed: BTreeSet<String>,
     owner_receipts: BTreeSet<String>,
@@ -128,7 +134,14 @@ impl FastLab {
         if disclosed.is_empty() {
             return Err("UNBOUND_SOURCE");
         }
+        let plan = &body["R1"]["plan"];
+        crate::checks::plan(
+            plan,
+            &json!({"gate":1,"assured":true,"entries":body["entries"]}),
+        )?;
         Ok(Self {
+            plan: plan.clone(),
+            entries: body["entries"].clone(),
             disclosed,
             state: State::F1,
             policy,
@@ -172,30 +185,14 @@ impl FastLab {
         Ok(())
     }
     pub fn submit(&mut self, pin: &str, packet: &Value) -> Result<()> {
-        if pin != self.pin() || !matches!(self.state, State::F1 | State::F2) {
+        if pin != self.pin() || !matches!(self.state, State::F1Review | State::F2Review) {
             return Err("STALE");
         }
-        let first = self.state == State::F1;
+        let first = self.state == State::F1Review;
         let w = &packet["draft"];
         let r = &packet["review"];
-        if [w, r]
-            .iter()
-            .any(|part| part.get("scope_changed").is_some_and(|v| !v.is_boolean()))
-        {
-            return Err("INVALID_SCOPE");
-        }
-        // W may stop before review. An R2 scope objection must refer to this draft.
-        if w["scope_changed"] == true && r.is_null() {
-            return self.record(State::ScopeDecision, packet);
-        }
-        if text(&r["reason"]).is_err()
-            || text(&r["plan"]).is_err()
-            || text(&r["observation"]).is_err()
-            || r["draft"] != digest(w).map_err(|_| "BAD_SOURCE")?
-        {
-            return Err("UNBOUND_REVIEW");
-        }
-        if w["scope_changed"] == true || r["scope_changed"] == true {
+        self.check_review(w, r)?;
+        if r["scope_changed"] == true {
             return self.record(State::ScopeDecision, packet);
         }
         if w["impact"] != "local" || r["impact"] != "local" || r["verdict"] != "PASS" {
@@ -237,7 +234,7 @@ impl FastLab {
         self.record(
             match (first, self.policy) {
                 (true, Policy::Both) => State::F1Confirmation,
-                (true, _) => State::F2,
+                (true, _) => State::F2Plan,
                 _ => State::F2Confirmation,
             },
             packet,
@@ -246,14 +243,16 @@ impl FastLab {
     /// Replay a saved shadow history against a fresh host projection.
     /// The expected head must come from the host, never from the history.
     pub fn restore(mut self, events: &[Value], expected: &str) -> Result<Self> {
-        if !self.history.is_empty() || events.len() > 5 {
+        if !self.history.is_empty() || events.len() > 7 {
             return Err("STALE");
         }
         for event in events {
             let previous = text(&event["previous"])?;
             let body = &event["body"];
             match self.state {
-                State::F1 | State::F2 => self.submit(previous, body)?,
+                State::F1 | State::F2 => self.freeze_draft(previous, body)?,
+                State::F2Plan => self.freeze_plan(previous, body)?,
+                State::F1Review | State::F2Review => self.submit(previous, body)?,
                 State::ScopeDecision | State::F1Confirmation | State::F2Confirmation => {
                     self.owner(previous, text(&body["simulation_owner_receipt"])?)?;
                 }
@@ -278,7 +277,7 @@ impl FastLab {
             return Err("STALE");
         }
         let next = match self.state {
-            State::F1Confirmation => State::F2,
+            State::F1Confirmation => State::F2Plan,
             State::F2Confirmation => State::Delivered,
             State::ScopeDecision => State::Standard(1),
             _ => return Err("NO_CONFIRMATION"),

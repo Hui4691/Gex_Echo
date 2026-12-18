@@ -254,3 +254,11 @@ Linux 隔离验证入口 worker_audit 只核对一次串行 Codex exec 事件，
 在 Ubuntu 24.04 x64 上使用 Python 3.14、Node 24.22.1、Chrome 或 Chromium、bubblewrap 和稳定 Rust。CI 的 `scripts/prepare-paired-ci` 在临时目录校验并展开 [Codex 0.177.4](https://github.com/openai/codex/releases/tag/rust-v0.177.4)、[Pi 1.4.0](https://github.com/earendil-works/pi/releases/tag/v1.4.0) 和 [Ego Linux](https://github.com/opencue/agenticbrowser/tree/46f85faad91b63300b163e98494d1c31ead748d2/package/ego-linux)。前两者复用发行包，Ego 按锁文件构建浏览器执行组件。检查系统隔离、归档摘要和浏览器组件后才登记测试路径。可用 GEX_CI_ARCHIVES 指定含三个同名归档的本地目录，仍须通过相同摘要校验。客户端仅供测试，未随发行包分发。
 
 `scripts/check-compat` 将默认版和示例复制到本轮临时目录，并提供无空格的 Python 解释器路径供历史脚本使用。`scripts/check-paired all` 单独构建候选，依次核验运行时、看板入口和历史行为映射。两个步骤串行运行，避免共享 Cargo 目标在复制期间变化。真实客户端进程只连本地合成服务，不能据此认定线上身份、费用或业务质量合格。
+
+### 快速通道的独立计划与回放
+
+影子运行复用已核验的 G1 原始需求和 R1 计划。宿主在一次读事务中验证同一任务、代次、来源及 W、R1 已完成调用的回执。F1 审完后，按策略先等范围确认或直接进入 F2Plan。F2 的 planning_basis 仅提供原始需求、F1 已核范围及引用 ID、当前版本。引用 ID 不授予文件权限。F2 计划按原始需求和继承引用核验，冻结后才允许接收 F2 工作稿。
+
+每步先 freeze_draft。随后 review_basis 向 R2 提供冻结稿、计划及绑定值。submit_review 只收验收结果，宿主回填工作稿。结果须引用当前稿摘要与绑定值，每个计划项恰有一条带 ID 和实际观察的记录。错稿、换计划、重复或漏项不推进。范围变动先停问本人。影子回放重建计划、原稿和回执集合，并比对宿主单独保存的最终摘要。旧的合并提交记录缺少先验计划或独立冻结稿，不能作为新式确认依据，需从已核 G1 重新模拟。正式任务、签认和交付版本不变。
+
+执行 `cargo build --locked -p gex-cli --example pi_workflow` 后运行 `python3 -B tests/g1_lab.py fast`。本地合成端点验证四关流程，F2 另用内存夹具模拟计划、重启、错稿拦截与确认，不计为真实模型验收。

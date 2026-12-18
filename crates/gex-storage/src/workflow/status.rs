@@ -24,43 +24,49 @@ impl Workflow {
             "STANDARD_REQUIRED",
         )?;
         let mut body = self.head(task)?.body;
-        let receipt = &body["proof_W"];
-        let key = text(&body["W"]["evidence"])?;
-        let proof = object(&self.db, key)?;
-        let context = text(&proof["invocation"])?;
-        let raw: String = tx
-            .query_row(
-                "SELECT i.manifest FROM invocation i JOIN job j USING(task,gen,phase,fence)
-             WHERE i.task=? AND i.gen=? AND i.phase='W' AND i.context=?
+        body["entries"] = object(&self.db, &self.version(task)?)?["entries"].clone();
+        for phase in ["W", "R1"] {
+            let receipt = &body[format!("proof_{phase}")];
+            let key = text(&body[phase]["evidence"])?;
+            let proof = object(&self.db, key)?;
+            let context = text(&proof["invocation"])?;
+            let raw: String = tx
+                .query_row(
+                    "SELECT i.manifest FROM invocation i JOIN job j USING(task,gen,phase,fence)
+             WHERE i.task=? AND i.gen=? AND i.phase=? AND i.context=?
              AND j.status='DONE' AND j.result=?",
-                params![
-                    task,
-                    st["generation"].as_i64().ok_or(CHANGED)?,
-                    context,
-                    hash(receipt)?
-                ],
-                |r| r.get(0),
-            )
-            .optional()?
-            .ok_or(Failure("UNBOUND_SOURCE"))?;
-        let manifest = parse(&raw)?;
-        let lease = &manifest["lease"];
-        ensure(
-            hash(&manifest)? == context
-                && manifest["source"] == st["version"]
-                && manifest["gate"] == 1
-                && lease["task"] == task
-                && lease["gen"] == st["generation"]
-                && lease["phase"] == "W"
-                && proof["phase"] == "W"
-                && proof["source"] == st["version"]
-                && receipt["verified"] == true
-                && receipt["trace"] == key
-                && receipt["binding"] == hash(&json!([SCOPE, lease, body["W"]]))?,
-            "UNBOUND_SOURCE",
-        )?;
-        body["fast_basis"] = json!({"task":task,"source":st["version"],"generation":st["generation"],
+                    params![
+                        task,
+                        st["generation"].as_i64().ok_or(CHANGED)?,
+                        phase,
+                        context,
+                        hash(receipt)?
+                    ],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .ok_or(Failure("UNBOUND_SOURCE"))?;
+            let manifest = parse(&raw)?;
+            let lease = &manifest["lease"];
+            ensure(
+                hash(&manifest)? == context
+                    && manifest["source"] == st["version"]
+                    && manifest["gate"] == 1
+                    && lease["task"] == task
+                    && lease["gen"] == st["generation"]
+                    && lease["phase"] == phase
+                    && proof["phase"] == phase
+                    && proof["source"] == st["version"]
+                    && receipt["verified"] == true
+                    && receipt["trace"] == key
+                    && receipt["binding"] == hash(&json!([SCOPE, lease, body[phase]]))?,
+                "UNBOUND_SOURCE",
+            )?;
+            if phase == "W" {
+                body["fast_basis"] = json!({"task":task,"source":st["version"],"generation":st["generation"],
             "trace":key,"originals":proof["fast_originals"]});
+            }
+        }
         let lab = FastLab::open(&body, policy, standard).map_err(Failure)?;
         tx.commit()?;
         Ok(lab)
