@@ -126,11 +126,11 @@ Four gates represent four product questions. The same two roles span the workflo
 
 | Module | Responsibility and extension points |
 | --- | --- |
-| [CLI](gex_echo/local.py) and [Multica](gex_echo/multica.py) | Receive requests and deliver drafts and packages. Additional channels must preserve project, task, author and notice revision. |
-| [Coordinator](gex_echo/engine.py) and [state machine](gex_echo/flow.py) | Call the agents, check their results and handle revisions and approvals. The agents make judgments. Code enforces identity, version and state. |
-| [Disclosure](gex_echo/disclosure.py) and [role methods](gex_echo/skills/) | Select sources by project, role and gate. Only the worker sees registered personal preferences. |
-| [Model clients](gex_echo/routes.py) and [interaction checks](gex_echo/preview/) | Codex CLI drafts and Claude Code reviews by default. Ego Browser replays actions and records visible results. Verify permissions, writes and external services in the target environment. |
-| [Assembly](gex_echo/assembly.py) and [verification](gex_echo/delivery.py) | Connect rules, scenarios, pages and acceptance tests. Check files, diagram sources and delivery versions. |
+| [CLI](crates/gex-cli/src/local.rs) and [Multica](crates/gex-cli/src/board/multica.rs) | Receive requests and deliver drafts and packages. Additional channels must preserve project, task, author and notice revision. |
+| [Coordinator](crates/gex-engine/src/lib.rs) and [state machine](crates/gex-storage/src/workflow/mod.rs) | Call the agents, check their results and handle revisions and approvals. The agents make judgments. Code enforces identity, version and state. |
+| [Disclosure](crates/gex-knowledge/src/disclosure/mod.rs) and [role methods](gex_echo/skills/) | Select sources by project, role and gate. Only the worker sees registered personal preferences. |
+| [Model clients](crates/gex-runtime/src/lib.rs) and [interaction checks](gex_echo/preview/) | Codex CLI drafts and Claude Code reviews by default. Ego Browser replays actions and records visible results. Verify permissions, writes and external services in the target environment. |
+| [Assembly](crates/gex-core/src/checks/compose.rs) and [verification](crates/gex-delivery/src/lib.rs) | Connect rules, scenarios, pages and acceptance tests. Check files, diagram sources and delivery versions. |
 
 See the [workflow and data contracts in Chinese](docs/engineering-contracts.md) and [illustration sources](docs/figures/README.md).
 
@@ -147,28 +147,28 @@ Today the handoff uses files. Generating tool-specific directories, synchronizin
 
 ## Quick start
 
-On Linux, use system Python 3.13 or 3.14. Run these commands from the repository root. The offline tests use simulated agents and approvals and need no model accounts.
+Build from the repository root on Linux or macOS with stable Rust and a C compiler. For a prebuilt [Linux x86_64 release](https://github.com/Hui4691/gex-echo-community/releases/tag/v0.0.2), see the [installation guide](docs/install-rust.md).
 
 ```bash
-/usr/bin/python3 -m venv .venv
-.venv/bin/python -m pip install -r gex_echo/requirements.txt
-.venv/bin/python -B -m unittest discover -s gex_echo/tests -t .
-export PATH="$PWD/scripts:$PATH"
-gex --help
+cargo test --locked -p gex-cli --test portable
+cargo build --release --locked -p gex-cli
+export PATH="$PWD/target/release:$PATH"
+gex-rs --help
+gex-rs doctor
 ```
 
-Real tasks use Codex CLI as the worker and Claude Code as the reviewer by default. Install and sign in to both, then run `.venv/bin/python -B -m gex_echo.runtime` to check the clients. Interactive replay also requires Node.js, Chromium and Ego Browser.
+Real tasks use Codex CLI to draft and Claude Code to review. Sign in to both clients and check them with `gex-rs doctor`. Linux interaction replay also needs Node.js, Chromium and Ego Browser.
 
 In a separate project directory, prepare a UTF-8 request file. To change the minimum number of checkpoints, add `--reviews 2` or `--reviews 1` to the initialization command.
 
 ```bash
-gex init --name "Project name"
-gex new "Request title" --file requirement.md
-gex run
-gex status
+gex-rs init --name "Project name"
+gex-rs new "Request title" --file requirement.md
+gex-rs run
+gex-rs status
 ```
 
-Inspect the current files, then run `gex reply TASK_ID REVISION 'REPLY'` using the identifiers in the latest notice. Reply commands are in Chinese. See [Owner decisions](#owner-decisions).
+Inspect the current files, then run `gex-rs reply TASK_ID REVISION 'REPLY'` using the identifiers in the latest notice. Reply commands are in Chinese. See [Owner decisions](#owner-decisions).
 
 ### Initialize memory
 
@@ -183,7 +183,7 @@ Both stores start empty. Ask your client to read the relevant skill, then review
 
 - Keep `.gex/` and the default output directory `deliveries/` out of your project's version control. Real tasks send selected context to model providers.
 - The [Multica board](deploy/board.example.json) and terminal share workflow logic but keep separate task records. The board receives comments and attachments. Place its configuration in `~/.local/share/gex-echo-community/board/board.json` and adjust the [service files](deploy/) for your installation.
-- The [MCP entry point](mcp/server.py) keeps separate project registration, memory and approval records. Before using it, run `.venv/bin/python -m pip install -r mcp/requirements.txt` from the repository root.
+- Use the [stdio MCP server](crates/gex-cli/src/mcp.rs) with `gex-rs --project <installation> mcp` for project management or `gex-rs --project <project> mcp task` for tasks.
 
 ## License
 

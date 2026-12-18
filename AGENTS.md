@@ -15,5 +15,5 @@
 
 - 先用最小样例复现，再修复并验证反例。连续两轮未修好时停止叠加补丁，隔离输入、模型结果和状态变化，找出首次偏差。只撤销自己能确认的改动。
 - 保护现有回归断言。业务约定确实变化时说明原因，并补等效或更强的正反例。禁止删测、跳过或放宽断言来消除失败。
-- 在安装了 `gex_echo/requirements.txt` 的环境中，从仓库根执行 `python -B -m unittest discover -s gex_echo/tests -t .`。涉及交互时加 `PM_VERIFY_BROWSER=1`。涉及审批时覆盖 1、2、4 次审阅及两个入口。
+- 在仓库根目录运行 `scripts/check-rust`。在 Linux 的 Python 3.13 或 3.14 虚拟环境安装 `tests/compat-requirements.txt` 后，执行 `scripts/check-compat` 核对历史版本和跨语言行为。涉及交互时加 `PM_VERIFY_BROWSER=1`。涉及审批时覆盖 1、2、4 次审阅及两个入口。
 - 发布前单独复核最终差异，在 Git 仓库运行 `git diff --check`。检查异常分支、旧任务、重复请求和打包边界。公开包从空环境验证，排除个人与项目记忆、凭据、真实任务及历史记录。分别报告自动化、真实接入和本人验收结果。

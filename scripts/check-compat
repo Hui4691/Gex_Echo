@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Keep the historical interpreter, 39 original tests and 100 parity tests outside
+# the application tree. Run those exact assertions against today's Rust executables.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+reference=265b203f127bea1f3a8664653b14e83d1b6163ea
+if ! git cat-file -e "$reference^{commit}" 2>/dev/null; then
+    echo 'Fetch the reference with git fetch origin tag v0.0.2' >&2
+    exit 1
+fi
+export CARGO_TARGET_DIR="$(realpath -m "${CARGO_TARGET_DIR:-target}")"
+cargo build --locked --workspace --bins --examples
+scratch=$(mktemp -d)
+trap 'rm -rf -- "$scratch"' EXIT
+git archive "$reference" -- gex_echo mcp scripts/export-contracts scripts/gex tests | tar -x -C "$scratch"
+# Verify current schemas, prompts and templates with the frozen reference.
+git ls-files -z -- gex_echo mcp skills standards templates core | tar --null -T - -cf - | tar -xf - -C "$scratch"
+cd "$scratch"
+python -B scripts/export-contracts --check
+python -B -m unittest discover -s gex_echo/tests -t .
+python -B -m unittest discover -s tests -v

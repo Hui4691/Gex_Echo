@@ -1,10 +1,7 @@
 #!/bin/sh
-# Run at the repository root with the baseline Python virtual environment active.
 set -eu
-python -B scripts/export-contracts --check
+cd "$(dirname "$0")/.."
 cargo fmt --all --check
 cargo clippy --workspace --locked --all-targets -- -D warnings
 cargo test --workspace --locked
 cargo build --workspace --locked --bins --examples
-python -B -m unittest discover -s gex_echo/tests -t .
-python -B -m unittest discover -s tests -v

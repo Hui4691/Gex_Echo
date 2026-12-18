@@ -2,11 +2,13 @@
 //! The candidate is data. Neither its HTML nor its selectors are executable Node code.
 use super::*;
 use gex_core::checks::{preview, text};
+#[cfg(target_os = "linux")]
 use gex_platform::decode;
 use std::sync::LazyLock;
 
 const INVALID: &str = "PREVIEW_UNAVAILABLE";
 const DRIVER: &str = include_str!("../../../gex_echo/preview/generic.mjs");
+#[cfg(target_os = "linux")]
 const FINISH: &str = r#"
 const spaces=await listTaskSpaces(), tabs=await task.tabs()
 const {targetInfos}=await task.cdp('Target.getTargets')

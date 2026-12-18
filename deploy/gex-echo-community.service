@@ -4,7 +4,7 @@ Description=Gex Echo · project workflow
 [Service]
 Type=simple
 WorkingDirectory=%h/src/gex-echo-community
-ExecStart=/usr/bin/python3 -B -m gex_echo.board watch
+ExecStart=%h/src/gex-echo-community/target/release/gex-rs board watch
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin
 UMask=0077
 SuccessExitStatus=143
