@@ -9,6 +9,8 @@ use std::{
 
 #[derive(clap::Subcommand)]
 pub enum Mode {
+    /// 安装目录中的项目服务
+    Project,
     /// 本人任务服务。来源文件按编号登记标题和正文
     Task {
         #[arg(long)]
@@ -105,6 +107,13 @@ impl ServerHandler for Server {
 
 pub fn serve(root: &Path, mode: Mode) -> Result<(), String> {
     let (kind, dispatch): (&str, Arc<Dispatch>) = match mode {
+        Mode::Project => {
+            let registry = gex_project::Projects::open(root)?;
+            (
+                "project",
+                Arc::new(move |name, args| registry.call(name, args).map_err(String::from)),
+            )
+        }
         Mode::Task { sources } => {
             let tasks = Tasks::open(root, sources)?;
             ("task", Arc::new(move |name, args| tasks.call(name, args)))

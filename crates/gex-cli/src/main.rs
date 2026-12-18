@@ -32,7 +32,7 @@ enum Command {
     /// 启动本机 MCP 标准输入输出服务
     Mcp {
         #[command(subcommand)]
-        mode: mcp::Mode,
+        mode: Option<mcp::Mode>,
     },
     /// 封存、运行和核对隔离评测
     Evaluate {
@@ -124,7 +124,7 @@ fn run(cli: Cli) -> Result<(), String> {
     let root = std::path::absolute(cli.project.unwrap_or_else(|| PathBuf::from(".")))
         .map_err(|_| "BAD_PROJECT_ROOT")?;
     match cli.command {
-        Command::Mcp { mode } => mcp::serve(&root, mode)?,
+        Command::Mcp { mode } => mcp::serve(&root, mode.unwrap_or(mcp::Mode::Project))?,
         Command::Evaluate { action } => println!("{:#}", evaluate::run(action)?),
         Command::Evolution { config, action } => {
             println!("{:#}", evolution::run(&root, config, action)?)

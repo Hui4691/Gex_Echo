@@ -4,14 +4,15 @@ use std::fmt::Write;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Encoding {
-    Ledger, // flow.encode: ASCII, compact
-    Routes, // ModelRoutes.fingerprint: ASCII, default spaces
-    Prompt, // engine.serialize: UTF-8, compact
+    Ledger,   // flow.encode: ASCII, compact
+    Routes,   // ModelRoutes.fingerprint: ASCII, default spaces
+    Prompt,   // engine.serialize: UTF-8, compact
+    Document, // project evolution: UTF-8, default spaces
 }
 
 fn string(out: &mut String, text: &str, mode: Encoding) {
     let json = serde_json::to_string(text).expect("strings are JSON encodable");
-    if mode == Encoding::Prompt {
+    if matches!(mode, Encoding::Prompt | Encoding::Document) {
         out.push_str(&json);
         return;
     }
@@ -57,7 +58,11 @@ fn number(n: &Number) -> Result<String, String> {
 }
 
 fn append(out: &mut String, value: &Value, mode: Encoding) -> Result<(), String> {
-    let comma = if mode == Encoding::Routes { ", " } else { "," };
+    let comma = if matches!(mode, Encoding::Routes | Encoding::Document) {
+        ", "
+    } else {
+        ","
+    };
     match value {
         Value::String(s) => string(out, s, mode),
         Value::Number(n) => out.push_str(&number(n)?),
@@ -80,7 +85,11 @@ fn append(out: &mut String, value: &Value, mode: Encoding) -> Result<(), String>
                     out.push_str(comma);
                 }
                 string(out, key, mode);
-                out.push_str(if mode == Encoding::Routes { ": " } else { ":" });
+                out.push_str(if matches!(mode, Encoding::Routes | Encoding::Document) {
+                    ": "
+                } else {
+                    ":"
+                });
                 append(out, item, mode)?;
             }
             out.push('}');

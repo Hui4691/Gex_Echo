@@ -590,6 +590,7 @@ dependencies = [
  "gex-knowledge",
  "gex-learning",
  "gex-platform",
+ "gex-project",
  "gex-runtime",
  "gex-storage",
  "regex",
@@ -676,6 +677,18 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+]
+
+[[package]]
+name = "gex-project"
+version = "2.0.0-alpha.1"
+dependencies = [
+ "chrono",
+ "gex-core",
+ "gex-platform",
+ "regex",
+ "serde_json",
+ "similar",
 ]
 
 [[package]]

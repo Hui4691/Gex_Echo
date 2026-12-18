@@ -108,3 +108,18 @@ pub fn owner() -> Result<u32> {
     }
     Err("FORBIDDEN")
 }
+
+/// FileLock-compatible exclusive lock for the project's existing lock files.
+pub fn document_lock(path: &Path) -> Result<File> {
+    let lock = private_open(path, false)?;
+    let start = std::time::Instant::now();
+    loop {
+        match lock.try_lock() {
+            Ok(()) => return Ok(lock),
+            Err(std::fs::TryLockError::WouldBlock) if start.elapsed().as_secs() < 8 => {
+                std::thread::sleep(std::time::Duration::from_millis(30))
+            }
+            _ => return Err("DOCUMENT_BUSY"),
+        }
+    }
+}

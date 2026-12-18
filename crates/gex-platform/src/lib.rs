@@ -206,3 +206,9 @@ fn replace_inner(path: &Path, expected: &[u8], bytes: &[u8], private: bool) -> R
         .map_err(|_| "WRITE_FAILED")?;
     Ok(())
 }
+
+/// Caller holds the shared file lock and supplies bytes read from the registered document.
+pub fn replace_owned(path: &Path, expected: &[u8], bytes: &[u8]) -> Result<()> {
+    local::owned(path, false)?;
+    replace_inner(path, expected, bytes, false)
+}
