@@ -147,7 +147,9 @@ Today the handoff uses files. Generating tool-specific directories, synchronizin
 
 ## Quick start
 
-Build from the repository root on Linux or Apple silicon Macs with stable Rust and a C compiler. For a prebuilt [Linux x86_64 release](https://github.com/Hui4691/Gex_Echo/releases/tag/v0.0.2), see the [installation guide](docs/install-rust.md).
+Download [v0.0.3](https://github.com/Hui4691/Gex_Echo/releases/tag/v0.0.3) for Apple silicon Macs, Windows x64, Linux x64 or Linux ARM64. Follow the [installation guide](docs/install-rust.md) to verify and extract the ZIP.
+
+To build from source on Linux or Apple silicon Macs, install stable Rust and a C compiler and run these commands from the repository root.
 
 ```bash
 cargo test --locked -p gex-cli --test portable

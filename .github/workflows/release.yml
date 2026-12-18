@@ -65,3 +65,79 @@ jobs:
           path: ${{ runner.temp }}/dist/
           if-no-files-found: error
           retention-days: 5
+
+  publish:
+    needs: package
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: gex-*
+          path: packages
+      - name: Check the release version and all four native ZIPs
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version = "\([0-9.]*\)"$/\1/p' Cargo.toml)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$(git log -1 --format=%s)" == "Release v$version" ]]
+          mkdir public
+          for target in aarch64-apple-darwin x86_64-pc-windows-msvc x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu; do
+            id="gex-echo-community-v$version-rust-$target"
+            files=(packages/*/"$id.zip")
+            [[ ${#files[@]} == 1 && -f "${files[0]}" ]]
+            file="${files[0]}"
+            (cd "$(dirname "$file")" && sha256sum "$id.zip" | cmp - SHA256SUMS)
+            unzip -tq "$file"
+            unzip -p "$file" "$id/manifest.json" | jq -e --arg sha "$GITHUB_SHA" --arg v "$version" --arg t "$target" \
+              '.commit == $sha and .version == $v and .target == $t'
+            cp "$file" public/
+          done
+          (cd public && sha256sum *.zip > SHA256SUMS && sha256sum -c SHA256SUMS)
+          echo "TAG=v$version" >> "$GITHUB_ENV"
+      - name: Wait for compatibility checks on the same commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for attempt in {1..60}; do
+            result=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$GITHUB_SHA&event=push" \
+              --jq '.workflow_runs | map(select(.name == "Rust compatibility")) | first | .conclusion // "pending"')
+            case "$result" in
+              success) exit 0 ;;
+              pending) sleep 15 ;;
+              *) echo "Compatibility checks ended with $result"; exit 1 ;;
+            esac
+          done
+          echo "Timed out waiting for compatibility checks"
+          exit 1
+      - name: Publish the verified packages on GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          [[ "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" == "$GITHUB_SHA" ]]
+          [[ "$(gh api "repos/$GH_REPO/git/matching-refs/tags/$TAG" --jq 'length')" == 0 ]]
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          下载对应平台的 ZIP 和 `SHA256SUMS`，校验后解压，按包内 `INSTALL.md` 启动。保留完整目录。Rust 版本无需安装 Python，个人和项目记忆初始为空。
+
+          | 平台 / Platform | 选择文件名结尾 / ZIP suffix |
+          | --- | --- |
+          | macOS · Apple silicon | `aarch64-apple-darwin.zip` |
+          | Windows x64 | `x86_64-pc-windows-msvc.zip` |
+          | Linux x64 | `x86_64-unknown-linux-gnu.zip` |
+          | Linux ARM64 | `aarch64-unknown-linux-gnu.zip` |
+
+          Download the ZIP for your platform and verify it against `SHA256SUMS`. Extract the whole folder and follow `INSTALL.md`. No Python runtime is required. Configure model and board clients separately.
+          NOTES
+          gh release create "$TAG" --target "$GITHUB_SHA" --latest --title "Gex Echo $TAG · Rust" \
+            --notes-file "$RUNNER_TEMP/notes.md" public/*.zip public/SHA256SUMS
