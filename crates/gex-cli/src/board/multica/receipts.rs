@@ -3,7 +3,18 @@ use report::Attachment;
 impl Multica {
     fn comments(&self, issue: &str) -> Result<Vec<Value>> {
         let cs = self.call(&["issue", "comment", "list", issue, "--full"])?;
-        Ok(cs.as_array().ok_or("MULTICA_COMMENTS")?.clone())
+        let rows = cs.as_array().ok_or("MULTICA_COMMENTS")?;
+        // Neither the first notice nor the earliest reply is authoritative
+        // when the same comment ID has conflicting representations.
+        let mut seen = std::collections::BTreeMap::new();
+        for row in rows {
+            if let Some(id) = row["id"].as_str()
+                && let Some(previous) = seen.insert(id, row)
+            {
+                ensure(previous == row, "MULTICA_COMMENTS")?;
+            }
+        }
+        Ok(rows.clone())
     }
     fn post(
         &self,

@@ -7,6 +7,7 @@ import os
 import socket
 import struct
 import sys
+import time
 import unittest
 from contextlib import suppress
 from pathlib import Path
@@ -194,7 +195,21 @@ time.sleep(30)
                 proc = Path("/proc") / str(pid) / "status"
                 # Linux may reap the process while /proc is read.
                 with suppress(FileNotFoundError, ProcessLookupError):
-                    self.assertIn("Z (zombie)", proc.read_text())
+                    status = proc.read_text()
+                    # EOF can precede exit_state. Only wait if SIGKILL is
+                    # already pending or the kernel is reaping a dead task.
+                    deadline = time.monotonic() + 0.2
+                    while "Z (zombie)" not in status and time.monotonic() < deadline:
+                        pending = [
+                            int(line.split()[1], 16)
+                            for line in status.splitlines()
+                            if line.startswith(("SigPnd:", "ShdPnd:"))
+                        ]
+                        if "X (dead)" not in status:
+                            self.assertTrue(any(mask & 0x100 for mask in pending), status)
+                        time.sleep(0.002)
+                        status = proc.read_text()
+                    self.assertIn("Z (zombie)", status)
             self.install(name, version="time.sleep(1.2)\n" + VERSION)
             self.call("RUNTIME_TIMEOUT", phase=phase, timeout=150)
 

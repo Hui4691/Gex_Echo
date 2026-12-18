@@ -1,5 +1,6 @@
 """Paired Linux build, actual board watcher and local Multica command simulator."""
 
+from copy import deepcopy
 import sys
 import tempfile
 from contextlib import ExitStack
@@ -8,6 +9,21 @@ from uuid import uuid4
 
 from paired_cli import REVIEW_STOPS, deployment
 from test_rust_board import Watcher
+
+
+def check_ambiguous(w, stop, counts):
+    saved = deepcopy(w.state)
+    before = counts()
+    for role in ("notice", "reply"):
+        original = w.comment("通过") if role == "reply" else w.state["comments"][-1]
+        w.state["comments"].append(dict(original, content="冲突内容"))
+        w.save()
+        w.cli(error="MULTICA_COMMENTS")
+        assert counts() == before and w.state["sent"] == saved["sent"]
+        w.state = deepcopy(saved)
+        w.save()
+        assert w.cli() == stop and counts() == before
+    print("PASS conflicting notice and approval", flush=True)
 
 
 def verify_rounds(w, reviews, counts):
@@ -23,6 +39,9 @@ def verify_rounds(w, reviews, counts):
         sent_before = dict(w.state["sent"])
         current_notification = next(reversed(sent_before.values()))
         assert current_notification != previous_notification
+        if previous_rev == 0:
+            check_ambiguous(w, stop, counts)
+        w.comment(f"V{stop['generation']} R{stop['rev']} 通过", parent_id=previous_notification)
         invalid = [
             {"author_id": str(uuid4())},
             {"revision": 2},
@@ -98,7 +117,25 @@ def exercise(reviews):
         backup = endpoint.with_suffix(".paused")
         endpoint.rename(backup)
         try:
+            first_stop = w.cli()
+            assert first_stop["state"] == "BLOCKED_RUNTIME" and not w.state["sent"]
+            # Simulate a successful post invisible to the first read-back.
+            clients = [w.fx.bin / "multica", w.home / ".local/bin/multica"]
+            originals = {path: path.read_text() for path in clients}
+            try:
+                for path, source in originals.items():
+                    assert source.count('return state["comments"]') == 1
+                    path.write_text(source.replace('return state["comments"]', 'return []'))
+                w.cli(error="MULTICA_RECEIPT")
+                sent = deepcopy(w.state["sent"])
+                assert len(sent) == 1 and counts() == (1, 0)
+            finally:
+                for path, source in originals.items():
+                    path.write_text(source)
             blocked = w.cli()
+            assert blocked == first_stop
+            assert w.state["sent"] == sent and len(w.state["comments"]) == 1
+            print("PASS lost read-back, single post", flush=True)
             print(blocked["state"], blocked.get("detail"), counts(), flush=True)
             assert (
                 blocked["state"] == "BLOCKED_RUNTIME"
