@@ -95,6 +95,7 @@ pub struct FastLab {
     standard: Reviews,
     version: String,
     history: Vec<Value>,
+    disclosed: BTreeSet<String>,
 }
 
 impl FastLab {
@@ -104,11 +105,35 @@ impl FastLab {
         {
             return Err("STANDARD_REQUIRED");
         }
+        // Host-only projection, reconstructed from the completed W invocation.
+        let basis = &body["fast_basis"];
+        if ["task", "source", "trace"]
+            .iter()
+            .any(|key| ident(&basis[key]).is_err())
+            || basis["generation"].as_i64().is_none_or(|n| n < 1)
+        {
+            return Err("UNBOUND_SOURCE");
+        }
+        let disclosed: BTreeSet<_> = basis["originals"]
+            .as_object()
+            .ok_or("UNBOUND_SOURCE")?
+            .iter()
+            .filter_map(|(id, pin)| {
+                pin.as_str()
+                    .filter(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()))
+                    .map(|_| id.clone())
+            })
+            .collect();
+        if disclosed.is_empty() {
+            return Err("UNBOUND_SOURCE");
+        }
         Ok(Self {
+            disclosed,
             state: State::F1,
             policy,
             standard,
-            version: digest(body).map_err(|_| "BAD_SOURCE")?,
+            version: digest(&json!([body, policy == Policy::Both, standard.count()]))
+                .map_err(|_| "BAD_SOURCE")?,
             history: vec![],
         })
     }
@@ -172,10 +197,13 @@ impl FastLab {
                 },
             );
         }
-        if !w["evidence"]
-            .as_array()
-            .is_some_and(|a| !a.is_empty() && a.iter().all(|v| ident(v).is_ok()))
-        {
+        let mut used = BTreeSet::new();
+        if !w["evidence"].as_array().is_some_and(|a| {
+            !a.is_empty()
+                && a.iter().all(|v| {
+                    ident(v).is_ok_and(|id| self.disclosed.contains(id) && used.insert(id))
+                })
+        }) {
             return self.escalate(packet, "NO_EVIDENCE");
         }
         let fields: &[&str] = if first {
@@ -202,6 +230,31 @@ impl FastLab {
             },
             packet,
         )
+    }
+    /// Replay a saved shadow history against a fresh host projection.
+    /// The expected head must come from the host, never from the history.
+    pub fn restore(mut self, events: &[Value], expected: &str) -> Result<Self> {
+        if !self.history.is_empty() || events.len() > 5 {
+            return Err("STALE");
+        }
+        for event in events {
+            let previous = text(&event["previous"])?;
+            let body = &event["body"];
+            match self.state {
+                State::F1 | State::F2 => self.submit(previous, body)?,
+                State::ScopeDecision | State::F1Confirmation | State::F2Confirmation => {
+                    self.owner(previous, text(&body["simulation_owner_receipt"])?)?;
+                }
+                _ => return Err("STALE"),
+            }
+            if self.history.last() != Some(event) {
+                return Err("STALE");
+            }
+        }
+        if self.pin() != expected {
+            return Err("STALE");
+        }
+        Ok(self)
     }
     pub fn owner(&mut self, pin: &str, record: &str) -> Result<()> {
         if pin != self.pin() || record.trim().is_empty() {

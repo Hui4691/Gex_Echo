@@ -120,6 +120,11 @@ impl Engine<'_> {
                 let (output, objects) = assurance::complete(ctx, &mut scope, answer)?;
                 proof["previous"] = Value::Array(trail);
                 proof["usage"] = scope.usage();
+                if phase == "W" && ctx["gate"] == 1 && output["risk"]["track"] == "local" {
+                    // Hash disclosed originals, never search snippets or the whole archive.
+                    // This is a local receipt. No extra prompt or model round.
+                    proof["fast_originals"] = fast_originals(&ctx["entries"], &scope.originals())?;
+                }
                 return Ok((output, proof, objects));
             }
         }
@@ -179,5 +184,47 @@ impl Engine<'_> {
                 }
             }
         }
+    }
+}
+
+fn fast_originals(entries: &Value, originals: &[Value]) -> Result<Value> {
+    let mut pins = json!({});
+    for (id, data) in entries.as_object().ok_or("MISSING_CONTEXT")? {
+        pins[id] = json!(hash(data)?);
+    }
+    for row in originals {
+        let id = text(&row["id"])?;
+        let pin = json!(hash(row)?);
+        // Multiple windows with one ID are ambiguous without an excerpt selector.
+        if pins.get(id).is_some_and(|previous| *previous != pin) {
+            pins[id] = Value::Null;
+        } else {
+            pins[id] = pin;
+        }
+    }
+    Ok(pins)
+}
+
+#[cfg(test)]
+mod fast_tests {
+    use super::*;
+    #[test]
+    fn conflicting_windows_and_colliding_ids_do_not_identify_one_original() {
+        let row = json!({"id":"C1","text":"first"});
+        let entries = json!({"row1":"request"});
+        let pins = fast_originals(&entries, &[row.clone(), row.clone()]).unwrap();
+        assert_eq!(pins["C1"], hash(&row).unwrap());
+        assert_eq!(pins["row1"], hash(&entries["row1"]).unwrap());
+        let ambiguous = fast_originals(
+            &entries,
+            &[
+                row.clone(),
+                json!({"id":"C1","text":"second"}),
+                row,
+                json!({"id":"row1","text":"collision"}),
+            ],
+        )
+        .unwrap();
+        assert!(ambiguous["C1"].is_null() && ambiguous["row1"].is_null());
     }
 }

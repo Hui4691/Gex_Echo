@@ -191,11 +191,11 @@ for i, field in enumerate(("current", "feasibility"), 1):
         id=f"A{i}", base="T1", claim=claim, source="row1", quote=claim,
         kind="verified", step="核实需求出处", expected="有明确依据", actual="本人原文确认",
     ))
-if sys.argv[1:] in (["four"], ["recover-four"], ["cutover2"], ["cutover3"], ["archive4"], ["scope-retry"], ["disk2"], ["disk3"], ["disk4"]):
+if sys.argv[1:] in (["fast"], ["four"], ["recover-four"], ["cutover2"], ["cutover3"], ["archive4"], ["scope-retry"], ["disk2"], ["disk3"], ["disk4"]):
     import pi_four
 
     tools, reqs, wire = False, [], []
-    answers = pi_four.prepare(Path(tmpdir.name), fixture)
+    answers = pi_four.prepare(Path(tmpdir.name), fixture, fast=sys.argv[1]=="fast")
     recovery=sys.argv[1]=="recover-four"
     if recovery:
         answers=answers[:4]+answers[2:4]+answers[4:5]+answers[4:6]+answers[5:]
@@ -212,7 +212,7 @@ if sys.argv[1:] in (["four"], ["recover-four"], ["cutover2"], ["cutover3"], ["ar
             answers=answers[(gate-1)*2:(gate-1)*2+2]
         pi_four.run(Path(tmpdir.name),reqs,True,gate,disk=sys.argv[1].startswith("disk"))
     else:
-        pi_four.run(Path(tmpdir.name), reqs, recovery)
+        pi_four.run(Path(tmpdir.name), reqs, recovery, fast=sys.argv[1]=="fast")
     server.shutdown()
     sys.exit(0)
 for mode in sys.argv[1:] or ["P0"]:

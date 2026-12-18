@@ -133,6 +133,10 @@ Only a disposable in-memory copy of offline/review with a fixture Pi route may r
 
 For a reviewed first gate, risk.track from existing W and R1 calls can produce route_preview on the owner status. No extra model call is made. Both entrances keep their original reviews floor. Mixed items require matching independent references and owner approval before creation. Coupled work requires a parent analysis. An independent veto or missing local boundaries blocks the fast route. FastLab only exercises F1/F2 on synthetic packets. Its simulated confirmations are never workflow signatures.
 
+For a local G1 vote, the host records hashes of request entries and disclosed originals in the worker receipt. Search snippets are excluded. Repeated identical disclosures share one reference. Multiple distinct windows with the same ID require clarification before that ID alone can support a fast draft. These receipts prove disclosure, not semantic correctness.
+
+`Workflow::fast_lab` checks owner access, the active generation, the completed worker invocation, its receipt and the source version under one read transaction. The shadow history is bound to that projection and the confirmation policy. Restore only against a fresh projection and a separately trusted history digest. Missing, duplicate or unknown references freeze the draft and escalate to standard G1. A shadow run never updates the live ledger. Run `python3 -B tests/g1_lab.py fast` with the isolated Linux fixture environment used by `four` to compare restart and normal delivery.
+
 ### Metered single-gate exercise
 
 Only an explicitly chosen synthetic gate in the isolated Pi lab can use a second, metered sample route. Bind both probes and the selected gate to the deployment. A missing probe, unsupported gate, or out-of-budget request fails closed. The entire mixed run is marked fixture-only and stops before any synthetic owner reply at the sampled gate. The caller must independently verify the free provider, exact synthetic input, request count and per-request cost.

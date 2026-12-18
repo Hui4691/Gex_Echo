@@ -1,7 +1,7 @@
 use super::*;
 fn local() -> Value {
     let r = json!({"object":"export","behavior":"wording","impact":"message","reason":"display only","count":1,"track":"local","boundary":"one popup","rollback":"restore text"});
-    json!({"W":{"verdict":"PASS","disposition":"proceed","changes":{},"risk":r},"R1":{"verdict":"PASS","risk":r},"R2":{"verdict":"PASS","disposition":"proceed"}})
+    json!({"fast_basis":{"task":"T1","generation":1,"source":"source","trace":"worker","originals":{"Q1":digest(&json!("approved")).unwrap()}},"W":{"verdict":"PASS","disposition":"proceed","changes":{},"risk":r},"R1":{"verdict":"PASS","risk":r},"R2":{"verdict":"PASS","disposition":"proceed"}})
 }
 fn packet(first: bool) -> Value {
     let mut w = if first {
@@ -119,4 +119,71 @@ fn veto_must_be_bound_and_cannot_be_replaced_with_an_approval() {
     assert_eq!(f.history()[0]["escalation"], "REVIEW_VETO");
     assert_eq!(f.state(), State::Standard(1));
     assert_eq!(f.submit(&start, &packet(true)), Err("STALE"));
+}
+
+#[test]
+fn stale_evidence_binding() {
+    for evidence in [json!(["Q2"]), json!(["Q1", "Q1"])] {
+        let mut f = FastLab::open(&local(), Policy::FinalOnly, Reviews::Final).unwrap();
+        let old_pin = f.pin().to_owned();
+        let mut q = packet(true);
+        assert_eq!(q["draft"]["evidence"], json!(["Q1"]));
+        q["draft"]["evidence"] = evidence;
+        q["review"]["draft"] = json!(digest(&q["draft"]).unwrap());
+        f.submit(&old_pin, &q).unwrap();
+        assert_eq!(f.state(), State::Standard(1));
+        assert_eq!(f.submit(&old_pin, &q), Err("STALE"));
+        let pin = f.pin().to_owned();
+        assert_eq!(f.submit(&pin, &packet(true)), Err("STALE"));
+        assert_eq!(f.history()[0]["body"], q);
+    }
+}
+
+#[test]
+fn frozen_inputs_do_not_cross_task_generation_or_confirmation_policy() {
+    let open = |body: &Value| FastLab::open(body, Policy::FinalOnly, Reviews::Final);
+    let original = open(&local()).unwrap();
+    for (key, other) in [
+        ("task", json!("T2")),
+        ("generation", json!(2)),
+        ("source", json!("v2")),
+        ("trace", json!("second")),
+    ] {
+        let mut body = local();
+        body["fast_basis"][key] = other;
+        let mut changed = open(&body).unwrap();
+        assert_eq!(changed.submit(original.pin(), &packet(true)), Err("STALE"));
+        assert!(changed.history().is_empty());
+    }
+    let mut both = FastLab::open(&local(), Policy::Both, Reviews::Final).unwrap();
+    assert_eq!(both.submit(original.pin(), &packet(true)), Err("STALE"));
+    let mut missing = local();
+    missing["fast_basis"] = Value::Null;
+    assert!(matches!(open(&missing), Err("UNBOUND_SOURCE")));
+}
+
+#[test]
+fn restore_replays_owner_stops_and_rejects_changed_or_truncated_history() {
+    let new = || FastLab::open(&local(), Policy::Both, Reviews::Each).unwrap();
+    let mut f = new();
+    for first in [true, false] {
+        f.submit(&f.version.clone(), &packet(first)).unwrap();
+        f.owner(&f.version.clone(), if first { "range" } else { "final" })
+            .unwrap();
+    }
+    assert_eq!(
+        new().restore(f.history(), f.pin()).unwrap().state(),
+        State::Delivered
+    );
+    assert!(new().restore(&f.history()[..3], f.pin()).is_err());
+    let mut edited = f.history().to_vec();
+    edited[3]["body"]["simulation_owner_receipt"] = json!("substitute");
+    assert!(new().restore(&edited, f.pin()).is_err());
+    let mut edited = f.history().to_vec();
+    edited[0]["to"] = json!("Delivered");
+    assert!(new().restore(&edited, f.pin()).is_err());
+    let mut wrong = local();
+    wrong["fast_basis"]["generation"] = json!(2);
+    let fresh = FastLab::open(&wrong, Policy::Both, Reviews::Each).unwrap();
+    assert!(fresh.restore(f.history(), f.pin()).is_err());
 }

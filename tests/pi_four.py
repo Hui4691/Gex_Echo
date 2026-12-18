@@ -8,7 +8,7 @@ import subprocess
 from pathlib import Path
 
 
-def prepare(root, fixture):
+def prepare(root, fixture, fast=False):
     commands = root / "bin"
     commands.mkdir()
     sentinel = commands / "claude"
@@ -20,7 +20,12 @@ def prepare(root, fixture):
     state.mkdir()
     (state / "codex").write_text("0")
     w = fixture["codex"]
-    w[0]["risk"]["track"]="sensitive"
+    if fast:
+        # Exercise wiring only. The route votes are synthetic, not business judgments.
+        for row in [w[0], *fixture["claude"][:2]]:
+            row["risk"].update(track="local", count=1, boundary="one label", rollback="restore")
+    else:
+        w[0]["risk"]["track"]="sensitive"
     files = w[2]["candidate"]["files"]
     del files["demo.md"]
     files["prototype.html"] = """<html><body id="room"><button data-pm="open" onclick="document.getElementById('send').hidden=false">选择</button>
@@ -72,9 +77,11 @@ def scoped_reviews(root, answers):
     return answers[:3] + [invalid, revision, answers[2], answers[3]]
 
 
-def run(root, requests, recovery=False, legacy=None, scoped=False, disk=False):
+def run(root, requests, recovery=False, legacy=None, scoped=False, disk=False, fast=False):
     env = dict(HOME=str(root), PATH=f"{root}/bin:/usr/bin:/bin",
                TEST_PI=os.path.realpath(shutil.which("pi")))
+    if fast:
+        env["TEST_FAST"]="1"
     if scoped:
         env["TEST_SCOPE_RETRY"]="1"
     if recovery:
@@ -173,6 +180,9 @@ def run(root, requests, recovery=False, legacy=None, scoped=False, disk=False):
                 data=base64.b64decode(req["input"][1]["content"][1]["image_url"].split(",")[1])
                 assert hashlib.sha256(data).hexdigest()==payload["prototype_screenshot"]["sha256"]
         return
+    if fast:
+        assert p.returncode == 0 and "shadow source verified" in p.stdout, (p.stdout,p.stderr)
+        print("PASS host-bound fast preview, stale and unread references rejected")
     assert p.returncode == 0 and "synthetic CLOSED" in p.stdout
     assert (root / "responses/codex").read_text().strip() == "4"
     assert not (root / "bin/claude.called").exists()

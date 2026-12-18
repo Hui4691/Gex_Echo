@@ -1,10 +1,69 @@
 use super::*;
+use gex_core::workflow::routing::{FastLab, Policy, shadow};
 
 impl Workflow {
     pub(super) fn version(&self, task: &str) -> Checked<String> {
         Ok(self
             .db
             .query_row("SELECT version FROM task WHERE id=?", [task], |r| r.get(0))?)
+    }
+
+    /// Rebuild a shadow route from a verified G1. Neither the caller nor the
+    /// model can supply an alternative source list or change a live review.
+    pub fn fast_lab(&self, actor: &str, task: &str, policy: Policy) -> Checked<FastLab> {
+        let tx = self.db.unchecked_transaction()?;
+        self.access(actor, task)?;
+        validate(&tx)?;
+        let st = self.status_inner(task)?;
+        let (_, standard, trial) = self.path(task)?.ok_or(Failure("STANDARD_REQUIRED"))?;
+        ensure(
+            !trial
+                && st["state"] == "HUMAN"
+                && st["gate"] == 1
+                && st["route_preview"]["route"]["track"] == "fast",
+            "STANDARD_REQUIRED",
+        )?;
+        let mut body = self.head(task)?.body;
+        let receipt = &body["proof_W"];
+        let key = text(&body["W"]["evidence"])?;
+        let proof = object(&self.db, key)?;
+        let context = text(&proof["invocation"])?;
+        let raw: String = tx
+            .query_row(
+                "SELECT i.manifest FROM invocation i JOIN job j USING(task,gen,phase,fence)
+             WHERE i.task=? AND i.gen=? AND i.phase='W' AND i.context=?
+             AND j.status='DONE' AND j.result=?",
+                params![
+                    task,
+                    st["generation"].as_i64().ok_or(CHANGED)?,
+                    context,
+                    hash(receipt)?
+                ],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or(Failure("UNBOUND_SOURCE"))?;
+        let manifest = parse(&raw)?;
+        let lease = &manifest["lease"];
+        ensure(
+            hash(&manifest)? == context
+                && manifest["source"] == st["version"]
+                && manifest["gate"] == 1
+                && lease["task"] == task
+                && lease["gen"] == st["generation"]
+                && lease["phase"] == "W"
+                && proof["phase"] == "W"
+                && proof["source"] == st["version"]
+                && receipt["verified"] == true
+                && receipt["trace"] == key
+                && receipt["binding"] == hash(&json!([SCOPE, lease, body["W"]]))?,
+            "UNBOUND_SOURCE",
+        )?;
+        body["fast_basis"] = json!({"task":task,"source":st["version"],"generation":st["generation"],
+            "trace":key,"originals":proof["fast_originals"]});
+        let lab = FastLab::open(&body, policy, standard).map_err(Failure)?;
+        tx.commit()?;
+        Ok(lab)
     }
 
     pub fn status(&self, actor: &str, task: &str) -> Checked<Value> {
@@ -80,7 +139,6 @@ impl Workflow {
                     .iter()
                     .any(|role| body[role]["risk"].get("track").is_some())
             {
-                use gex_core::workflow::routing::{Policy, shadow};
                 let mut projection = body.clone();
                 projection["entries"] = object(&self.db, &self.version(task)?)?["entries"].clone();
                 result["route_preview"] = shadow(&projection, Policy::Legacy);

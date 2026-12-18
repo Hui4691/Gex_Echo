@@ -96,7 +96,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let flow = Workflow::open(
         rusqlite::Connection::open_in_memory()?,
-        profile,
+        profile.clone(),
         origin.clone(),
         "lab",
     )?;
@@ -215,7 +215,44 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let st = flow.status("local", task)?;
         if gate == 1 {
             assert_eq!(st["route_preview"]["simulation"], true);
-            assert_eq!(st["route_preview"]["route"]["track"], "standard");
+            use gex_core::workflow::routing::{Policy, State};
+            if env::var_os("TEST_FAST").is_some() {
+                assert_eq!(st["route_preview"]["route"]["track"], "fast");
+                assert!(flow.fast_lab("other", task, Policy::FinalOnly).is_err());
+                assert!(flow.fast_lab("local", task, Policy::Legacy).is_err());
+                let mut lab = flow.fast_lab("local", task, Policy::FinalOnly)?;
+                let pin = lab.pin().to_owned();
+                let (image, receipt) = flow.checkpoint_lab()?;
+                let restored = Workflow::restore_lab(
+                    &image,
+                    &receipt,
+                    &gex_core::digest(&receipt).unwrap(),
+                    profile.clone(),
+                    origin.clone(),
+                    "fast-reboot",
+                )?;
+                for (id, expected) in [("row1", State::F2), ("unknown", State::Standard(1))] {
+                    let mut fresh = flow.fast_lab("local", task, Policy::FinalOnly)?;
+                    assert_eq!(fresh.pin(), pin);
+                    let draft = json!({"current":"error","goal":"clarify","change":"label","boundary":"one","risk":"low","rollback":"restore","impact":"local","evidence":[id]});
+                    let packet = json!({"draft":draft,"review":{"verdict":"PASS","draft":gex_core::digest(&draft).unwrap(),"impact":"local","reason":"one","plan":"test","observation":"unchanged"}});
+                    assert_eq!(lab.submit("stale", &packet), Err("STALE"));
+                    fresh.submit(&pin, &packet)?;
+                    assert_eq!(fresh.state(), expected);
+                    let saved = serde_json::to_vec(fresh.history())?;
+                    let events: Vec<serde_json::Value> = serde_json::from_slice(&saved)?;
+                    let resumed = restored
+                        .fast_lab("local", task, Policy::FinalOnly)?
+                        .restore(&events, fresh.pin())?;
+                    assert_eq!(resumed.state(), expected);
+                    assert_eq!(resumed.history(), fresh.history());
+                }
+                assert_eq!(flow.status("local", task)?, st);
+                println!("shadow source verified");
+            } else {
+                assert_eq!(st["route_preview"]["route"]["track"], "standard");
+                assert!(flow.fast_lab("local", task, Policy::FinalOnly).is_err());
+            }
             assert_eq!(st["review_count"], 4);
         }
         let next = flow.reply(
