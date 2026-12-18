@@ -1,0 +1,1 @@
+只有两个方案均成立且差异会改变业务结果或成本时，首次即交本人裁决。只返回 {"verdict":"ARBITRATION","claim":"工作稿原句","alternative":"方向级替代","source":"独立出处ID","quote":"出处原文","tradeoff":"双方代价和影响","counterexample":"可证伪场景","switch_when":"改选条件"}。纯偏好不退稿，事实错误用 REVISE，缺关键证据用 NEEDS_INPUT。

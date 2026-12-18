@@ -10,6 +10,7 @@ pub const WORK: &str = include_str!("../../../gex_echo/skills/review-work.txt");
 pub const MEASURE: &str = include_str!("../../../gex_echo/skills/review-measure.txt");
 pub const RESULT: &str = include_str!("../../../gex_echo/skills/review-result.txt");
 pub const HANDOFF: &str = include_str!("../../../gex_echo/skills/review-handoff.txt");
+pub const CHOICE: &str = include_str!("../../../gex_echo/skills/review-choice.txt");
 pub fn version() -> String {
     sha256(
         [
@@ -20,6 +21,7 @@ pub fn version() -> String {
             MEASURE.into(),
             RESULT.into(),
             HANDOFF.into(),
+            CHOICE.into(),
         ]
         .concat()
         .as_bytes(),
@@ -127,7 +129,13 @@ fn audit(ctx: &Value, answer: &Value, sources: &[Value]) -> Result<Value> {
         {
             return Err("UNKNOWN_CHECK");
         }
-        let claim = text(&c["claim"])?.trim();
+        let claim = match text(&c["claim"])?.trim() {
+            "analysis.current" if ctx["gate"] == 1 => text(&answer["analysis"]["current"])?.trim(),
+            "analysis.feasibility" if ctx["gate"] == 1 => {
+                text(&answer["analysis"]["feasibility"])?.trim()
+            }
+            raw => raw,
+        };
         if !ctx["candidate"]["files"]
             .as_object()
             .ok_or("BAD_FORMAT")?
@@ -170,6 +178,51 @@ fn audit(ctx: &Value, answer: &Value, sources: &[Value]) -> Result<Value> {
 }
 
 pub fn finish(ctx: &Value, answer: Value, sources: &[Value]) -> Result<(Value, Vec<Value>)> {
+    if answer["verdict"] == "ARBITRATION"
+        && ctx["assured"] == true
+        && ctx["phase"] == "R2"
+        && matches!(ctx["gate"].as_u64(), Some(1 | 2))
+    {
+        let mut choice = answer;
+        let fields = [
+            "verdict",
+            "claim",
+            "alternative",
+            "source",
+            "quote",
+            "tradeoff",
+            "counterexample",
+            "switch_when",
+        ];
+        exact(&choice, &fields)?;
+        for k in fields {
+            if text(&choice[k])?.chars().count() > 500 {
+                return Err("BAD_FORMAT");
+            }
+        }
+        let claim = text(&choice["claim"])?;
+        if claim.trim() == text(&choice["alternative"])?.trim()
+            || !ctx["candidate"]["files"]
+                .as_object()
+                .ok_or("BAD_FORMAT")?
+                .values()
+                .any(|f| f.as_str().is_some_and(|s| s.contains(claim)))
+        {
+            return Err("EVIDENCE_MISMATCH");
+        }
+        choice["basis"] = bind(ctx, sources, &choice)?;
+        choice["reason"] = json!(format!(
+            "当前方案　{}\n另一方向　{}\n依据　{}「{}」\n取舍　{}\n反例　{}\n改选条件　{}",
+            text(&choice["claim"])?,
+            text(&choice["alternative"])?,
+            text(&choice["source"])?,
+            text(&choice["quote"])?,
+            text(&choice["tradeoff"])?,
+            text(&choice["counterexample"])?,
+            text(&choice["switch_when"])?
+        ));
+        return Ok((choice, vec![]));
+    }
     let (mut result, objects) = output::check(ctx, answer)?;
     if ctx["assured"] == true && ctx["phase"] == "R2" && result["verdict"] == "PASS" {
         match audit(ctx, &result, sources) {

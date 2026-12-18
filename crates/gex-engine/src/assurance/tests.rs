@@ -64,3 +64,34 @@ fn upstream_coverage_scoped_to_prior_gate_and_rule() {
     }
     plan(&ctx, &json!([{"covers":["G1/B1","G2/B1"]}])).unwrap();
 }
+
+#[test]
+fn arbitration_needs_a_real_choice_and_a_visible_basis() {
+    let (mut ctx, _, doc) = example();
+    ctx["workflow"] = json!("v2");
+    let choice = json!({"verdict":"ARBITRATION","claim":"已启用统一日历。","alternative":"改在保存时自动保留",
+        "source":"C1","quote":"共同日历已启用","tradeoff":"人工核对成本与自动冲突处理成本",
+        "counterexample":"两人并行办理","switch_when":"中途取消率较高"});
+    assert_eq!(finish(&ctx, choice.clone(), &[]), Err("UNBOUND_SOURCE"));
+    let (out, objects) = finish(&ctx, choice.clone(), std::slice::from_ref(&doc)).unwrap();
+    assert_eq!(out["verdict"], "ARBITRATION");
+    assert!(objects.is_empty() && out["reason"].as_str().unwrap().contains("两人并行办理"));
+    for (phase, gate) in [("R1", 1), ("W", 1), ("R2", 3), ("R2", 4)] {
+        ctx["phase"] = json!(phase);
+        ctx["gate"] = json!(gate);
+        assert!(finish(&ctx, choice.clone(), std::slice::from_ref(&doc)).is_err());
+    }
+}
+
+#[test]
+fn analysis_pointer_resolves_only_to_an_anchored_candidate_sentence() {
+    let (ctx, mut a, doc) = example();
+    let cited = std::slice::from_ref(&doc);
+    a["additional_checks"][0]["claim"] = json!("analysis.current");
+    assert!(audit(&ctx, &a, cited).is_ok());
+    a["additional_checks"][0]["claim"] = a["additional_checks"][0]["quote"].clone();
+    assert_eq!(audit(&ctx, &a, cited), Err("EVIDENCE_MISMATCH"));
+    a["additional_checks"][0]["claim"] = json!("analysis.feasibility");
+    a["analysis"]["feasibility"] = json!("文档未提到这句话");
+    assert_eq!(audit(&ctx, &a, cited), Err("EVIDENCE_MISMATCH"));
+}

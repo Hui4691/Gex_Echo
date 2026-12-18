@@ -118,3 +118,5 @@ G4 首次复述仍只提供文件。冻结后，R2 对每条正式规则提供 h
 Linux 运行 cargo build --locked -p gex-cli --examples 后，设置 CARGO_TARGET_DIR 为绝对构建目录，python3 -B tests/g1_lab.py four。只用临时 HOME、模拟工作稿和本机 Responses 夹具。Pi 通过 RPC 接收原始 PNG，关闭自动转码并核对用户消息内的原图字节，夹具再核对实际请求图片哈希。R1 不见本关草稿，G4 盲读与对照分开。offline/review 限模拟路由，模拟批准只写内存。工作端使用测试程序，不证明视觉理解或真实订阅质量。
 
 g1_trial 可在另行授权的合成题对照中用固定 DeepSeek 稿与显式 GLM 路由，来源为实验者声明，必须另核服务端回执。固定稿不代表执行过 Codex。实验入口无审批。正式配置不接受试验路由。
+
+G1 追加核验的 claim 也可用 analysis.current 或 analysis.feasibility，先按原有规则定位候选原句，再与独立来源分开核查，禁止以出处原文顶替候选主张。G1、G2 两个方向都成立且影响显著时，R2 可直接交 ARBITRATION，同附工作稿原句、独立出处、方向、代价、反例与改选条件。沿用原有裁决权限，不能作为通过。

@@ -163,6 +163,12 @@ impl Workflow {
                 }
                 return self.update(task, &a, "NEEDS_INPUT");
             }
+            Some("ARBITRATION") if a.v2() && a.gate <= 2 && phase == Phase::Review => {
+                required(out, "reason")?;
+                required(&out["basis"], "version")?;
+                a.body["feedback"] = out["reason"].clone();
+                return self.update(task, &a, "ARBITRATION");
+            }
             Some("REVISE") => return self.revise(task, a, text(&out["reason"])?),
             Some("PASS") => {}
             _ => return Err(Failure("BAD_VERDICT")),

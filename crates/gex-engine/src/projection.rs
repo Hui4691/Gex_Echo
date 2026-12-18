@@ -188,6 +188,9 @@ pub(super) fn project(inputs: &Value) -> Result<(Value, String)> {
         if gate == 2 && phase == "W" {
             contract.push_str(assurance::MEASURE);
         }
+        if gate <= 2 && phase == "R2" {
+            contract.push_str(assurance::CHOICE);
+        }
         if gate == 4 && phase == "R2" {
             contract.push_str(assurance::HANDOFF);
         }
