@@ -23,3 +23,4 @@ gex-runtime.workspace = true
 gex-engine.workspace = true
 signal-hook = "0.3"
 gex-delivery.workspace = true
+gex-learning.workspace = true

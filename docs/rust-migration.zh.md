@@ -57,6 +57,10 @@ Rust 存储模块已实现建单、W 起草、R1 独立制定验收计划、R2 �
 
 [终端集成测试](../tests/test_rust_engine.py)使用临时客户端，覆盖审阅分组、风险升级、澄清、失败后重试、方向分歧仲裁、恢复及结单。v2 合成样例由两版分别打包，比较完整 ZIP 字节并交叉验证。另用旧版 v1 样例核验历史归档。`verify --archive <文件> --sha256 <独立取得的摘要> [--render]` 通过 [zip-rs](https://github.com/zip-rs/zip2) 读取条目，在内存中重建标准包。加 `--render` 时还用 [Merman](https://github.com/Latias94/merman) 检查图表渲染。Linux 通过 [Ego Browser 脚本](../gex_echo/preview/generic.mjs) 在临时隔离环境回放 G3 原型，轨迹和终态截图绑定同版原型、验收计划及执行记录。预约样例验证了两次点击的实际页面结果、零外部请求、无响应时退修及浏览器缺失时暂停。验收端拿到实际证据后仍须独立判断业务结果。真实模型和本人审批另验。
 
+### 结案后的方法更新
+
+`evolution list` 和 `reads` 查询本项目结案记录及分关查阅依据。`record` 记录脱敏反馈，`propose` 使用 [similar](https://github.com/mitsuhiko/similar) 展示方法变更。`challenge` 先冻结人工标签，再向独立审阅端提供匿名样本。项目范围须有另一张结案单，全局范围还须有另一个项目的结案单。`approve` 复核依据和当前版本后写入本地 Git。若同一方法已有后续修改，`rollback` 拒绝覆盖，可用 `reverse` 提交逆向候选重新审阅。[互读测试](../tests/test_rust_learning.py)使用临时项目和本地仓库。
+
 ## 复测与切换
 
 Linux 开发环境使用稳定版 Rust、rustfmt、Clippy 及 Python 3.13 或 3.14。安装编译工具和 Python 虚拟环境支持后，在仓库根目录执行以下命令。
@@ -70,6 +74,6 @@ scripts/check-rust
 
 复测脚本包含格式检查、静态检查、Rust 单测、Python 回归及跨语言对照。浏览器回放需单独配置运行环境并设置 `PM_VERIFY_BROWSER=1`。真实模型、看板和本人验收分别留证。性能对比记录启动、内存、资料读取、组装耗时和包大小，将模型等待时间单独计算。
 
-后续使用 [MCP Rust SDK](https://github.com/modelcontextprotocol/rust-sdk) 接入工具服务。终端保留现有操作，逐步增加 `mcp`、`mcp task`、`board watch`、`evaluate` 和 `evolution`。真实任务仍按需依赖模型客户端、Git 与浏览器环境。
+后续使用 [MCP Rust SDK](https://github.com/modelcontextprotocol/rust-sdk) 接入工具服务。终端保留现有操作，逐步增加 `mcp`、`mcp task`、`board watch` 和 `evaluate`。真实任务仍按需依赖模型客户端、Git 与浏览器环境。
 
 正式切换前，先在副本上完成双向接续，核对审批记录、待办和交付清单。获得切换确认后停止旧写入端，做一致性备份并验证恢复，再启用新入口。出现异常先停止新写入，优先用兼容的旧程序接续最新数据。恢复旧快照前须核对之后新增的审批和交付，避免丢失记录。

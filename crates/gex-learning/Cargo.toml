@@ -1,0 +1,16 @@
+[package]
+name="gex-learning"
+version.workspace=true
+edition.workspace=true
+license.workspace=true
+publish=false
+
+[dependencies]
+gex-core.workspace=true
+gex-storage.workspace=true
+gex-runtime.workspace=true
+gex-knowledge.workspace=true
+gex-platform.workspace=true
+serde_json.workspace=true
+regex.workspace=true
+similar="3.3"

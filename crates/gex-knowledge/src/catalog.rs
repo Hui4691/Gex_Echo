@@ -1,5 +1,4 @@
 use super::*;
-use std::process::Command;
 
 pub(crate) fn hash(data: &Value) -> Result<String> {
     gex_core::digest(data).map_err(|_| "INVALID_JSON")
@@ -156,34 +155,14 @@ pub fn builtins() -> Result<Value> {
     Ok(methods)
 }
 
-// Git resolves the ref and the tree in a single invocation. Do not pull methods
-// from the current checkout, a working tree, or inherited Git object overrides.
 pub fn active() -> Result<Value> {
-    let repo = home()?.join(".local/share/gex-echo-community/methods/active.git");
-    check_path(&repo)?;
-    if !repo.join("refs/heads/main").exists() && !repo.join("packed-refs").exists() {
-        return Ok(json!({}));
-    }
-    let output = Command::new("git")
-        .env_clear()
-        .env(
-            "PATH",
-            std::env::var_os("PATH").ok_or("METHODS_UNAVAILABLE")?,
-        )
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_NO_REPLACE_OBJECTS", "1")
-        .arg("--git-dir")
-        .arg(repo)
-        .args(["cat-file", "blob", "refs/heads/main:methods.json"])
-        .output()
-        .map_err(|_| "METHODS_UNAVAILABLE")?;
-    if !output.status.success() || output.stdout.len() > 2 * 1024 * 1024 {
-        return Err("METHODS_UNAVAILABLE");
-    }
-    decode(&output.stdout)
+    Ok(crate::registry::current()?.1)
 }
+
 pub fn specialties(project: &str) -> Result<Value> {
-    let records = active()?;
+    package(&active()?, project)
+}
+pub fn package(records: &Value, project: &str) -> Result<Value> {
     if !records.is_object() {
         return Err("SKILL_INTEGRITY");
     }

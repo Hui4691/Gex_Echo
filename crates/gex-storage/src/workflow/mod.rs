@@ -7,6 +7,7 @@ pub use board::Card;
 mod changes;
 mod decisions;
 mod execution;
+pub mod history;
 mod invocation;
 pub use invocation::{Invocation, Started};
 mod maintenance;

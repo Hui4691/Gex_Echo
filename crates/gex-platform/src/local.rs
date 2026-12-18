@@ -23,7 +23,7 @@ pub fn boot() -> Result<String> {
     Err("BOOT_ID_UNAVAILABLE")
 }
 
-fn owned(path: &Path, directory: bool) -> Result<()> {
+pub fn owned(path: &Path, directory: bool) -> Result<()> {
     check_path(path)?;
     let meta = path.symlink_metadata().map_err(|_| "UNSAFE_PATH")?;
     if !(if directory {
@@ -99,4 +99,12 @@ pub fn lock_project(home: &Path) -> Result<File> {
     }
     owned(&db, false)?;
     Ok(lock)
+}
+
+pub fn owner() -> Result<u32> {
+    #[cfg(unix)]
+    if rustix::process::getuid() == rustix::process::geteuid() {
+        return Ok(rustix::process::getuid().as_raw());
+    }
+    Err("FORBIDDEN")
 }

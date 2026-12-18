@@ -1,4 +1,5 @@
 //! Independent alpha launcher. No lookup or fallback to the Python installation.
+mod evolution;
 mod local;
 mod progress;
 use clap::{Parser, Subcommand, ValueEnum};
@@ -26,6 +27,13 @@ enum MemoryKind {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// 结案反馈、独立复验和本人确认启用
+    Evolution {
+        #[arg(long)]
+        config: Option<PathBuf>,
+        #[command(subcommand)]
+        action: evolution::Action,
+    },
     /// 检查本地模型客户端能否找到，不发起请求
     Doctor,
     /// 使用独立获取的 SHA-256 校验归档，不解压
@@ -104,6 +112,9 @@ fn run(cli: Cli) -> Result<(), String> {
     let root = std::path::absolute(cli.project.unwrap_or_else(|| PathBuf::from(".")))
         .map_err(|_| "BAD_PROJECT_ROOT")?;
     match cli.command {
+        Command::Evolution { config, action } => {
+            println!("{:#}", evolution::run(&root, config, action)?)
+        }
         Command::Verify {
             archive,
             sha256,
