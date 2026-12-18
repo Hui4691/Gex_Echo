@@ -148,3 +148,5 @@ workflow::portfolio consumes host-verified projections for experiments only. Sep
 ### Layout observations
 
 Capture the default first screen and terminal state, save the original screenshot, then reload in the same isolated test tab at 768 CSS pixels. Restore device metrics even on failure. Record horizontal overflow, control clipping or center occlusion, intersecting SVG text rectangles and missing local targets. Bound each scan to 128 nodes and return up to six indexes per control warning with an explicit partial flag. The hashed trace contains the observations. R2 receives counts and indexes with one terminal image. A geometric warning is a lead, never proof of acceptance or failure.
+
+For assured blind handoff, an answered question has status resolved, file, quote and reason. Require the verbatim excerpt in that exact file. Explanations cannot stand in for evidence. Minor issues still require a concrete reason. Keep the older reason-only format solely for the historical path.

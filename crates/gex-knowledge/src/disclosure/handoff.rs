@@ -59,3 +59,69 @@ fn empty_question_list_does_not_waive_rule_comparison() {
     verify(&base, &mut review, &mut metrics).unwrap();
     assert_eq!(review["verdict"], "REVISE");
 }
+
+/// On the assured path explanation and literal evidence occupy distinct fields.
+/// Never extract an apparently usable substring from a model's explanation.
+pub(super) fn question(
+    row: &Value,
+    files: &serde_json::Map<String, Value>,
+    assured: bool,
+) -> Result<()> {
+    if assured && row["status"] == "resolved" {
+        if !fields(row, &["status", "file", "quote", "reason"]) {
+            return Err("BAD_FORMAT");
+        }
+        text(&row["reason"])?;
+        let file = text(&row["file"])?;
+        let quote = text(&row["quote"])?;
+        return if files
+            .get(file)
+            .and_then(Value::as_str)
+            .is_some_and(|s| s.contains(quote))
+        {
+            Ok(())
+        } else {
+            Err("RESTATE_QUOTE_MISMATCH")
+        };
+    }
+    if !fields(row, &["status", "reason"]) {
+        return Err("BAD_FORMAT");
+    }
+    let reason = text(&row["reason"])?.trim();
+    match row["status"].as_str() {
+        Some("resolved")
+            if !files
+                .values()
+                .any(|v| v.as_str().is_some_and(|s| s.contains(reason))) =>
+        {
+            Err("RESTATE_QUOTE_MISMATCH")
+        }
+        Some("resolved" | "minor") => Ok(()),
+        _ => Err("OPEN_DELIVERY_GAP"),
+    }
+}
+
+#[test]
+fn resolved_question_binds_literal_to_one_file() {
+    let files = json!({"prd.md":"已有共享日历，可在确认前统一核对时段。","acceptance.md":"先启用日历检查。"});
+    let check = |r: &Value, assured| question(r, files.as_object().unwrap(), assured);
+    let old = json!({"status":"resolved","reason":"已有共享日历"});
+    check(&old, false).unwrap();
+    assert_eq!(check(&old, true), Err("BAD_FORMAT"));
+    let mut q = json!({"status":"resolved","file":"prd.md","quote":"已有共享日历","reason":"已有日历提供录入依据"});
+    check(&q, true).unwrap();
+    for bad in [
+        "先启用日历检查。",
+        "背景中「已有共享日历」已说明来源",
+        "已有共享日历。",
+    ] {
+        q["quote"] = json!(bad);
+        assert_eq!(check(&q, true), Err("RESTATE_QUOTE_MISMATCH"));
+    }
+    q["file"] = json!("acceptance.md");
+    q["quote"] = json!("先启用日历检查。");
+    check(&q, true).unwrap();
+    q["status"] = json!("minor");
+    assert_eq!(check(&q, true), Err("BAD_FORMAT"));
+    check(&json!({"status":"minor","reason":"仅为配色偏好"}), true).unwrap();
+}
