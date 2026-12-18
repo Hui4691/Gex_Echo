@@ -21,6 +21,7 @@ fn clients(root: &Path) -> PathBuf {
             .success()
     );
     fs::copy(executable("codex"), executable("claude")).unwrap();
+    fs::copy(executable("codex"), executable("alma")).unwrap();
     let responses = root.join("responses");
     fs::create_dir(&responses).unwrap();
     let data: Value = serde_json::from_str(include_str!("fixtures/booking.json")).unwrap();
@@ -78,6 +79,35 @@ fn booking_with_restarts_and_verified_delivery() {
     };
     let run = |args: &[&str]| -> Value { serde_json::from_slice(&success(call(args))).unwrap() };
     assert_eq!(run(&["doctor"]), json!({"codex":true,"claude":true}));
+    let config = root.join("board");
+    gex_platform::directory(&config, true).unwrap();
+    let cfg = config.join("board.json");
+    gex_platform::create_once(
+        &cfg,
+        &serde_json::to_vec(&json!({
+            "workflow":"v2","review_count":4,"project":{"key":"room","root":project,"name":"Room"},
+            "channels":{"alma":{"id":"b_booking"}}
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let board = json!({"board":{"id":"b_booking","cwd":project,"parallel":0},"cards":[]});
+    fs::write(root.join("responses/alma"), board.to_string()).unwrap();
+    let poll = [
+        "board",
+        "--config",
+        cfg.to_str().unwrap(),
+        "watch",
+        "--once",
+    ];
+    assert_eq!(run(&poll)["state"], "IDLE");
+    let guard = gex_platform::local::try_lock(&config.join("watch.lock")).unwrap();
+    let busy = call(&poll);
+    assert!(
+        !busy.status.success() && String::from_utf8_lossy(&busy.stderr).contains("PROJECT_BUSY")
+    );
+    drop(guard);
+    assert_eq!(run(&poll)["state"], "IDLE");
     success(call(&["init"]));
     assert!(!call(&["init"]).status.success());
     run(&[
@@ -113,4 +143,20 @@ fn booking_with_restarts_and_verified_delivery() {
             .status
             .success()
     );
+}
+
+#[test]
+fn timeout_reaps_descendants() {
+    use std::{sync::atomic::AtomicBool, thread, time::Duration};
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let path = clients(&root).join(format!("codex{}", env::consts::EXE_SUFFIX));
+    let cancel = AtomicBool::new(false);
+    assert_eq!(
+        gex_runtime::transport(Command::new(path).arg("tree"), b"", 1, &cancel),
+        Err("RUNTIME_TIMEOUT")
+    );
+    assert!(root.join("responses/started").is_file());
+    thread::sleep(Duration::from_millis(1150));
+    assert!(!root.join("responses/escaped").exists());
 }

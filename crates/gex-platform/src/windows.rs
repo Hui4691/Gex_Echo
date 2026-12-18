@@ -127,18 +127,47 @@ pub(crate) fn restrict_new(path: &Path, dir: bool) -> Result<()> {
         {
             return Err(DENIED);
         }
-        if SetNamedSecurityInfoW(
-            path.as_ptr(),
-            SE_FILE_OBJECT,
-            DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
-            null_mut(),
-            null_mut(),
-            acl,
-            null_mut(),
-        ) != 0
-        {
-            return Err(DENIED);
-        }
+        // Elevated Windows users can create files owned by Administrators.
+        // For a new file only, bind it to the actual token before validation.
+        with_user(|user| {
+            let mut previous = null_mut();
+            let mut original = null_mut();
+            if GetNamedSecurityInfoW(
+                path.as_ptr(),
+                SE_FILE_OBJECT,
+                OWNER_SECURITY_INFORMATION,
+                &mut previous,
+                null_mut(),
+                null_mut(),
+                null_mut(),
+                &mut original,
+            ) != 0
+            {
+                return Err("WINDOWS_OWNER_QUERY");
+            }
+            let _original = Allocation(original);
+            let assign = previous.is_null() || EqualSid(user, previous) == 0;
+            let flags = DACL_SECURITY_INFORMATION
+                | PROTECTED_DACL_SECURITY_INFORMATION
+                | if assign {
+                    OWNER_SECURITY_INFORMATION
+                } else {
+                    0
+                };
+            if SetNamedSecurityInfoW(
+                path.as_ptr(),
+                SE_FILE_OBJECT,
+                flags,
+                if assign { user } else { null_mut() },
+                null_mut(),
+                acl,
+                null_mut(),
+            ) != 0
+            {
+                return Err("WINDOWS_SET_ACL");
+            }
+            Ok(())
+        })?;
     }
     Ok(())
 }
@@ -163,7 +192,7 @@ pub(crate) fn check(path: &Path, private: bool) -> Result<()> {
         }
         let _descriptor = Allocation(descriptor);
         if owner.is_null() || EqualSid(user, owner) == 0 {
-            return Err(DENIED);
+            return Err("WINDOWS_FILE_OWNER");
         }
         if !private {
             return Ok(());

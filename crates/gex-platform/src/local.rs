@@ -91,11 +91,12 @@ pub fn owned(path: &Path, directory: bool) -> Result<()> {
 
 fn private_open(path: &Path, exclusive: bool) -> Result<File> {
     check_path(path)?;
-    if path.exists() {
+    let exists = path.try_exists().map_err(|_| "UNSAFE_PATH")?;
+    if exists {
         owned(path, false)?;
     }
     let mut options = OpenOptions::new();
-    options.write(true).create(true).create_new(exclusive);
+    options.write(true).create_new(exclusive || !exists);
     #[cfg(unix)]
     {
         use rustix::fs::OFlags;
@@ -105,6 +106,10 @@ fn private_open(path: &Path, exclusive: bool) -> Result<File> {
             .custom_flags((OFlags::NOFOLLOW | OFlags::NONBLOCK).bits() as i32);
     }
     let file = options.open(path).map_err(|_| "UNSAFE_PATH")?;
+    #[cfg(windows)]
+    if !exists {
+        crate::windows::restrict_new(path, false)?;
+    }
     owned(path, false)?;
     Ok(file)
 }

@@ -4,15 +4,38 @@ use std::{
     io::{self, Read},
 };
 fn main() {
+    let exe = env::current_exe().unwrap();
+    let name = exe.file_stem().unwrap().to_str().unwrap();
+    let dir = exe.parent().unwrap().parent().unwrap().join("responses");
+    if name == "alma" {
+        assert_eq!(env::args().nth(1).as_deref(), Some("board"));
+        println!("{}", fs::read_to_string(dir.join("alma")).unwrap());
+        return;
+    }
+    match env::args().nth(1).as_deref() {
+        Some("child") => {
+            fs::write(dir.join("started"), b"started").unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(1700));
+            fs::write(dir.join("escaped"), b"unexpected").unwrap();
+            return;
+        }
+        Some("tree") => {
+            std::process::Command::new(&exe)
+                .arg("child")
+                .spawn()
+                .unwrap()
+                .wait()
+                .unwrap();
+            return;
+        }
+        _ => {}
+    }
     if env::args().nth(1).as_deref() == Some("mcp") {
         return;
     }
     let mut bytes = Vec::new();
     io::stdin().read_to_end(&mut bytes).unwrap();
     assert!(!bytes.is_empty());
-    let exe = env::current_exe().unwrap();
-    let name = exe.file_stem().unwrap().to_str().unwrap();
-    let dir = exe.parent().unwrap().parent().unwrap().join("responses");
     let cursor = dir.join(name);
     let i = fs::read_to_string(&cursor)
         .unwrap()
