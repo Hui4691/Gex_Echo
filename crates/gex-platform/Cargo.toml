@@ -1,0 +1,15 @@
+[package]
+name = "gex-platform"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+serde_json.workspace = true
+getrandom.workspace = true
+tempfile = "3"
+serde.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs", "process"] }

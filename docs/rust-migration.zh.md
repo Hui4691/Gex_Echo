@@ -21,7 +21,7 @@ M1 覆盖第 0–1 轮，M2 覆盖第 2–3 轮，M3 覆盖第 4–5 轮，M4 �
 
 ## 当前进度
 
-Linux 上的 `gex-rs` 是独立检查程序，已安装的 `gex` 继续运行 Python。Rust 依赖通过 Cargo.lock 固定。核心模块提供三种历史 JSON 编码、摘要、决定及更正解析。存储模块使用 [rusqlite](https://github.com/rusqlite/rusqlite) 和随程序编译的 SQLite。
+Linux 上的 `gex-rs` 已支持独立项目初始化、两类记忆和离线检查，已安装的 `gex` 继续运行 Python。Rust 依赖通过 Cargo.lock 固定。核心模块提供三种历史 JSON 编码、摘要、决定及更正解析。存储模块使用 [rusqlite](https://github.com/rusqlite/rusqlite) 和随程序编译的 SQLite。
 
 从项目根目录构建。只对通过 SQLite Backup API 生成且已关闭的独立备份执行检查。不要直接复制正在写入的数据库文件。
 
@@ -35,7 +35,9 @@ target/debug/gex-rs inspect /path/to/snapshot.sqlite
 - 检查数据库完整性、外键、路由绑定、对象摘要、历史版本、有效父版本链和已批稿范围。拒绝链接及带 WAL、SHM 或回滚日志的输入。摘要反映记录间的一致性，不能单独证明审批人身份。
 - 写入测试仅在新建的模拟项目中执行。正式命令未接入数据库写入、模型调度或真人审批。测试驱动和正式命令分别编译，发行程序不接受模拟执行回执。
 
-### M2 · 工作流内核
+### M2 · 工作流内核与知识
+
+`gex-rs --project <目录> init` 创建本地项目，默认 v2、四次审阅。个人偏好和项目资料初始为空。`memory personal` 与 `memory project` 从标准输入读取 JSON 数组，预览确认绑定目标路径和内容，使用同一输入附加 `--confirm <摘要>` 后独占创建文件。[初始化测试](../tests/test_rust_onboarding.py)覆盖与现有配置互读、项目隔离、确认失效和敏感输入。
 
 Rust 存储模块已实现建单、W 起草、R1 独立制定验收计划、R2 验收、真人决定、局部修改和恢复。写入时在同一事务核验版本、有效原稿、租约和跨单记忆引用。合并审阅从最早受影响的审批组重新开始。审批范围、对外事件号和失效引用分别保留历史记录。
 

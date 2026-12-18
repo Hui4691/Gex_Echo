@@ -1,26 +1,94 @@
-//! Intentionally separate from the installed Python launcher.
-use std::{env, path::Path, process::ExitCode};
+//! Independent alpha launcher. No lookup or fallback to the Python installation.
+use clap::{Parser, Subcommand, ValueEnum};
+use gex_knowledge::{Kind, MEMORY_LIMIT, memory};
+use gex_platform::project::Project;
+use std::{
+    io::{self, Read},
+    path::PathBuf,
+    process::ExitCode,
+};
 
-fn main() -> ExitCode {
-    let args: Vec<_> = env::args_os().skip(1).collect();
-    match args.as_slice() {
-        [command] if command == "--version" => println!("gex-rs {}", env!("CARGO_PKG_VERSION")),
-        [command] if command == "--help" || command == "-h" => {
-            println!(
-                "gex-rs inspect <snapshot.sqlite>\nCheck a standalone, offline SQLite backup. Never use a live project database."
-            );
+#[derive(Parser)]
+#[command(name = "gex-rs", version, about = "Gex Echo · 独立项目与离线任务检查")]
+struct Cli {
+    #[arg(long, help = "本地项目根目录")]
+    project: Option<PathBuf>,
+    #[command(subcommand)]
+    command: Command,
+}
+#[derive(Clone, Copy, ValueEnum)]
+enum MemoryKind {
+    Personal,
+    Project,
+}
+#[derive(Subcommand)]
+enum Command {
+    /// 只读检查独立的 SQLite 备份，请勿直接使用运行中的数据库
+    Inspect { snapshot: PathBuf },
+    /// 初始化独立项目
+    Init {
+        #[arg(long)]
+        name: Option<String>,
+        #[arg(long,default_value="v2",value_parser=["v1","v2"])]
+        workflow: String,
+        #[arg(long, default_value_t = 4)]
+        reviews: u8,
+        #[arg(long, default_value = "deliveries")]
+        output: String,
+    },
+    /// 读取标准输入中的 JSON 数组，默认只预览
+    Memory {
+        kind: MemoryKind,
+        #[arg(long, help = "本人确认后的预览摘要")]
+        confirm: Option<String>,
+    },
+}
+
+fn run(cli: Cli) -> Result<(), String> {
+    let root = std::path::absolute(cli.project.unwrap_or_else(|| PathBuf::from(".")))
+        .map_err(|_| "BAD_PROJECT_ROOT")?;
+    match cli.command {
+        Command::Inspect { snapshot } => println!("{}", gex_storage::inspect(&snapshot)?),
+        Command::Init {
+            name,
+            workflow,
+            reviews,
+            output,
+        } => {
+            let path = Project::init(&root, name.as_deref(), &workflow, reviews, &output)?;
+            println!("{}", path.display());
         }
-        [cmd, path] if cmd == "inspect" => match gex_storage::inspect(Path::new(path)) {
-            Ok(report) => println!("{report}"),
-            Err(code) => {
-                eprintln!("{code}");
-                return ExitCode::FAILURE;
+        Command::Memory { kind, confirm } => {
+            let mut raw = Vec::new();
+            io::stdin()
+                .lock()
+                .take(MEMORY_LIMIT as u64 + 1)
+                .read_to_end(&mut raw)
+                .map_err(|_| "MEMORY_INPUT_OR_PATH_ERROR")?;
+            let kind = match kind {
+                MemoryKind::Personal => Kind::Personal,
+                MemoryKind::Project => Kind::Project,
+            };
+            let result = memory(&root, kind, &raw, confirm.as_deref())?;
+            if result["created"] == true {
+                println!(
+                    "已写入并核对 {}",
+                    result["path"].as_str().ok_or("UNSAFE_PATH")?
+                );
+            } else {
+                println!("{result:#}");
             }
-        },
-        _ => {
-            eprintln!("Usage: gex-rs inspect <snapshot.sqlite> | --version | --help");
-            return ExitCode::from(2);
         }
     }
-    ExitCode::SUCCESS
+    Ok(())
+}
+
+fn main() -> ExitCode {
+    match run(Cli::parse()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(code) => {
+            eprintln!("{code}");
+            ExitCode::FAILURE
+        }
+    }
 }
