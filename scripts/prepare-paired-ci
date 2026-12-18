@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Test clients only. No credentials, changes to user profiles or installation into the package.
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/.."
+bash scripts/require-linux-x64
+: "${RUNNER_TEMP:?}" "${GITHUB_PATH:?}"
+test -x /usr/bin/bwrap
+/usr/bin/bwrap --unshare-all --die-with-parent --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 /usr/bin/true
+node -e 'if (Number(process.versions.node.split(".")[0]) < 22) process.exit(1)'
+command -v google-chrome >/dev/null || command -v chromium >/dev/null
+root=$(mktemp -d "$RUNNER_TEMP/gex-clients.XXXXXXXX")
+cd "$root"
+mkdir bin
+fetch() {
+    local file=$1 url=$2 digest=$3
+    if [[ -n ${GEX_CI_ARCHIVES:-} ]]; then
+        cp "$GEX_CI_ARCHIVES/$file" "$file"
+    else
+        curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --max-time 180 -o "$file" "$url"
+    fi
+    printf '%s  %s\n' "$digest" "$file" | sha256sum -c -
+}
+fetch codex.tar.gz https://github.com/openai/codex/releases/download/rust-v0.177.4/codex-x86_64-unknown-linux-musl.tar.gz ce7f935d57c42f85e579062da33705e99bd1f88dd174d2abd866db077e63d22c
+fetch pi.tar.gz https://github.com/earendil-works/pi/releases/download/v1.4.0/pi-linux-x64.tar.gz f2e4e4329603223d03260cdb8bd5033dbdc1f73ba58ab8939db2e56546e115d2
+fetch ego.tar.gz https://codeload.github.com/opencue/agenticbrowser/tar.gz/46f85faad91b63300b163e98494d1c31ead748d2 3d6d78543a5a4299c70fd52c545c1abf06f1d6904c4e3d469def9aeac3a1f20b
+tar -xzf codex.tar.gz codex-x86_64-unknown-linux-musl
+mv codex-x86_64-unknown-linux-musl bin/codex
+tar -xzf pi.tar.gz pi/pi pi/package.json
+mkdir ego
+tar -xzf ego.tar.gz --strip-components=1 -C ego
+npm ci --prefix ego/package/ego-browser-v2 --ignore-scripts --no-audit --no-fund
+npm run --prefix ego/package/ego-browser-v2 build
+test -s ego/package/ego-browser-v2/dist/out/index.js
+npm ci --prefix ego/package/ego-linux --ignore-scripts --omit=dev --no-audit --no-fund
+ln -s ../pi/pi bin/pi
+ln -s ../ego/package/ego-linux/bin/ego-browser.mjs bin/ego-browser
+for name in codex pi ego-browser; do test -x "bin/$name"; done
+mkdir "$root/doctor-home"
+HOME="$root/doctor-home" EGO_LINUX_HEADLESS=1 EGO_LINUX_TASK_SPACE_STORAGE=isolated \
+    "$root/bin/ego-browser" --doctor
+printf '%s\n' "$root/bin" >>"$GITHUB_PATH"

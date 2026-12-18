@@ -36,7 +36,7 @@ jobs:
     needs: package
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release v')
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 40
     permissions:
       actions: read
       contents: write
@@ -71,7 +71,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          for attempt in {1..60}; do
+          for attempt in {1..140}; do
             result=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$GITHUB_SHA&event=push" \
               --jq '.workflow_runs | map(select(.name == "Rust compatibility")) | first | .conclusion // "pending"')
             case "$result" in

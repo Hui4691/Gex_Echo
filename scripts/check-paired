@@ -37,7 +37,7 @@ cp "$target/debug/gex-rs" "$archive/debug/"
 cp "$target/debug/examples/client" "$archive/debug/examples/"
 export CARGO_TARGET_DIR="$archive" PYTHONPATH="$archive:$archive/tests"
 if [[ ${1:-all} != parity ]]; then
-  "$python" -B tests/paired_runtime.py
+  PM_VERIFY_BROWSER=1 bash scripts/check-test-count 7 "$python" -B tests/paired_runtime.py
   if [[ ${1:-all} == runtime ]]; then exit 0; fi
   "$python" -B tests/paired_board.py
 fi
@@ -47,7 +47,8 @@ if [[ ${1:-all} != entry ]]; then
   "$python" -B tests/upgrade_review_fixture.py "$archive"
   mapping="$PWD/tests/paired_mapping.py"
   export PYTHONPATH="$archive:$archive/tests:$PWD/tests"
+  counts="$PWD/scripts/check-test-count"
   cd "$archive"
   "$python" -B "$mapping"
-  PM_VERIFY_BROWSER=1 "$python" -B -m unittest -v test_rust_engine test_rust_learning test_rust_evaluation
+  PM_VERIFY_BROWSER=1 bash "$counts" 21 "$python" -B -m unittest -v test_rust_engine test_rust_learning test_rust_evaluation
 fi

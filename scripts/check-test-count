@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Capture the real unittest summary, including failures before discovery completes.
+set -euo pipefail
+expected=$1
+shift
+log=$(mktemp)
+trap 'rm -f -- "$log"' EXIT
+"$@" 2>&1 | tee "$log"
+if [[ $(grep -c '^Ran [0-9]' "$log") != 1 ]] ||
+   ! grep -q "^Ran $expected tests in " "$log"; then
+    echo "Expected $expected reference tests" >&2
+    exit 1
+fi
+if [[ ${PM_VERIFY_BROWSER:-} == 1 ]] && [[ $(tail -n 1 "$log") != OK ]]; then
+    echo 'Full compatibility runs must pass without skips' >&2
+    exit 1
+fi

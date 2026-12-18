@@ -248,3 +248,9 @@ Linux 隔离验证入口 worker_audit 只核对一次串行 Codex exec 事件，
 ### Linux 分发检查
 
 默认发行与候选包仅限 Linux x86_64 GNU 原生环境。默认发行使用空临时目录作为 RUNNER_TEMP，运行 bash scripts/check-linux-release，检查单一 ZIP、校验清单、解压二进制、平台与独立四关回归。候选使用 bash scripts/check-paired-package 单独核验。其他平台原生兼容测试不生成发行包。脚本只在本机生成或核验，发布仍按仓库原有触发条件与权限执行。
+
+### Linux 候选运行环境与兼容回归
+
+在 Ubuntu 24.04 x64 上使用 Python 3.14、Node 24.22.1、Chrome 或 Chromium、bubblewrap 和稳定 Rust。CI 的 `scripts/prepare-paired-ci` 在临时目录校验并展开 [Codex 0.177.4](https://github.com/openai/codex/releases/tag/rust-v0.177.4)、[Pi 1.4.0](https://github.com/earendil-works/pi/releases/tag/v1.4.0) 和 [Ego Linux](https://github.com/opencue/agenticbrowser/tree/46f85faad91b63300b163e98494d1c31ead748d2/package/ego-linux)。前两者复用发行包，Ego 按锁文件构建浏览器执行组件。检查系统隔离、归档摘要和浏览器组件后才登记测试路径。可用 GEX_CI_ARCHIVES 指定含三个同名归档的本地目录，仍须通过相同摘要校验。客户端仅供测试，未随发行包分发。
+
+`scripts/check-compat` 将默认版和示例复制到本轮临时目录，并提供无空格的 Python 解释器路径供历史脚本使用。`scripts/check-paired all` 单独构建候选，依次核验运行时、看板入口和历史行为映射。两个步骤串行运行，避免共享 Cargo 目标在复制期间变化。真实客户端进程只连本地合成服务，不能据此认定线上身份、费用或业务质量合格。

@@ -10,12 +10,24 @@ if ! git cat-file -e "$reference^{commit}" 2>/dev/null; then
 fi
 export CARGO_TARGET_DIR="$(realpath -m "${CARGO_TARGET_DIR:-target}")"
 cargo build --locked --workspace --bins --examples
-scratch=$(mktemp -d)
-trap 'rm -rf -- "$scratch"' EXIT
+tmp=$(mktemp -d /tmp/gex-compat.XXXXXXXX)
+trap 'rm -rf -- "$tmp"' EXIT
+scratch="$tmp/reference"
+mkdir -p "$scratch" "$tmp/debug/examples"
+# Historical stubs use sys.executable as an unquoted shebang.
+ln -s "$(python -c 'import sys; print(sys.prefix)')" "$tmp/py"
+export PATH="$tmp/py/bin:$PATH"
+python -c 'assert __debug__'
+# Pin the executables for the duration of the reference suite, including
+# when another feature set is built in the same target afterwards.
+cp "$CARGO_TARGET_DIR/debug/gex-rs" "$tmp/debug/"
+cp "$CARGO_TARGET_DIR/debug/examples/"{client,compat,disclose,evidence,workflow} "$tmp/debug/examples/"
+export CARGO_TARGET_DIR="$tmp"
 git archive "$reference" -- gex_echo mcp scripts/export-contracts scripts/gex tests | tar -x -C "$scratch"
 # Verify current schemas, prompts and templates with the frozen reference.
 git ls-files -z -- gex_echo mcp skills standards templates core | tar --null -T - -cf - | tar -xf - -C "$scratch"
 python -B tests/upgrade_review_fixture.py "$scratch"
+counts="$PWD/scripts/check-test-count"
 cd "$scratch"
 # New Rust tasks include a pinned product contract. Extend only the expected
 # snapshot in the disposable reference. Keep equality and all legacy cases.
@@ -36,5 +48,5 @@ expected += """        source["product_version"] = sha256(source["product_versio
 path.write_text(text.replace(key, expected + key))
 PY
 python -B scripts/export-contracts --check
-python -B -m unittest discover -s gex_echo/tests -t .
-python -B -m unittest discover -s tests -v
+bash "$counts" 39 python -B -m unittest discover -s gex_echo/tests -t .
+bash "$counts" 100 python -B -m unittest discover -s tests -v

@@ -209,14 +209,23 @@ def start_with_outage(command, reviewer_socket, counts, first_gate):
     return final
 
 
+def require_tools():
+    tools = {name: shutil.which(name) for name in ("codex", "pi", "ego-browser", "node")}
+    missing = [name for name, path in tools.items() if not path]
+    if missing:
+        raise RuntimeError("Missing paired test tools: " + ", ".join(missing))
+    return tools
+
+
 def deployment(root, stack, reviews):
+    available = require_tools()
     home = root / "home"
     home.mkdir(mode=0o700)
 
     tools = root / "bin"
     tools.mkdir()
-    for key in ["codex", "pi", "ego-browser", "node"]:
-        (tools / key).symlink_to(shutil.which(key))
+    for key, path in available.items():
+        (tools / key).symlink_to(path)
     routes = root / "agents.json"
     env = {
         "HOME": str(home),
