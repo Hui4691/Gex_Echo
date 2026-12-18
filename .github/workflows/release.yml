@@ -1,7 +1,7 @@
 name: Python release
 on:
   push:
-    tags: ['v0.0.1']
+    branches: ['release/v0.0.1']
 permissions:
   contents: read
 jobs:
@@ -13,12 +13,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: refs/tags/v0.0.1
           persist-credentials: false
       - name: Package tracked Python sources
         run: |
           set -euo pipefail
+          test "$(git rev-parse HEAD)" = "ec4ee9d8dd6c842cfd58d3f4beb3bfd888105014"
           test "$(scripts/gex --version)" = 'Gex Echo 0.0.1'
-          name="gex-echo-community-${GITHUB_REF_NAME}-python"
+          name="gex-echo-community-v0.0.1-python"
           git archive --prefix="$name/" HEAD -- . ':(exclude).github' | gzip -n > "$name.tar.gz"
           sha256sum "$name.tar.gz" > SHA256SUMS
           sha256sum -c SHA256SUMS
@@ -36,5 +38,6 @@ jobs:
 
           **Python edition · Linux** — Extract the archive, follow README.en.md and run `scripts/gex --version`. Model clients and board accounts are configured separately.
           NOTES
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title 'Gex Echo v0.0.1 · Python' \
+          if gh release view v0.0.1 &>/dev/null; then exit 0; fi
+          gh release create v0.0.1 --verify-tag --title 'Gex Echo v0.0.1 · Python' \
             --notes-file "$RUNNER_TEMP/notes.md" gex-echo-community-v0.0.1-python.tar.gz SHA256SUMS
