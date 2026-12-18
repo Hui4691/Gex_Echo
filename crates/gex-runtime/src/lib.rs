@@ -114,10 +114,14 @@ impl Client<'_> {
                     != exe.canonicalize().map_err(|_| BLOCKED)?,
             )?;
         }
+        #[cfg(target_os = "macos")]
+        let temp_root = "/private/tmp";
+        #[cfg(all(unix, not(target_os = "macos")))]
+        let temp_root = "/tmp";
         #[cfg(unix)]
         let tmp = tempfile::Builder::new()
             .prefix("gex-cli-")
-            .tempdir_in("/tmp")
+            .tempdir_in(temp_root)
             .map_err(|_| BLOCKED)?;
         #[cfg(not(unix))]
         let tmp = tempfile::tempdir().map_err(|_| BLOCKED)?;

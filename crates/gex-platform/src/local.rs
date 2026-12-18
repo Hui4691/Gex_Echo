@@ -1,6 +1,6 @@
 use crate::{Result, check_path};
 use std::{
-    fs::{self, File, OpenOptions},
+    fs::{File, OpenOptions},
     path::Path,
     time::SystemTime,
 };
@@ -15,12 +15,40 @@ pub fn now() -> Result<i64> {
 pub fn boot() -> Result<String> {
     #[cfg(target_os = "linux")]
     {
-        let id = fs::read_to_string("/proc/sys/kernel/random/boot_id")
+        let id = std::fs::read_to_string("/proc/sys/kernel/random/boot_id")
             .map_err(|_| "BOOT_ID_UNAVAILABLE")?;
-        Ok(id.trim().into())
+        boot_uuid(&id)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
+    {
+        // A wall-clock estimate would invalidate leases across independent invocations.
+        let output = std::process::Command::new("/usr/sbin/sysctl")
+            .args(["-n", "kern.bootsessionuuid"])
+            .env_clear()
+            .output()
+            .map_err(|_| "BOOT_ID_UNAVAILABLE")?;
+        if !output.status.success() {
+            return Err("BOOT_ID_UNAVAILABLE");
+        }
+        boot_uuid(std::str::from_utf8(&output.stdout).map_err(|_| "BOOT_ID_UNAVAILABLE")?)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     Err("BOOT_ID_UNAVAILABLE")
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn boot_uuid(raw: &str) -> Result<String> {
+    let id = raw.trim();
+    if id.len() != 36
+        || !id.bytes().enumerate().all(|(i, b)| match i {
+            8 | 13 | 18 | 23 => b == b'-',
+            _ => b.is_ascii_hexdigit(),
+        })
+        || id == "00000000-0000-0000-0000-000000000000"
+    {
+        return Err("BOOT_ID_UNAVAILABLE");
+    }
+    Ok(id.to_ascii_lowercase())
 }
 
 pub fn owned(path: &Path, directory: bool) -> Result<()> {
@@ -129,5 +157,20 @@ pub fn document_lock(path: &Path) -> Result<File> {
             }
             _ => return Err("DOCUMENT_BUSY"),
         }
+    }
+}
+
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+#[test]
+fn require_a_single_boot_identity() {
+    let id = "01234567-1234-4ABC-B123-0123456789AB";
+    assert_eq!(boot_uuid(&format!("{id}\n")).unwrap(), id.to_lowercase());
+    for invalid in [
+        "",
+        "sysctl: unknown oid",
+        "00000000-0000-0000-0000-000000000000",
+        &format!("{id}\n{id}"),
+    ] {
+        assert_eq!(boot_uuid(invalid), Err("BOOT_ID_UNAVAILABLE"));
     }
 }
