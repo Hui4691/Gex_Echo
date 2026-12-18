@@ -32,7 +32,11 @@ pub fn boot() -> Result<String> {
         }
         boot_uuid(std::str::from_utf8(&output.stdout).map_err(|_| "BOOT_ID_UNAVAILABLE")?)
     }
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    #[cfg(windows)]
+    {
+        crate::windows::boot()
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     Err("BOOT_ID_UNAVAILABLE")
 }
 
@@ -73,6 +77,13 @@ pub fn owned(path: &Path, directory: bool) -> Result<()> {
             || (!directory && meta.nlink() != 1)
         {
             return Err("FORBIDDEN");
+        }
+    }
+    #[cfg(windows)]
+    {
+        crate::windows::check(path, true)?;
+        if !directory {
+            crate::windows::single(&File::open(path).map_err(|_| "UNSAFE_PATH")?)?;
         }
     }
     Ok(())
@@ -137,6 +148,12 @@ pub fn prepare_db(home: &Path) -> Result<()> {
     owned(&db, false)
 }
 
+#[cfg(windows)]
+pub fn owner() -> Result<String> {
+    crate::windows::owner()
+}
+
+#[cfg(not(windows))]
 pub fn owner() -> Result<u32> {
     #[cfg(unix)]
     if rustix::process::getuid() == rustix::process::geteuid() {

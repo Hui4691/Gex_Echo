@@ -6,6 +6,8 @@ use std::path::{Component, Path, PathBuf};
 pub type Result<T> = std::result::Result<T, &'static str>;
 pub mod local;
 pub mod project;
+#[cfg(windows)]
+mod windows;
 
 pub fn home() -> Result<PathBuf> {
     let path = std::env::home_dir().ok_or("HOME_NOT_SET")?;
@@ -23,6 +25,10 @@ pub fn check_path(path: &Path) -> Result<()> {
     }
     for part in path.ancestors() {
         match part.symlink_metadata() {
+            #[cfg(windows)]
+            Ok(meta) if std::os::windows::fs::MetadataExt::file_attributes(&meta) & 0x400 != 0 => {
+                return Err("UNSAFE_PATH");
+            }
             Ok(meta) if meta.is_symlink() || (part != path && !meta.is_dir()) => {
                 return Err("UNSAFE_PATH");
             }
@@ -36,20 +42,46 @@ pub fn check_path(path: &Path) -> Result<()> {
 
 pub fn directory(path: &Path, exclusive: bool) -> Result<()> {
     check_path(path)?;
-    let mut builder = fs::DirBuilder::new();
-    #[cfg(unix)]
+    #[cfg(windows)]
     {
-        use std::os::unix::fs::DirBuilderExt;
-        builder.mode(0o700);
-    }
-    builder
-        .recursive(!exclusive)
-        .create(path)
-        .map_err(|e| match e.kind() {
-            std::io::ErrorKind::AlreadyExists => "ALREADY_INITIALIZED",
-            _ => "CREATE_DIRECTORY_FAILED",
+        if !exclusive && path.try_exists().map_err(|_| "UNSAFE_PATH")? {
+            return if path.is_dir() {
+                Ok(())
+            } else {
+                Err("UNSAFE_PATH")
+            };
+        }
+        if !exclusive {
+            directory(path.parent().ok_or("UNSAFE_PATH")?, false)?;
+        }
+        fs::create_dir(path).map_err(|e| {
+            if e.kind() == std::io::ErrorKind::AlreadyExists {
+                "ALREADY_INITIALIZED"
+            } else {
+                "CREATE_DIRECTORY_FAILED"
+            }
         })?;
-    check_path(path)
+        check_path(path)?;
+        windows::restrict_new(path, true)?;
+        windows::check(path, true)
+    }
+    #[cfg(not(windows))]
+    {
+        let mut builder = fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        builder
+            .recursive(!exclusive)
+            .create(path)
+            .map_err(|e| match e.kind() {
+                std::io::ErrorKind::AlreadyExists => "ALREADY_INITIALIZED",
+                _ => "CREATE_DIRECTORY_FAILED",
+            })?;
+        check_path(path)
+    }
 }
 
 pub fn read_regular(path: &Path, limit: usize, private: bool) -> Result<Vec<u8>> {
@@ -68,6 +100,13 @@ pub fn read_regular(path: &Path, limit: usize, private: bool) -> Result<Vec<u8>>
     };
     #[cfg(not(unix))]
     let file = File::open(path).map_err(|_| "SOURCE_UNAVAILABLE")?;
+    #[cfg(windows)]
+    {
+        windows::check(path, private)?;
+        if private {
+            windows::single(&file)?;
+        }
+    }
     let meta = file.metadata().map_err(|_| "SOURCE_UNAVAILABLE")?;
     if !meta.is_file() {
         return Err("UNSAFE_PATH");
@@ -97,6 +136,8 @@ pub fn create_once(path: &Path, bytes: &[u8]) -> Result<()> {
     let parent = path.parent().ok_or("UNSAFE_PATH")?;
     directory(parent, false)?;
     let mut staged = tempfile::NamedTempFile::new_in(parent).map_err(|_| "CREATE_FAILED")?;
+    #[cfg(windows)]
+    windows::restrict_new(staged.path(), false)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -191,6 +232,8 @@ fn replace_inner(path: &Path, expected: &[u8], bytes: &[u8], private: bool) -> R
     let parent = path.parent().ok_or("UNSAFE_PATH")?;
     check_path(path)?;
     let mut staged = tempfile::NamedTempFile::new_in(parent).map_err(|_| "CREATE_FAILED")?;
+    #[cfg(windows)]
+    windows::restrict_new(staged.path(), false)?;
     staged.write_all(bytes).map_err(|_| "WRITE_FAILED")?;
     staged.as_file().sync_all().map_err(|_| "WRITE_FAILED")?;
     if read_regular(path, expected.len(), private)? != expected {
@@ -212,3 +255,6 @@ pub fn replace_owned(path: &Path, expected: &[u8], bytes: &[u8]) -> Result<()> {
     local::owned(path, false)?;
     replace_inner(path, expected, bytes, false)
 }
+
+#[cfg(windows)]
+pub use windows::check_socket;

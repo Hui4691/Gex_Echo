@@ -8,6 +8,8 @@ use std::os::unix::{
     net::{UnixListener, UnixStream},
 };
 use std::time::Instant;
+#[cfg(windows)]
+use uds_windows::{UnixListener, UnixStream};
 
 pub fn tickets(dir: &Path, agent: &str) -> Result<Vec<String>> {
     check_path(dir)?;
@@ -69,14 +71,14 @@ fn write(output: &mut impl Write, v: &Value) -> Result<()> {
         .map_err(|_| "NATIVE_IO".into())
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 fn timeouts(conn: &UnixStream, seconds: u64) -> Result<()> {
     let limit = Some(Duration::from_secs(seconds));
     conn.set_read_timeout(limit)
         .and_then(|_| conn.set_write_timeout(limit))
         .map_err(|_| "NATIVE_IO".into())
 }
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub fn send(dir: &Path, id: &str, msg: &Value) -> Result<Option<Value>> {
     valid_uuid(id)?;
     check_path(dir)?;
@@ -85,7 +87,10 @@ pub fn send(dir: &Path, id: &str, msg: &Value) -> Result<Option<Value>> {
     }
     owned(dir, true)?;
     let path = dir.join(format!("{id}.sock"));
+    #[cfg(unix)]
     check_path(&path)?;
+    #[cfg(windows)]
+    gex_platform::check_socket(&path)?;
     let mut conn = match UnixStream::connect(path) {
         Ok(c) => c,
         Err(e)
@@ -104,7 +109,7 @@ pub fn send(dir: &Path, id: &str, msg: &Value) -> Result<Option<Value>> {
     ensure(reply["ok"] == true, "NATIVE_REJECTED")?;
     Ok(Some(reply))
 }
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 pub fn send(_: &Path, _: &str, _: &Value) -> Result<Option<Value>> {
     Err("NATIVE_UNAVAILABLE".into())
 }
@@ -135,7 +140,7 @@ fn cli(args: &[&str], stdin: &str, stop: &AtomicBool) -> Result<Value> {
         gex_runtime::transport(&mut cmd, stdin.as_bytes(), 75, stop).map_err(|_| "NATIVE_CLI")?;
     Ok(decode(&raw)?)
 }
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 fn post(cfg: &config::Config, id: &str, msg: &Value, stop: &AtomicBool) -> Result<Value> {
     let key = text(&msg["key"])?;
     ensure(
@@ -180,7 +185,7 @@ fn post(cfg: &config::Config, id: &str, msg: &Value, stop: &AtomicBool) -> Resul
     let sent = cli(&args, text(&msg["content"])?, stop)?;
     Ok(json!({"ok":true,"id":uuid(&sent["id"])?}))
 }
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 fn serve(cfg: &config::Config, id: &str, agent: &str, stop: &AtomicBool) -> Result<String> {
     let dir = cfg.base.join("inbox");
     directory(&dir, false)?;
@@ -193,8 +198,15 @@ fn serve(cfg: &config::Config, id: &str, agent: &str, stop: &AtomicBool) -> Resu
         Err(e) => return Err(e.into()),
     };
     let path = dir.join(format!("{id}.sock"));
-    if let Ok(meta) = path.symlink_metadata() {
-        ensure(meta.file_type().is_socket(), "NATIVE_SOCKET")?;
+    if path.symlink_metadata().is_ok() {
+        #[cfg(unix)]
+        ensure(
+            path.symlink_metadata()
+                .is_ok_and(|m| m.file_type().is_socket()),
+            "NATIVE_SOCKET",
+        )?;
+        #[cfg(windows)]
+        gex_platform::check_socket(&path)?;
         fs::remove_file(&path).map_err(|_| "NATIVE_SOCKET")?;
     }
     let server = UnixListener::bind(&path).map_err(|_| "NATIVE_SOCKET")?;
@@ -250,10 +262,11 @@ fn serve(cfg: &config::Config, id: &str, agent: &str, stop: &AtomicBool) -> Resu
         Err("RUN_LIMIT".into())
     };
     let result = run();
+    drop(server);
     fs::remove_file(path).map_err(|_| "NATIVE_SOCKET")?;
     result
 }
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 fn serve(_: &config::Config, _: &str, _: &str, _: &AtomicBool) -> Result<String> {
     Err("NATIVE_UNAVAILABLE".into())
 }

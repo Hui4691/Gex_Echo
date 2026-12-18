@@ -85,6 +85,10 @@ impl Project {
         }
         let obj = decode(&read_regular(&cfg, 65536, false)?)?;
         let declared = obj["project"]["root"].as_str().ok_or("BAD_PROJECT_ROOT")?;
+        #[cfg(windows)]
+        let canonical_root = root.canonicalize().map_err(|_| "BAD_PROJECT_ROOT")?;
+        #[cfg(windows)]
+        let root = canonical_root.as_path();
         if root
             .join(".gex")
             .join(declared)

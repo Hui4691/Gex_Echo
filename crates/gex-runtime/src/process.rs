@@ -110,7 +110,11 @@ pub(super) fn invoke(
         }
     }
 }
-#[cfg(not(unix))]
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub(super) use windows::invoke;
+#[cfg(not(any(unix, windows)))]
 pub(super) fn invoke(_: &mut Command, _: &[u8], _: Instant, _: &AtomicBool) -> Result<Vec<u8>> {
     Err("UNSUPPORTED_PLATFORM")
 }

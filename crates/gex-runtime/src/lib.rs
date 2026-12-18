@@ -63,9 +63,10 @@ fn binary(route: &Value) -> Result<PathBuf> {
         check(specified.is_absolute() && executable(specified))?;
         return Ok(specified.into());
     }
+    let name = format!("{name}{}", env::consts::EXE_SUFFIX);
     env::split_paths(&env::var_os("PATH").ok_or(BLOCKED)?)
         .filter(|p| p.is_absolute())
-        .map(|p| p.join(name))
+        .map(|p| p.join(&name))
         .find(|p| executable(p))
         .ok_or(BLOCKED)
 }
@@ -224,13 +225,20 @@ fn profile(
                 if file.is_file() {
                     #[cfg(unix)]
                     std::os::unix::fs::symlink(&file, config.join(name)).map_err(|_| BLOCKED)?;
-                    #[cfg(not(unix))]
+                    #[cfg(windows)]
+                    create_once(
+                        &config.join(name),
+                        &read_regular(&file, 4 * 1024 * 1024, name == "auth.json")?,
+                    )?;
+                    #[cfg(not(any(unix, windows)))]
                     return Err("UNSUPPORTED_PLATFORM");
                 }
             }
             vars.insert("HOME".into(), root.into());
             vars.insert("CODEX_HOME".into(), config.into());
             vars.insert("XDG_CONFIG_HOME".into(), root.into());
+            #[cfg(windows)]
+            vars.insert("USERPROFILE".into(), root.into());
         }
         return Ok((vars, None));
     }
@@ -243,6 +251,17 @@ fn profile(
         vars.insert(key.into(), value.into());
     }
     vars.insert("GIT_CEILING_DIRECTORIES".into(), root.into());
+    #[cfg(windows)]
+    {
+        let system = PathBuf::from(env::var_os("SystemRoot").ok_or(BLOCKED)?);
+        check(system.is_absolute())?;
+        vars.insert("SystemRoot".into(), system.clone().into());
+        vars.insert("PATH".into(), system.join("System32").into());
+        vars.insert("GIT_CONFIG_GLOBAL".into(), "NUL".into());
+        vars.insert("USERPROFILE".into(), root.join("home").into());
+        vars.insert("TEMP".into(), root.join("tmp").into());
+        vars.insert("TMP".into(), root.join("tmp").into());
+    }
     for (key, dir) in [
         ("HOME", "home"),
         ("XDG_CONFIG_HOME", "config"),
