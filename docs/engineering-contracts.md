@@ -160,3 +160,15 @@ The cutover2, cutover3 and archive4 fixtures in tests/g1_lab.py use a disposable
 G1 R2 receives analysis citation instructions. G2–G4 R2 instead distinguish plan hypotheses from approved commitments, require a demonstrated failure in scope for a mandatory revision and preserve each check. The phase-specific instructions and common template are jointly versioned.
 
 The literal-v2 investigation cursor binds the ordered, trimmed ASCII-folded query terms, the role and frozen projection, kind and repository. Each term advances separately. Skip disclosed excerpts before filling each two-result window. Do not consume the next new result on lookahead or any position on a rejected page. Original READ evidence remains distinct from excerpts. The legacy all-kinds first page keeps its historical behavior.
+
+### 独立验收的返修依据
+
+仅对绑定当前 review_version 的 R2 生效。验收计划确定检查范围，不能单独授权新业务功能。退回示例：
+
+```json
+{"verdict":"REVISE","findings":[{"base":"T1","source":"G1/B1","quote":"同一时段只接受首个预约","failure":"提交时段后若两个窗口同时确认，两单都可生效。"}]}
+```
+
+每项引用冻结计划中的检查 ID 或用 additional 标注新反例。引文须逐字来自 entry/原文键、answer/序号、已签前关 G数字/规则号 的 behavior、task/键、project/键 或已披露的 constraint/ID。未批准上游、计划、候选和搜索摘录都不能代替授权。语义仍由 R2 判断。没有依据的推测应说明不适用，关键缺口走 NEEDS_INPUT，两个可行方向沿用 ARBITRATION。
+
+宿主整组校验后生成唯一的反馈正文和逐项复验记录，保存来源和引文指纹。任何一项伪造都不能消耗 W 的返修次数，也不算通过。独立和看板入口给出暂停原因，仅由明确重试恢复原 R2。工具暂存仍可在原有纠错限额内补交。旧任务的字符串合同与程序自身的预检、盲复述冲突分开处理。运行 cargo build --locked -p gex-cli --example pi_workflow 后，用 python3 -B tests/g1_lab.py scope-retry 在隔离目录验证误退、重试、合法返修和逐项复验。需已安装 Pi、Rust、Ego，模型服务采用本机合成回执。

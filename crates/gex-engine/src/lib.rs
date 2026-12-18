@@ -105,7 +105,7 @@ impl Engine<'_> {
                 return Err("RUN_MISMATCH");
             }
             proof["elapsed_ms"] = json!(start.elapsed().as_millis() as u64);
-            let mut answer = response::parse(&response.text, &mut proof)?;
+            let answer = response::parse(&response.text, &mut proof)?;
             proof["meter"]["action"] = json!(answer["verdict"].as_str().unwrap_or("UNKNOWN"));
             proof["meter"]["images"] = json!(selected.len());
             proof["meter"]["image_bytes"] = json!(selected.iter().map(|b| b.len()).sum::<usize>());
@@ -117,10 +117,10 @@ impl Engine<'_> {
                 scope.expand(&answer)?;
                 trail.push(proof);
             } else {
-                scope.finish(&mut answer)?;
+                let (output, objects) = assurance::complete(ctx, &mut scope, answer)?;
                 proof["previous"] = Value::Array(trail);
                 proof["usage"] = scope.usage();
-                return Ok((answer, proof, scope.originals()));
+                return Ok((output, proof, objects));
             }
         }
         Err("READ_BUDGET")
@@ -143,8 +143,7 @@ impl Engine<'_> {
         } else {
             None
         };
-        let (answer, mut proof, sources) = self.infer(call, &ctx, capture.as_ref())?;
-        let (mut output, mut objects) = assurance::finish(&ctx, answer, &sources)?;
+        let (mut output, mut proof, mut objects) = self.infer(call, &ctx, capture.as_ref())?;
         if let Some(item) = capture {
             if output["verdict"] == "PASS" {
                 output["check_evidence"]["interaction"] = item.proof["observation"].clone();

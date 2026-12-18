@@ -4,6 +4,8 @@ use super::*;
 use gex_core::checks::{exact, ident};
 use std::collections::BTreeSet;
 
+pub(super) mod revision;
+
 pub const ROUTE: &str = include_str!("../../../gex_echo/skills/review-route.txt");
 pub const PLAN: &str = include_str!("../../../gex_echo/skills/review-plan.txt");
 pub const ANALYSIS: &str = include_str!("../../../gex_echo/skills/review-analysis.txt");
@@ -25,6 +27,7 @@ pub fn version() -> String {
             product_version(),
             PLAN.into(),
             REVIEW.into(),
+            revision::CONTRACT.into(),
             ANALYSIS.into(),
             BOUNDARY.into(),
             WORK.into(),
@@ -213,7 +216,24 @@ fn audit(ctx: &Value, answer: &Value, sources: &[Value]) -> Result<Value> {
     Ok(bound)
 }
 
+// A blind handoff mismatch is a host finding, never a privileged model field.
+pub(super) fn complete(
+    ctx: &Value,
+    scope: &mut Scope,
+    mut answer: Value,
+) -> Result<(Value, Vec<Value>)> {
+    let pass = answer["verdict"] == "PASS";
+    scope.finish(&mut answer)?;
+    if pass && answer["verdict"] == "REVISE" {
+        return output::check(ctx, answer);
+    }
+    finish(ctx, answer, &scope.originals())
+}
+
 pub fn finish(ctx: &Value, answer: Value, sources: &[Value]) -> Result<(Value, Vec<Value>)> {
+    if ctx["assured"] == true && ctx["phase"] == "R2" && answer["verdict"] == "REVISE" {
+        return Ok((revision::check(ctx, &answer, sources)?, vec![]));
+    }
     if answer["verdict"] == "ARBITRATION"
         && ctx["assured"] == true
         && ctx["phase"] == "R2"
@@ -269,12 +289,8 @@ pub fn finish(ctx: &Value, answer: Value, sources: &[Value]) -> Result<(Value, V
                     vec![],
                 ));
             }
-            Err("UNSUPPORTED_CLAIM") => {
-                return Ok((
-                    json!({"verdict":"REVISE","reason":"独立核验发现关键前提与原始依据冲突。请修正结论及依赖路径。","findings":result["additional_checks"].as_array().ok_or("BAD_FORMAT")?.iter().filter(|r|matches!(r["kind"].as_str(),Some("unsupported"|"conflict"))).map(|r|format!("{} {}",r["claim"],r["actual"])).collect::<Vec<_>>() }),
-                    vec![],
-                ));
-            }
+            // Contradictory PASS fields cannot inject free-form rework. The
+            // reviewer must give a scoped REVISE or explicitly request facts.
             Err(e) => return Err(e),
         }
     }

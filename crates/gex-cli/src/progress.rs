@@ -10,6 +10,21 @@ use std::{
     sync::LazyLock,
 };
 
+pub(crate) fn review_pause(st: &Value) -> Option<&'static str> {
+    if st["state"] != "BLOCKED_RUNTIME" {
+        return None;
+    }
+    match st["detail"].as_str()? {
+        "MISSING_REVISION_BASIS" | "UNBOUND_REVISION" | "BAD_FINDING" => {
+            Some("验收端的退回意见缺少可核对的依据。已保留本版稿件，重试时仅重新验收。")
+        }
+        "UNSUPPORTED_CLAIM" => {
+            Some("验收结论写为通过，但核查中仍有冲突。已保留本版稿件，重试时仅重新验收。")
+        }
+        _ => None,
+    }
+}
+
 fn txt(v: &Value) -> Result<&str> {
     v.as_str().ok_or("MISSING_CONTENT")
 }
@@ -293,6 +308,9 @@ pub fn present(p: &Project, flow: &Workflow, st: &mut Value) -> Result<()> {
     }
     if v2 && state == "DEFERRED" {
         lines.push("条件满足后回复「恢复：具体变化」，重新分析。".into());
+    }
+    if let Some(message) = review_pause(st) {
+        lines.push(message.to_owned());
     }
     for key in ["question", "feedback", "detail"] {
         if let Some(value) = st[key].as_str().filter(|v| !v.is_empty()) {

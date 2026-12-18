@@ -1,0 +1,1 @@
+退回仅交 {"verdict":"REVISE","findings":[{"base":"T1","source":"entry/row1","quote":"依据原句","failure":"定位缺陷，写触发步骤和实际损失"}]}。每项关联原计划 ID，新反例用 additional。source 可用 entry/原文键、answer/序号（从1起）、已签前关 G1/B1 等的 behavior、有效决定 task/键 或 project/键、已读硬约束 constraint/ID。quote 必须逐字来自该处。计划和候选不能充当授权。只列违反该依据的失败，允许等效修法。

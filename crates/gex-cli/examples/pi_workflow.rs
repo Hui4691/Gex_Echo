@@ -81,6 +81,37 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 println!("isolated gate result {}", st["state"]);
                 return Ok(());
             }
+            if gate == 2 && expected == "HUMAN" && env::var_os("TEST_SCOPE_RETRY").is_some() {
+                assert!(!recovery && sample.is_none() && legacy.is_none());
+                assert_eq!(st["state"], "BLOCKED_RUNTIME");
+                assert_eq!(st["detail"], "UNBOUND_REVISION");
+                assert_eq!(st["revisions"], 0);
+                let generation = st["generation"].as_i64().ok_or("GEN")?;
+                let rev = st["rev"].as_i64().ok_or("REV")?;
+                let reopened = flow.retry(task, generation, rev, now()?)?;
+                assert_eq!(reopened["state"], "REVIEW");
+                assert_eq!(reopened["candidate"], st["candidate"]);
+                assert_eq!(
+                    flow.retry(task, generation, rev, now()?)
+                        .unwrap_err()
+                        .code(),
+                    "STALE"
+                );
+                let work = engine.step(task)?;
+                assert_eq!(work["state"], "WORK");
+                assert_eq!(work["revisions"], 1);
+                let feedback = work["feedback"].as_str().ok_or("FEEDBACK")?;
+                assert!(feedback.contains("两单同时生效") && !feedback.contains("取消"));
+                for state in ["PLAN", "REVIEW", "HUMAN"] {
+                    let current = engine.step(task)?;
+                    println!("recheck {} {}", current["state"], current["detail"]);
+                    assert_eq!(current["state"], state);
+                    assert_eq!(current["revisions"], 1);
+                    assert_ne!(current["candidate"], st["candidate"]);
+                }
+                println!("scoped revision verified");
+                return Ok(());
+            }
             if st["state"] != expected || st["gate"] != gate {
                 return Err("FAILED_GATE".into());
             }

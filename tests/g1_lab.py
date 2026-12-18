@@ -91,6 +91,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 arg = dict(queries=["booking"], purpose="查预约")
         else:
             answer = answers[idx - 1]
+            if sys.argv[1:] == ["scope-retry"] and idx == 7:
+                payload = json.loads(o["input"][1]["content"][0]["text"])
+                key, = payload["findings"].keys()
+                answer = dict(answer, rechecks={key: dict(observation="T1", actual="确认时复查，冲突保留首单")})
         if answer is None:
             item = dict(
                 id="fc_" + str(idx),
@@ -186,7 +190,7 @@ for i, field in enumerate(("current", "feasibility"), 1):
         id=f"A{i}", base="T1", claim=claim, source="row1", quote=claim,
         kind="verified", step="核实需求出处", expected="有明确依据", actual="本人原文确认",
     ))
-if sys.argv[1:] in (["four"], ["recover-four"], ["cutover2"], ["cutover3"], ["archive4"]):
+if sys.argv[1:] in (["four"], ["recover-four"], ["cutover2"], ["cutover3"], ["archive4"], ["scope-retry"]):
     import pi_four
 
     tools, reqs, wire = False, [], []
@@ -194,7 +198,10 @@ if sys.argv[1:] in (["four"], ["recover-four"], ["cutover2"], ["cutover3"], ["ar
     recovery=sys.argv[1]=="recover-four"
     if recovery:
         answers=answers[:4]+answers[2:4]+answers[4:5]+answers[4:6]+answers[5:]
-    if sys.argv[1][-1].isdigit():
+    if sys.argv[1] == "scope-retry":
+        answers = pi_four.scoped_reviews(Path(tmpdir.name), answers)
+        pi_four.run(Path(tmpdir.name), reqs, scoped=True)
+    elif sys.argv[1][-1].isdigit():
         gate=int(sys.argv[1][-1])
         pi_four.legacy_fixture(Path(tmpdir.name),answers)
         answers=answers[(gate-1)*2:(gate-1)*2+2]

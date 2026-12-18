@@ -225,6 +225,7 @@ pub(super) fn project(inputs: &Value) -> Result<(Value, String)> {
         let phase_note = match phase {
             "R1" => assurance::PLAN,
             "R2" => {
+                contract = assurance::revision::instructions(contract);
                 review = assurance::review_note(gate);
                 &review
             }

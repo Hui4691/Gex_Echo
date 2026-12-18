@@ -169,6 +169,12 @@ pub fn render(st: &Value) -> Result<String> {
         ]),
         "TRIAL_ENDED" => lines.push("两关试验已结束。".into()),
         "CANCELLED" => lines.push("本单已停止处理。".into()),
+        "BLOCKED_RUNTIME" if progress::review_pause(st).is_some() => {
+            lines.push(format!(
+                "{}如需重新验收，请回复「重试」。",
+                progress::review_pause(st).ok_or("NO_NOTICE")?
+            ));
+        }
         _ => {
             let detail = if st["detail"].is_null() {
                 &st["state"]
@@ -275,4 +281,21 @@ pub fn attachments(st: &Value) -> Result<Vec<Attachment>> {
     add(st, &st["file_hashes"])?;
     ensure(!files.is_empty(), "MISSING_CONTENT")?;
     Ok(files)
+}
+
+#[cfg(test)]
+#[test]
+fn explain_review_pauses_without_exposing_model_text_or_suggesting_worker_changes() {
+    let mut st = serde_json::json!({"state":"BLOCKED_RUNTIME","detail":"UNBOUND_REVISION",
+    "title":"预约","workflow":"v2","gate":2,"generation":3,"rev":5,"feedback":"private draft"});
+    let notice = render(&st).unwrap();
+    assert!(notice.contains("仅重新验收") && notice.contains("重试"));
+    assert!(!notice.contains("private draft") && !notice.contains("暂时不可用"));
+    assert_eq!(
+        local::describe(&st)["review_pause"],
+        progress::review_pause(&st).unwrap()
+    );
+    st["detail"] = serde_json::json!("PI_PROTOCOL");
+    assert!(render(&st).unwrap().contains("暂时不可用"));
+    assert!(local::describe(&st).get("review_pause").is_none());
 }

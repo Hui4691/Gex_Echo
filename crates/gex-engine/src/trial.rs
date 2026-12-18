@@ -51,7 +51,7 @@ impl Trial<'_> {
                 i,
                 hash(&json!(trail))?
             ]))?;
-            let (mut answer, mut proof) = if phase == "W" {
+            let (answer, mut proof) = if phase == "W" {
                 let body = self.fixed.to_string();
                 (
                     self.fixed.clone(),
@@ -83,10 +83,10 @@ impl Trial<'_> {
                 scope.expand(&answer)?;
                 trail.push(proof);
             } else {
-                scope.finish(&mut answer)?;
+                let (output, objects) = assurance::complete(ctx, &mut scope, answer)?;
                 proof["usage"] = scope.usage();
                 proof["previous"] = json!(trail);
-                return Ok((answer, proof, scope.originals()));
+                return Ok((output, proof, objects));
             }
         }
         Err("READ_BUDGET")
@@ -106,8 +106,7 @@ impl Trial<'_> {
             Started::Paused(s) => return Ok(s),
         };
         let run = || {
-            let (answer, proof, sources) = self.infer(&call)?;
-            let (output, objects) = assurance::finish(&call.context, answer, &sources)?;
+            let (output, proof, objects) = self.infer(&call)?;
             let mut status = self
                 .flow
                 .finish_call(&call, output, proof.clone(), &objects, now()?)

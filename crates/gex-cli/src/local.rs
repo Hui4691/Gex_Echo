@@ -270,5 +270,8 @@ pub(crate) fn describe(st: &Value) -> Value {
             data[k] = value.clone();
         }
     }
+    if let Some(message) = progress::review_pause(st) {
+        data["review_pause"] = json!(message);
+    }
     data
 }

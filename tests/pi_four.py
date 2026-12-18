@@ -51,9 +51,32 @@ def legacy_fixture(root, answers):
         (state / f"legacy-demo-{i}").write_text(json.dumps(envelope))
 
 
-def run(root, requests, recovery=False, legacy=None):
+def scoped_reviews(root, answers):
+    # The first R2 confuses a hypothesis with a signed obligation. Only the
+    # second one can send W a defect. The repaired draft needs a fresh R1.
+    filename = root / "responses/codex-1"
+    repaired = filename.read_text()
+    event, done = repaired.splitlines()
+    frame = json.loads(event)
+    draft = json.loads(frame["item"]["text"])
+    assert "提交时检查。" in draft["candidate"]["files"]["sequence.md"]
+    draft["candidate"]["files"]["sequence.md"] = draft["candidate"]["files"]["sequence.md"].replace(
+        "提交时检查。", "提交和确认时均检查，冲突则保留首单。")
+    frame["item"]["text"] = json.dumps(draft)
+    (root / "responses/codex-2").write_text(json.dumps(frame) + "\n" + done)
+    valid = dict(base="T1", source="G1/B1", quote="同一时段只接受首个预约",
+                 failure="仅在提交时检查，两个窗口并发确认后两单同时生效")
+    invented = dict(base="T1", source="plan/T1", quote="取消后归还名额", failure="要求补做取消")
+    invalid = dict(verdict="REVISE", findings=[valid, invented])
+    revision = dict(verdict="REVISE", findings=[valid])
+    return answers[:3] + [invalid, revision, answers[2], answers[3]]
+
+
+def run(root, requests, recovery=False, legacy=None, scoped=False):
     env = dict(HOME=str(root), PATH=f"{root}/bin:/usr/bin:/bin",
                TEST_PI=os.path.realpath(shutil.which("pi")))
+    if scoped:
+        env["TEST_SCOPE_RETRY"]="1"
     if recovery:
         env["TEST_RECOVERY"]="1"
     if legacy:
@@ -64,6 +87,21 @@ def run(root, requests, recovery=False, legacy=None):
     p = subprocess.run([binary], cwd=root, env=env, capture_output=True,
                        text=True, timeout=160)
     print(p.stdout, p.stderr, len(requests), flush=True)
+    if scoped:
+        assert p.returncode == 0 and "scoped revision verified" in p.stdout
+        assert not (root / "bin/claude.called").exists()
+        assert (root / "responses/codex").read_text().strip() == "3"
+        assert len(requests) == 7
+        original, retry, fresh, final = [
+            json.loads(req["input"][1]["content"][0]["text"]) for req in requests[3:]
+        ]
+        assert original == retry
+        assert fresh["phase"] == "R1" and not {"feedback","findings","candidate","plan"} & fresh.keys()
+        assert final["phase"] == "R2" and len(final["findings"]) == 1
+        finding, = final["findings"].values()
+        assert "G1/B1" in finding and "两单同时生效" in finding and "取消" not in finding
+        assert "提交和确认时均检查" in final["candidate"]["files"]["sequence.md"]
+        return
     if legacy:
         assert p.returncode==0 and not (root / "bin/claude.called").exists()
         assert (root / "responses/legacy-demo").read_text().strip()==str({2:4,3:5,4:9}[legacy])
