@@ -7,12 +7,13 @@ static CONTRACTS: LazyLock<Value> = LazyLock::new(|| {
 });
 
 // The historical export stays available for v1 compatibility tests.
-static V2: LazyLock<Value> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../gex_echo/skills/v2.json"))
-        .expect("v2 role instructions")
-});
+static V2: LazyLock<Value> =
+    LazyLock::new(|| serde_json::from_str(V2_CONTRACT).expect("v2 role instructions"));
 
-fn instructions(gate: u8, phase: &str, workflow: &str) -> Result<String> {
+static PRODUCT_ROLES: LazyLock<Value> =
+    LazyLock::new(|| serde_json::from_str(PRODUCT).expect("product roles"));
+
+fn instructions(gate: u8, phase: &str, workflow: &str, enhanced: bool) -> Result<String> {
     if workflow != "v2" {
         return Ok(text(&CONTRACTS[format!("{workflow}/{gate}{phase}")])?.to_owned());
     }
@@ -32,7 +33,12 @@ fn instructions(gate: u8, phase: &str, workflow: &str) -> Result<String> {
     if gate > 1 || phase != "R2" {
         body.push_str(text(&V2[phase])?);
     }
-    body.push_str(text(&V2[key])?);
+    if enhanced {
+        body.push_str(text(&PRODUCT_ROLES[format!("{gate}{phase}")])?);
+    }
+    if !enhanced || gate != 1 || phase == "R1" {
+        body.push_str(text(&V2[key])?);
+    }
     Ok(body)
 }
 
@@ -51,7 +57,11 @@ pub(super) fn project(inputs: &Value) -> Result<(Value, String)> {
         .iter()
         .map(|item| catalog.read(text(&item["id"])?, text(&item["version"])?))
         .collect::<Result<Vec<_>>>()?;
-    let mut contract = instructions(gate, phase, workflow)?;
+    let enhanced = source.get("product_version").is_some();
+    if enhanced && (workflow != "v2" || source["product_version"] != product_version()) {
+        return Err("STALE_BINDING");
+    }
+    let mut contract = instructions(gate, phase, workflow, enhanced)?;
     let prior = inputs["prior"].as_array().ok_or("BAD_CHAIN")?;
     if prior.len() + 1 != usize::from(gate) {
         return Err("BAD_CHAIN");
@@ -84,6 +94,11 @@ pub(super) fn project(inputs: &Value) -> Result<(Value, String)> {
         if !prior.is_empty() && (phase != "R1" || inputs["approved"][0] == true) {
             let mut scope = json!({});
             for key in ["scope.md", "facts.md", "flow.md"] {
+                // W/R2 can READ the supporting G1 files from the frozen chain.
+                // R1 has no prior-file directory and keeps the approved context.
+                if enhanced && gate > 2 && phase != "R1" && key != "scope.md" {
+                    continue;
+                }
                 if let Some(body) = prior[0]["files"].get(key) {
                     scope[key] = body.clone();
                 }
@@ -216,7 +231,7 @@ mod role_tests {
     fn only_reviewer_can_revise_and_plan_examples_parse() {
         for gate in 1..=4 {
             for phase in ["W", "R1", "R2"] {
-                let prompt = instructions(gate, phase, "v2").unwrap();
+                let prompt = instructions(gate, phase, "v2", false).unwrap();
                 assert_eq!(prompt.contains("REVISE"), phase == "R2");
                 assert!(
                     prompt.len()
@@ -251,5 +266,54 @@ mod role_tests {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod product_tests {
+    use super::*;
+
+    #[test]
+    fn role_scoped_and_pinned() {
+        for gate in 1..=4 {
+            for role in ["W", "R1", "R2"] {
+                let message = instructions(gate, role, "v2", true).unwrap();
+                assert_eq!(message.contains("REVISE"), role == "R2");
+                for (key, value) in PRODUCT_ROLES.as_object().unwrap() {
+                    assert_eq!(
+                        message.contains(value.as_str().unwrap()),
+                        *key == format!("{gate}{role}")
+                    );
+                }
+                assert!(
+                    !instructions(gate, role, "v2", false)
+                        .unwrap()
+                        .contains(PRODUCT_ROLES[format!("{gate}{role}")].as_str().unwrap())
+                );
+            }
+        }
+        let bad = json!({"gate":1,"phase":"W","source":{"workflow":"v2","product_version":"old"},"prior":[]});
+        assert_eq!(project(&bad).unwrap_err(), "STALE_BINDING");
+    }
+
+    #[test]
+    fn frozen_analysis_is_available_without_repeating_attachments() {
+        let mut input = json!({"gate":2,"phase":"W","source":{"workflow":"v2","product_version":product_version(),"entries":{"row1":"task"}},"prior":[{"files":{"scope.md":"goal","facts.md":"detail","flow.md":"diagram"},"rules":[]}],"approved":[true]});
+        let (ctx, _) = project(&input).unwrap();
+        assert_eq!(ctx["scope_context"]["facts.md"], "detail");
+        input["gate"] = json!(3);
+        input["prior"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"files":{"scenarios.md":"cases"},"rules":[]}));
+        input["approved"] = json!([true, true]);
+        let (ctx, _) = project(&input).unwrap();
+        let s = Scope::new(&ctx).unwrap();
+        let payload = s.render();
+        assert_eq!(payload["scope_context"], json!({"scope.md":"goal"}));
+        let directory = payload["directory"].to_string();
+        assert!(directory.contains("G1/facts.md") && directory.contains("G1/flow.md"));
+        assert!(!directory.contains("G1/scope.md"));
+        assert_eq!(payload["upstream"]["files"]["G2/scenarios.md"], "cases");
     }
 }

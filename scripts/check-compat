@@ -16,6 +16,21 @@ git archive "$reference" -- gex_echo mcp scripts/export-contracts scripts/gex te
 # Verify current schemas, prompts and templates with the frozen reference.
 git ls-files -z -- gex_echo mcp skills standards templates core | tar --null -T - -cf - | tar -xf - -C "$scratch"
 cd "$scratch"
+# New Rust tasks include a pinned product contract. Extend only the expected
+# snapshot in the disposable reference. Keep equality and all legacy cases.
+python -B - <<'PY'
+from pathlib import Path
+path = Path('tests/test_rust_local.py')
+text = path.read_text()
+key = '        self.assertEqual(frozen, source)'
+assert text.count(key) == 1
+expected = """        from hashlib import sha256
+        roles = Path(__file__).resolve().parents[1] / "gex_echo" / "skills"
+        source["product_version"] = sha256((roles / "v2.json").read_bytes() +
+                                           (roles / "product.json").read_bytes()).hexdigest()
+"""
+path.write_text(text.replace(key, expected + key))
+PY
 python -B scripts/export-contracts --check
 python -B -m unittest discover -s gex_echo/tests -t .
 python -B -m unittest discover -s tests -v

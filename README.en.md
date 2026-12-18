@@ -27,8 +27,8 @@ Each gate answers a different product question. Its outputs become inputs to the
 
 | Gate | What the team needs to know | What carries forward |
 | --- | --- | --- |
-| G1 · Discovery | Who is trying to do what? How does the work happen today? What can the current system support, and which direction is feasible? | One `scope.md` records the need, workflow, current behavior and trade-offs. An inline diagram can clarify handoffs or branches. |
-| G2 · Product design | Set the UI aside. Who makes each decision, when does it take effect, what happens to existing records and downstream processes, and who can recover from failure? | `design.md` defines the rules, `sequence.md` shows the order of events and `scenarios.md` describes observable outcomes. |
+| G1 · Discovery | What outcome matters? What exists, what can be reused and what simpler approach would work? | `scope.md` describes the goal, feasibility and trade-offs. For branches and handoffs, include current evidence in `facts.md` and a business flow in `flow.md`. |
+| G2 · Product design | What changes at each entry point? How do systems exchange results? Which changes could we omit? | `design.md` maps functions to modules, rules and rollout order. `sequence.md` shows handoffs. `scenarios.md` tests the plan through real user actions. |
 | G3 · Interaction design | Where does a user start? Which existing actions still work? What happens on success, refusal, cancellation or retry? | `map.md` connects features to scenarios. `controls.md` defines each page or process step. The team can replay a prototype or follow a backend walkthrough. |
 | G4 · Specifications and handoff | Can engineering and QA implement and verify the change using the package alone? | The service assembles the current artifacts, adds test data, steps, dependencies and release conditions, and exports a ZIP after sign-off. |
 
@@ -147,7 +147,7 @@ Today the handoff uses files. Generating tool-specific directories, synchronizin
 
 ## Quick start
 
-Download [v0.0.6](https://github.com/Hui4691/Gex_Echo/releases/tag/v0.0.6) for Apple silicon Macs, Windows x64, Linux x64 or Linux ARM64. Follow the [installation guide](docs/install-rust.md) to verify and extract the ZIP.
+Download [v0.0.7](https://github.com/Hui4691/Gex_Echo/releases/tag/v0.0.7) for Apple silicon Macs, Windows x64, Linux x64 or Linux ARM64. Follow the [installation guide](docs/install-rust.md) to verify and extract the ZIP.
 
 To build from source on Linux or Apple silicon Macs, install stable Rust and a C compiler and run these commands from the repository root.
 

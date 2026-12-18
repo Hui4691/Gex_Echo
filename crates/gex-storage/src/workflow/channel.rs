@@ -122,6 +122,48 @@ impl Workflow {
             self.replace(task, 1, &updated, now)
         })
     }
+    /// An operator may refresh the method and evidence snapshot of a pending
+    /// first review. Never import replacements for the request or its answers.
+    pub fn reanalyze(
+        &self,
+        card: Card<'_>,
+        task: &str,
+        generation: i64,
+        rev: i64,
+        now: i64,
+    ) -> Checked<()> {
+        self.write(|| {
+            ensure(
+                card.id.starts_with("mc_") && card.pane == format!("multica:{}", &card.id[3..]),
+                "WRONG_CHANNEL",
+            )?;
+            self.require_notice(card.id, task, rev)?;
+            let s = self.status_inner(task)?;
+            ensure(
+                s["workflow"] == "v2"
+                    && s["gate"] == 1
+                    && s["state"] == "HUMAN"
+                    && s["generation"] == generation
+                    && s["rev"] == rev,
+                "STALE",
+            )?;
+            ensure(!self.amending(task)?, "FINISH_AMENDMENT_FIRST")?;
+            ensure(!self.material_changed(task, card.source)?, "SOURCE_CHANGED")?;
+            let mut updated = object(&self.db, text(&s["version"])?)?;
+            ensure(
+                updated["library"]["project"] == card.source["library"]["project"]
+                    && updated["library"]["frame_trial"] == card.source["library"]["frame_trial"]
+                    && !updated["library"]["entries"]
+                        .as_object()
+                        .is_some_and(|m| m.values().any(|r| r["type"] == "implementation")),
+                "SCOPE_CHANGED",
+            )?;
+            for key in ["library", "method_versions", "product_version"] {
+                updated[key] = card.source.get(key).ok_or(CHANGED)?.clone();
+            }
+            self.replace(task, 1, &updated, now)
+        })
+    }
     pub(super) fn add_media(&self, media: &BTreeMap<String, Vec<u8>>) -> Checked<()> {
         for (key, data) in media {
             ensure(sha256(data) == *key, "MEDIA_UNAVAILABLE")?;

@@ -122,7 +122,7 @@ pub(super) fn workflow(state: &Value, installed: bool) -> Result<Value> {
             match v {
                 Value::String(s) => {
                     *s = s
-                        .replace("页面设计与结构骨架", "产品机制与业务场景")
+                        .replace("页面设计与结构骨架", "详细产品设计与场景验证")
                         .replace("功能地图与可交互原型", "页面结构、功能地图与交互验证")
                 }
                 Value::Object(m) => m.values_mut().for_each(labels),
@@ -370,14 +370,14 @@ mod tests {
         assert_eq!(old["workflow"], "legacy");
         s["workflow"] = json!("v2");
         let new = workflow(&s, true).unwrap();
-        assert_eq!(new["current_gate_name"], "产品机制与业务场景");
+        assert_eq!(new["current_gate_name"], "详细产品设计与场景验证");
         assert_eq!(new["approved_gates"], old["approved_gates"]);
         assert_eq!(new["next_gate"]["name"], "页面结构、功能地图与交互验证");
         assert!(
             new["hard_stop_rule"]
                 .as_str()
                 .unwrap()
-                .contains("产品机制与业务场景")
+                .contains("详细产品设计与场景验证")
         );
         assert!(workflow(&s, false).is_err());
     }

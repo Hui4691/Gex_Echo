@@ -3,6 +3,18 @@
 mod media;
 mod output;
 mod projection;
+
+const PRODUCT: &str = include_str!("../../../gex_echo/skills/product.json");
+const V2_CONTRACT: &str = include_str!("../../../gex_echo/skills/v2.json");
+
+/// A task keeps its original instructions through subsequent approvals.
+pub fn product_version() -> String {
+    sha256(
+        [V2_CONTRACT.as_bytes(), PRODUCT.as_bytes()]
+            .concat()
+            .as_slice(),
+    )
+}
 use gex_core::{Encoding, checks::text, digest, encode, sha256};
 use gex_knowledge::disclosure::Scope;
 use gex_platform::{Result, decode, local::now};

@@ -94,14 +94,14 @@ fn enough(s: &str) -> bool {
         > 1
 }
 
-/// Derive G1 rules from the one user-facing document. Never invent a second
+/// Derive G1 rules from the primary scope document. Never invent a second
 /// version of the same rule in the internal structured record.
 pub fn brief(data: &Value) -> Result<Value> {
     static BULLET: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[-*+] +").unwrap());
     static ANCHOR: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"^\[([A-Za-z0-9_.:@-]+)\] (.+)$").unwrap());
     exact(data, &["files", "summary", "rules"])?;
-    exact(&data["files"], &["scope.md"]).map_err(|_| "G1 只提交 scope.md")?;
+    artifacts::names(&data["files"], 1, true)?;
     let prose = artifacts::PROSE.replace_all(text(&data["files"]["scope.md"])?, "");
     let mut anchors = BTreeMap::new();
     let mut has_analysis = false;

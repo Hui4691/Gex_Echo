@@ -136,6 +136,18 @@ impl Multica {
             }
             return Ok(None);
         }
+        let decision = self.pending_decision(board, st)?;
+        if decision.is_some() {
+            self.check()?;
+        } else {
+            self.finish(cid, &message)?;
+        }
+        Ok(decision)
+    }
+
+    pub(crate) fn pending_decision(&self, board: &Board, st: &Value) -> Result<Option<Decision>> {
+        let cid = text(&st["card"])?;
+        let issue = cid.strip_prefix("mc_").ok_or("MULTICA_ID")?;
         let (id, hash) = board
             .flow
             .notice(cid, number(&st["rev"])?)
@@ -163,11 +175,6 @@ impl Multica {
             {
                 decision = reply::pick(&cs, root, self, st, false)?;
             }
-        }
-        if decision.is_some() {
-            self.check()?;
-        } else {
-            self.finish(cid, &message)?;
         }
         Ok(decision)
     }

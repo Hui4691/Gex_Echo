@@ -7,15 +7,25 @@ fn anchored(line: &str, q: &str) -> bool {
 pub fn analysis_evidence(files: &Value, evidence: &Value) -> Result<()> {
     let keys = ["need", "process", "current", "feasibility", "direction"];
     exact(evidence, &keys)?;
-    let scope = text(&files["scope.md"])?;
+    let scope = artifacts::PROSE.replace_all(text(&files["scope.md"])?, "");
     let mut distinct = BTreeSet::new();
     for key in keys {
         let q = text(&evidence[key])?.trim();
+        let supplement = match key {
+            "current" => files.get("facts.md"),
+            "process" => files.get("flow.md"),
+            _ => None,
+        };
+        let matches = |body: &str| {
+            body.lines()
+                .any(|l| !l.trim_start().starts_with('#') && anchored(l, q))
+        };
         ensure(
             enough(q)
-                && scope
-                    .lines()
-                    .any(|l| !l.trim_start().starts_with('#') && anchored(l, q)),
+                && (matches(&scope)
+                    || supplement
+                        .and_then(Value::as_str)
+                        .is_some_and(|body| matches(&artifacts::PROSE.replace_all(body, "")))),
             "G1_ANALYSIS_EVIDENCE",
         )?;
         distinct.insert(q);
@@ -134,4 +144,28 @@ pub fn review(observations: &Value, ctx: &Value) -> Result<Value> {
         json!({"plan":digest(&ctx["plan"]).map_err(|_|"PLAN")?,"observed":rows.len(),
         "rule_ids":covered.keys().collect::<Vec<_>>(),"evidence_digest":digest(observations).map_err(|_|"OBSERVATIONS")?}),
     )
+}
+
+#[cfg(test)]
+mod discovery {
+    use super::*;
+    #[test]
+    fn separate_sources_support_analysis_without_redefining_rules() {
+        let files = json!({"scope.md":"希望接力处理。\n复用任务池可行。\n[B1] 同一任务只处理一次","facts.md":"已有待办队列。","flow.md":"员工接手直至完成。\n\x60\x60\x60mermaid\nflowchart LR\nA-->B\n\x60\x60\x60"});
+        let mut draft = json!({"files":files,"summary":"接手","rules":[{"source":"row1","id":"B1","test":"无重复"}]});
+        let result = brief(&draft).unwrap();
+        candidate(
+            &result,
+            &json!({"gate":1,"workflow":"v2","prior_rules":[],"entries":{"row1":"原文"}}),
+        )
+        .unwrap();
+        let mut proof = json!({"need":"希望接力处理。","process":"员工接手直至完成。","current":"已有待办队列。","feasibility":"复用任务池可行。","direction":"[B1] 同一任务只处理一次"});
+        analysis_evidence(&files, &proof).unwrap();
+        for wrong in ["A-->B", "员工接手", "推断为事实"] {
+            proof["process"] = json!(wrong);
+            assert!(analysis_evidence(&files, &proof).is_err());
+        }
+        draft["files"].as_object_mut().unwrap().remove("flow.md");
+        assert!(brief(&draft).is_err());
+    }
 }

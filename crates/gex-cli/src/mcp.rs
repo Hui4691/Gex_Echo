@@ -126,10 +126,15 @@ pub fn serve(root: &Path, mode: Mode) -> Result<(), String> {
     let mut spec = contracts[kind].clone();
     if workflow_v2 {
         spec["instructions"] = json!(
-            "接单或继续先 open_work，按 workflow_gate 的版本、通道与关卡执行。新项目先 read_skill project-onboarding，init_project 先探测、经本人确认再提交。新 full 单依次分析目标、设计机制与业务场景、验证页面结构和交互、交付 PRD。fast 两关。旧单沿用原定义，禁止按编号移用批准。每次只推进当前关，save_progress 待拍板后立即停审，不得代签。按场景 read_skill，涉及界面时再读标准和项目插件。签发后才可提演进，合入和回滚须另获本人批准。"
+            "接单或继续先 open_work，按 workflow_gate 的版本、通道与关卡执行。新项目先 read_skill project-onboarding，init_project 先探测、经本人确认再提交。新 full 单依次挖掘真实需求与更简途径、制定详细产品计划并逐场景检验必要性、验证页面结构和交互、按目标验收交付 PRD。fast 两关。旧单沿用原定义，禁止按编号移用批准。每次只推进当前关，save_progress 待拍板后立即停审，不得代签。按场景 read_skill，涉及界面时再读标准和项目插件。签发后才可提演进，合入和回滚须另获本人批准。"
         );
         for tool in spec["tools"].as_array_mut().ok_or("INVALID_SCHEMA")? {
             match tool["name"].as_str() {
+                Some("read_standard") => {
+                    tool["description"] = json!(
+                        "按需读取 UI/UE 设计思路。涉及页面结构、交互、原型或 PRD 页面说明时调用。省略 name 列目录。"
+                    )
+                }
                 Some("save_progress") => {
                     tool["description"] = json!(
                         "按 workflow_gate 原子保存断点。待拍板返回 hard_stop=True 后立即停审。取得本人真实批准原话后携 approval_quote 推进，禁止代签或跳关。"

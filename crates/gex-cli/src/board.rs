@@ -5,6 +5,7 @@ mod input;
 mod multica;
 mod native;
 mod queue;
+mod reanalyze;
 mod reply;
 mod report;
 use crate::{local, progress};
@@ -122,6 +123,12 @@ enum Action {
     /// 只读核验 Multica 卡片能否接单，不创建任务
     CheckIssue {
         issue: String,
+    },
+    /// 在原 Multica 卡重新冻结方法和项目资料，只限待本人确认的第一关
+    Reanalyze {
+        card: String,
+        generation: i64,
+        rev: i64,
     },
     /// 查询当前 Alma 对话绑定的卡片
     Status,
@@ -295,6 +302,16 @@ pub fn run(options: Options) -> Result<()> {
                     std::thread::sleep(Duration::from_millis(100));
                 }
             }
+        }
+        Action::Reanalyze {
+            card,
+            generation,
+            rev,
+        } => {
+            let id = card.strip_prefix("mc_").ok_or("MULTICA_ID")?;
+            valid_uuid(id)?;
+            let board = cfg.open(cfg.routes.get(id).map(String::as_str), stop)?;
+            println!("{:#}", board.reanalyze(&card, generation, rev)?);
         }
         Action::CheckIssue { issue } => {
             let mc = Multica::new(&cfg.channels["multica"], cfg.base.join("inbox"), stop)?;
