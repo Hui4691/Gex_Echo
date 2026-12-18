@@ -55,7 +55,7 @@ if worker:
     print(json.dumps(dict(type="item.completed",item=dict(type="agent_message",text=body))))
     print(json.dumps(dict(type="turn.completed",usage=dict(input_tokens=9,cached_input_tokens=2,output_tokens=6))))
 else:
-    rows=list(events(req,argv[argv.index("--model")+1],argv[argv.index("--thinking")+1],body,response_id="demo"))
+    rows=list(events(req,argv[argv.index("--model")+1],argv[argv.index("--thinking")+1],body,response_id="demo-"+req["id"]))
     __FAULT__
     for row in rows:
         print(json.dumps(row),flush=True)

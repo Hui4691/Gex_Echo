@@ -2,9 +2,93 @@
 //! Summing a partial column would make incomplete reports look artificially cheap.
 use super::*;
 
+fn digests(v: &Value) -> Option<&[Value]> {
+    let ids = v.as_array()?;
+    (!ids.is_empty()
+        && ids.iter().all(|id| {
+            id.as_str().is_some_and(|s| {
+                s.len() == 64
+                    && s.bytes()
+                        .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+            })
+        }))
+    .then_some(ids)
+}
+
+pub(super) fn register_pi_response(db: &Connection, run: &Value, route: &Value) -> Checked<()> {
+    ensure(
+        run["transport"] == "paired-v1"
+            && run["harness"] == "pi"
+            && run["requested_model"] == route["model"]
+            && run["meter"]["model"] == route["model"]
+            && run["declared_family"] == route["family"],
+        "PI_RECEIPT",
+    )?;
+    let [id] = digests(&run["meter"]["requests"]).ok_or(Failure("PI_RECEIPT"))? else {
+        return Err(Failure("PI_RECEIPT"));
+    };
+    // In the same immediate transaction as call_record. Never count an
+    // auxiliary identity as another client execution.
+    prepare_index(db)?;
+    let inserted = db.execute(
+        "INSERT INTO pi_response(digest,run) VALUES(?,?) ON CONFLICT(digest) DO NOTHING",
+        params![text(id)?, hash(&run["run_id"])?],
+    )?;
+    ensure(inserted == 1, "PI_RESPONSE_REUSED")
+}
+
+fn prepare_index(db: &Connection) -> Checked<()> {
+    if db.table_exists(None, "pi_response")? {
+        return Ok(());
+    }
+    db.execute_batch("CREATE TABLE pi_response(digest TEXT PRIMARY KEY NOT NULL,run TEXT NOT NULL REFERENCES call_record(response_id))")?;
+    // Older paired ledgers may predate the index. Seed only from accepted
+    // reviewer evidence, never from arbitrary objects supplied by the worker.
+    let mut stmt = db.prepare("SELECT body FROM attempt ORDER BY rowid")?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let body = parse(&row.get::<_, String>(0)?)?;
+        for phase in ["R1", "R2"] {
+            let Some(key) = body[phase]["evidence"].as_str() else {
+                continue;
+            };
+            let proof = object(db, key)?;
+            for run in proof["previous"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .chain([&proof])
+            {
+                if run["transport"] != "paired-v1" || run["harness"] != "pi" {
+                    continue;
+                }
+                for id in digests(&run["meter"]["requests"]).ok_or(Failure("PI_RECEIPT"))? {
+                    db.execute(
+                        "INSERT INTO pi_response VALUES(?,?) ON CONFLICT(digest) DO NOTHING",
+                        params![text(id)?, hash(&run["run_id"])?],
+                    )?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 fn totals(rows: &[&Value]) -> Value {
-    let mut out = json!({"calls":rows.len()});
+    let conflict = rows.iter().any(|r| r["request_conflict"] == true);
+    let identified = rows
+        .iter()
+        .filter_map(|r| r["requests"].as_array())
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect::<BTreeSet<_>>()
+        .len();
+    let complete = !conflict && rows.iter().all(|r| r["requests"].is_array());
+    let mut out = json!({"calls":rows.len(), "identified_requests":identified,
+        "request_conflict":conflict,"model_requests":complete.then_some(identified)});
     for name in [
+        "tools",
+        "uncached_input_tokens",
         "input_tokens",
         "output_tokens",
         "cache_read_tokens",
@@ -15,19 +99,61 @@ fn totals(rows: &[&Value]) -> Value {
         "prompt_bytes",
         "elapsed_ms",
     ] {
+        if conflict && (name.ends_with("_tokens") || name == "tools") {
+            out[name] = Value::Null;
+            continue;
+        }
         out[name] = json!(
             rows.iter()
                 .try_fold(0u64, |sum, r| sum.checked_add(r[name].as_u64()?))
         );
     }
-    out["cost_usd"] = json!(
-        rows.iter()
-            .try_fold(0., |sum, r| Some(sum + r["cost_usd"].as_f64()?))
-    );
+    out["cost_usd"] = json!(if conflict {
+        None
+    } else {
+        rows.iter().try_fold(0., |sum, r| {
+            let cost = r["cost_usd"].as_f64()?;
+            (cost >= 0. && (sum + cost).is_finite()).then_some(sum + cost)
+        })
+    });
     out
 }
 
-fn summarize(task: &str, rows: Vec<Value>) -> Value {
+fn summarize(task: &str, mut rows: Vec<Value>) -> Value {
+    // Mark both sides of a replay, including when they belong to different gates.
+    let mut seen = BTreeSet::new();
+    let mut repeats = BTreeSet::new();
+    for id in rows
+        .iter()
+        .filter_map(|r| digests(&r["requests"]))
+        .flatten()
+        .filter_map(Value::as_str)
+    {
+        if !seen.insert(id) {
+            repeats.insert(id.to_owned());
+        }
+    }
+    for row in &mut rows {
+        let ids = digests(&row["requests"]);
+        let conflict = ids.map_or(!row["requests"].is_null(), |ids| {
+            ids.iter()
+                .filter_map(Value::as_str)
+                .any(|id| repeats.contains(id))
+        });
+        let count = ids.map(<[Value]>::len);
+        if count.is_none() {
+            row["requests"] = Value::Null;
+        }
+        row["model_requests"] = json!(count);
+        row["request_conflict"] = json!(conflict);
+    }
+    let mut phases = json!({});
+    for phase in ["W", "R1", "R2"] {
+        let selected: Vec<_> = rows.iter().filter(|row| row["phase"] == phase).collect();
+        if !selected.is_empty() {
+            phases[phase] = totals(&selected);
+        }
+    }
     let mut gates = json!({});
     for gate in 1..=4 {
         let selected: Vec<_> = rows.iter().filter(|r| r["gate"] == gate).collect();
@@ -47,7 +173,7 @@ fn summarize(task: &str, rows: Vec<Value>) -> Value {
         }
     }
     let all = rows.iter().collect::<Vec<_>>();
-    json!({"task":task,"totals":totals(&all),"gates":gates,"calls":rows})
+    json!({"task":task,"totals":totals(&all),"gates":gates,"phases":phases,"calls":rows})
 }
 
 pub(super) fn report(db: &Connection, task: &str) -> Checked<Value> {
@@ -78,7 +204,12 @@ pub(super) fn report(db: &Connection, task: &str) -> Checked<Value> {
                     "retry":row.get::<_,i64>(2)?,"phase":phase,"round":idx+1,
                     "client":run["harness"],"elapsed_ms":run["elapsed_ms"],
                     "outcome":body[phase]["verdict"]});
+                for field in ["requested_model", "declared_family", "provider_verified"] {
+                    call[field] = run[field].clone();
+                }
                 for field in [
+                    "requests",
+                    "tools",
                     "model",
                     "reasoning_effort",
                     "action",
@@ -175,5 +306,74 @@ mod tests {
             assert_eq!(call["repeated_input"], idx == 2);
             assert_eq!(call["prefetched_items"], 1);
         }
+    }
+
+    fn row(id: &str) -> Value {
+        json!({"gate":1,"phase":"R1","client":"pi","requests":[id],"input_tokens":12,"output_tokens":2})
+    }
+    #[test]
+    fn duplicate_response_across_gates() {
+        let (a, b) = ("a".repeat(64), "b".repeat(64));
+        let mut a1 = row(&a);
+        a1["gate"] = json!(1);
+        let mut a2 = row(&a);
+        a2["gate"] = json!(2);
+        let out = summarize("t", vec![a1, a2]);
+        assert_eq!(out["totals"]["calls"], 2);
+        assert!(out["totals"]["model_requests"].is_null());
+        assert_eq!(out["totals"]["request_conflict"], true);
+        assert!(out["totals"]["input_tokens"].is_null());
+        let out = summarize("t", vec![row(&a), row(&b)]);
+        assert_eq!(out["totals"]["model_requests"], 2);
+        assert_eq!(out["totals"]["input_tokens"], 24);
+        assert_eq!(out["totals"]["request_conflict"], false);
+        let mut missing = row(&b);
+        let _ = missing.as_object_mut().unwrap().remove("requests");
+        let out = summarize("t", vec![row(&a), missing]);
+        assert!(out["totals"]["model_requests"].is_null());
+        assert_eq!(out["totals"]["input_tokens"], 24);
+    }
+
+    #[test]
+    fn malformed_identifiers_are_not_exported() {
+        let mut bad = row("not-a-public-hash");
+        bad["cost_usd"] = json!(1);
+        let out = summarize("t", vec![bad]);
+        assert!(!out.to_string().contains("not-a-public-hash"));
+        assert_eq!(out["phases"]["R1"]["request_conflict"], true);
+        assert!(out["totals"]["cost_usd"].is_null());
+    }
+
+    #[test]
+    fn response_identity_is_independent_of_host_run() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE call_record(response_id TEXT PRIMARY KEY);CREATE TABLE attempt(body);CREATE TABLE object(hash PRIMARY KEY,content);").unwrap();
+        let route = json!({"model":"model","family":"fam"});
+        let mut run = json!({"harness":"pi","transport":"paired-v1","requested_model":"model","declared_family":"fam","run_id":"a","meter":{"model":"model","requests":["a".repeat(64)]}});
+        for id in ["a", "b"] {
+            db.execute(
+                "INSERT INTO call_record VALUES(?)",
+                [hash(&json!(id)).unwrap()],
+            )
+            .unwrap();
+        }
+        register_pi_response(&db, &run, &route).unwrap();
+        let key = store(&db, &run).unwrap();
+        db.execute(
+            "INSERT INTO attempt VALUES(?)",
+            [json!({"R1":{"evidence":key}}).to_string()],
+        )
+        .unwrap();
+        db.execute_batch("DROP TABLE pi_response").unwrap();
+        run["run_id"] = json!("b");
+        assert_eq!(
+            register_pi_response(&db, &run, &route).unwrap_err().code(),
+            "PI_RESPONSE_REUSED"
+        );
+        run["meter"]["model"] = json!("different");
+        assert_eq!(
+            register_pi_response(&db, &run, &route).unwrap_err().code(),
+            "PI_RECEIPT"
+        );
     }
 }

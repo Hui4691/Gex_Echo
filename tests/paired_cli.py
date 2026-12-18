@@ -122,10 +122,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             request = json.loads(b)
             assert request["model"] == server.model
             index = len(server.calls)
-            inspect_request(server.role, index, request)
+            inspect_request(server.role, 1 if getattr(server, "retry_r2", False) else index, request)
             server.calls.append(index)
             print(server.role, index + 1, flush=True)
-            emit_response(self, server.model, index + 1, server.answers[index])
+            sequence = 1 if getattr(server, "replay", False) else index + 1
+            emit_response(self, server.model, sequence, server.answers[index])
         except Exception as e:
             server.errors.append(repr(e))
             raise
@@ -254,7 +255,26 @@ def deployment(root, stack, reviews):
     return home, tools, routes, env, project, need, servers, config, save
 
 
-def pair(root, binary, stack, reviews=4):
+def verify_usage(report):
+    totals = report["totals"]
+    assert totals["calls"] == 13 and totals["identified_requests"] == 9, totals
+    assert totals["model_requests"] is None and totals["cost_usd"] is None
+    assert not totals["request_conflict"]
+    assert report["phases"]["W"]["model_requests"] is None
+    assert report["phases"]["R1"]["model_requests"] == 4
+    assert report["phases"]["R2"]["model_requests"] == 5
+    ids = set()
+    for call in report["calls"]:
+        assert call["provider_verified"] is False
+        if call["phase"] != "W":
+            assert call["client"] == "pi"
+            assert call["requested_model"] == call["model"] == "workbuddy/glm-5.3-flash"
+            ids.update(call["requests"])
+    assert ids == {hashlib.sha256(f"resp_{i}".encode()).hexdigest() for i in range(1, 10)}
+    print("usage verified: 13 processes, 9 Pi responses, worker request count unknown")
+
+
+def pair(root, binary, stack, reviews=4, replay=False):
     home, tools, routes, env, project, need, servers, config, save = deployment(
         root, stack, reviews
     )
@@ -334,7 +354,25 @@ def pair(root, binary, stack, reviews=4):
             command, Path(config["reviewer"]["socket"]), counts, 4 // reviews
         )
 
+    (task,) = run("evolution", "list")["tasks"]
+    assert task["card"] == st["card"]
+    if replay:
+        servers["reviewer"].replay = True
+        blocked = run("run")
+        assert blocked["state"] == "BLOCKED_RUNTIME" and blocked["detail"] == "PI_RESPONSE_REUSED", str(blocked)[:350]
+        assert run("status") == blocked and counts() == (1, 2)
+        report = run("evolution", "usage", task["task"])
+        assert report["totals"]["calls"] == 2 and "R2" not in report["phases"]
+        reviewer = servers["reviewer"]
+        reviewer.replay = False
+        reviewer.retry_r2 = True
+        reviewer.answers.insert(2, reviewer.answers[1])
+        recovered = run("reply", blocked["card"], str(blocked["rev"]), "重试")
+        assert counts() == (1, 3) and recovered["state"] == "HUMAN", str(recovered)[:350]
+        print("PI_RESPONSE_REUSED blocked, retry only R2")
+        return
     verify_reviews(reviews, start, run, counts)
+    verify_usage(run("evolution", "usage", task["task"]))
     print(f"reviews {reviews} verified", flush=True)
     print("PASS 4 Codex + 9 Pi, G3 PNG, G4 blind handoff, CLOSED, zero legacy calls")
 
@@ -350,3 +388,6 @@ if __name__ == "__main__":
             reviews = int(sys.argv[2]) if len(sys.argv) > 2 else 4
             assert reviews in (1, 2, 4)
             pair(Path(directory), Path(sys.argv[1]).resolve(), stack, reviews)
+        if reviews == 4:
+            with tempfile.TemporaryDirectory() as retry_dir, ExitStack() as retry_stack:
+                pair(Path(retry_dir), Path(sys.argv[1]).resolve(), retry_stack, replay=True)

@@ -33,6 +33,8 @@
 - 四关 v2 产品指引任务可在项目 `.gex/knowledge.json` 的 fact 条目增加 `"prefetch_on":["预约冲突","重复预约"]`。每项 1–8 个触发短语，每个 2–64 字符，首尾无空白。在冻结的需求正文任一行中按字面匹配，仍须通过角色、关卡及有效状态检查。触发词随资料版本冻结，不进入模型正文。无触发词时保持按需读取。
 - 仅预取有摘要、无 detail 的有效短事实及相应原句。匹配超过两项、合计超过 300 字符或来源元数据与正文合计超过 4096 字节，整组改为按需读取。独立初判试验保持原顺序。收到反馈时仅 W 可自动取得总计不超过 12 KiB 的本关上版稿。预取保留来源、哈希和回执，不占模型 READ 轮次，G4 独立复述完成后才披露。G4 R2 已校验交付血缘后，已批同名同内容的文件只在交付包出现一次。
 - `usage` 中每关的 `read_requests` 是 READ 请求调用小计，已计入总量。动作缺失时返回 null。`calls[].repeated_input` 表示本任务同关同角色曾发送相同正文及有序图片，不代表内部推理、费用相同。`prefetched_items` 统计本轮首次由宿主预取的资源段数。缺少必要回执时保留 null。
+- `usage` 只统计已提交的执行回执，暂停前失败的外部请求须另对网关流水。totals、gates、phases（W/R1/R2）分别提供客户端执行次数 calls、可识别的不同响应数 identified_requests 和回执可完整计数时的 model_requests。缺 ID 时后者为 null。requests 只展示逐笔响应 ID 的 SHA-256。requested_model、declared_family 和客户端报告的 model 均不能证明上游身份，provider_verified 未核实不得置真。
+- paired-v1 的 Pi 验收按同一数据库内响应摘要唯一登记，重复时暂停 PI_RESPONSE_REUSED，修复后仅重试未完成阶段。首次提交时从历史验收回执建立独立索引 pi_response，原始回执和 call_record 行数不变。查询同一任务发现跨关重复或畸形摘要时，相关汇总 request_conflict 为真，模型请求数、Token、工具数、美元成本置 null，保留客户端执行次数和逐笔原始计量供对账。
 - 在本地 v2 项目用 `gex-rs evolution list` 找到任务号，执行 `gex-rs evolution usage <任务号>`。看板用 `gex-rs board [--config <文件>] usage <任务号> [--key <项目键>]`。看板查询只读已有账本，不启动轮询。两者都返回 totals、各关 gates 和逐次 calls。
 - 每份落账回执的 previous 和最终调用各计一次。gen、retry、phase、round、action 标识版本、重试、角色、轮次和模型动作，outcome 记录本阶段宿主判定。复用同一回执不重复计数。未取得有效回执的中断调用不在统计内。调用记录保留在本地。
 - input_tokens 包含缓存部分。Codex 的 cached_input_tokens 已含在输入中。Claude 的输入合计为普通输入、缓存读取与创建之和。output_tokens 与 reasoning_tokens 不重复相加。费用沿用客户端报告的美元值，可能与账单结算不同。旧回执及缺少字段的调用保留 null，该列不完整时合计也为 null。prompt_bytes 和 image_bytes 只表示发送的数据大小。

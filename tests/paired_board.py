@@ -1,13 +1,14 @@
 """Paired Linux build, actual board watcher and local Multica command simulator."""
 
 from copy import deepcopy
+import sqlite3
 import sys
 import tempfile
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 from pathlib import Path
 from uuid import uuid4
 
-from paired_cli import REVIEW_STOPS, deployment
+from paired_cli import REVIEW_STOPS, deployment, verify_usage
 from test_rust_board import Watcher
 
 
@@ -62,6 +63,10 @@ def verify_rounds(w, reviews, counts):
         previous_rev = stop["rev"]
         previous_notification = current_notification
     assert after["state"] == "CLOSED" and w.state["card"]["status"] == "done"
+    uri = w.cfg.with_name("board.sqlite").as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True)) as db:
+        ((task,),) = db.execute("SELECT task FROM binding").fetchall()
+    verify_usage(w.cli("usage", task))
     assert w.cli()["state"] == "IDLE" and counts() == (4, 9)
     return after
 

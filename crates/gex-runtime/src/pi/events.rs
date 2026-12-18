@@ -54,7 +54,10 @@ impl<'a> Stream<'a> {
                         }
                         let rid = m["responseId"]
                             .as_str()
-                            .filter(|s| !s.is_empty())
+                            .filter(|s| {
+                                !s.is_empty()
+                                    && !s.chars().any(|c| c.is_whitespace() || c.is_control())
+                            })
                             .ok_or(BAD)?;
                         valid(self.rows.insert(rid.into(), m["usage"].clone()).is_none())?;
                         if m["stopReason"] == "toolUse" {
@@ -225,6 +228,13 @@ mod tests {
             let mut bad = rows.clone();
             bad[i][key] = v;
             assert!(parse(&bad).is_err());
+        }
+        for invalid in ["", " ", "resp 1", "resp\0"] {
+            let mut bad = rows.clone();
+            bad[3]["message"]["responseId"] = json!(invalid);
+            bad[4]["message"]["responseId"] = json!(invalid);
+            bad[5]["messages"][0]["responseId"] = json!(invalid);
+            assert_eq!(parse(&bad), Err(BAD));
         }
         let mut bad = rows;
         bad[3]["message"]["model"] = json!("unknown");

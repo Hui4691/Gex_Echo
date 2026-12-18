@@ -275,6 +275,9 @@ impl Workflow {
                 let run_id=text(&run["run_id"])?;
                 let n=self.db.execute("INSERT OR IGNORE INTO call_record VALUES(?,?,?)",params![hash(&json!(run_id))?,hash(run)?,token])?;
                 ensure(n==1,"RUN_MISMATCH")?;
+                if phase!=Phase::Work && self.routes["transport"]=="paired-v1" {
+                    usage::register_pi_response(&self.db,run,&self.routes[route])?;
+                }
             }
             if phase==Phase::Work && output.get("changes").is_some(){
                 head.body["W"]=output.clone();
