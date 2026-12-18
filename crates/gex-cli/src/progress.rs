@@ -21,6 +21,9 @@ pub(crate) fn review_pause(st: &Value) -> Option<&'static str> {
         "UNSUPPORTED_CLAIM" => {
             Some("验收结论写为通过，但核查中仍有冲突。已保留本版稿件，重试时仅重新验收。")
         }
+        #[cfg(feature = "pi-runtime")]
+        code => crate::route_hint::route_hint(code),
+        #[cfg(not(feature = "pi-runtime"))]
         _ => None,
     }
 }

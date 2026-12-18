@@ -1,0 +1,151 @@
+pub(super) fn validate_pair(v: &serde_json::Value) -> Result<(), &'static str> {
+    use serde_json::Value;
+
+    let root = v.as_object().ok_or("ROUTE_CONFIG")?;
+    if root.len() != 2 {
+        return Err("ROUTE_CONFIG");
+    }
+    let worker = root
+        .get("worker")
+        .and_then(Value::as_object)
+        .ok_or("ROUTE_CONFIG")?;
+    let reviewer = root
+        .get("reviewer")
+        .and_then(Value::as_object)
+        .ok_or("ROUTE_CONFIG")?;
+    if worker.len() != 4 {
+        return Err("ROUTE_CONFIG");
+    }
+
+    let w_bin = worker
+        .get("binary")
+        .and_then(Value::as_str)
+        .ok_or("ROUTE_CONFIG")?;
+    let w_sock = worker
+        .get("socket")
+        .and_then(Value::as_str)
+        .ok_or("ROUTE_CONFIG")?;
+    let w_model = worker
+        .get("model")
+        .and_then(Value::as_str)
+        .ok_or("ROUTE_CONFIG")?;
+    let w_think = worker
+        .get("thinking")
+        .and_then(Value::as_str)
+        .ok_or("ROUTE_CONFIG")?;
+
+    let r_bin = reviewer
+        .get("binary")
+        .and_then(Value::as_str)
+        .ok_or("ROUTE_CONFIG")?;
+    let r_sock = reviewer
+        .get("socket")
+        .and_then(Value::as_str)
+        .ok_or("ROUTE_CONFIG")?;
+    let r_model = reviewer
+        .get("model")
+        .and_then(Value::as_str)
+        .ok_or("ROUTE_CONFIG")?;
+    let r_think = reviewer
+        .get("thinking")
+        .and_then(Value::as_str)
+        .ok_or("ROUTE_CONFIG")?;
+
+    if w_model != "gpt-5.5" {
+        return Err("WORKER_MODEL");
+    }
+    if !matches!(w_think, "low" | "medium" | "high" | "xhigh") {
+        return Err("WORKER_MODEL");
+    }
+    if !matches!(r_model, "workbuddy/glm-5.3-flash" | "agy-cli/gemini-4-neon") {
+        return Err("PI_MODEL_MISMATCH");
+    }
+    if !matches!(r_think, "off" | "low" | "medium" | "high" | "xhigh") {
+        return Err("PI_MODEL_MISMATCH");
+    }
+
+    let timeout = reviewer.get("timeout_secs").ok_or("ROUTE_CONFIG")?;
+    let timeout = timeout.as_u64().ok_or("PI_TIMEOUT")?;
+    if !(1..=300).contains(&timeout) {
+        return Err("PI_TIMEOUT");
+    }
+
+    if !matches!(reviewer.get("images"), Some(Value::Bool(true))) {
+        return Err("PI_IMAGE_UNAVAILABLE");
+    }
+    if reviewer.len() != 6 {
+        return Err("ROUTE_CONFIG");
+    }
+
+    let check_path = |p: &str| -> Result<(), &'static str> {
+        if !p.starts_with('/') || p.contains('\0') || p.split('/').any(|c| c == "..") {
+            return Err("ROUTE_PATH");
+        }
+        Ok(())
+    };
+    for p in [w_bin, w_sock, r_bin, r_sock] {
+        check_path(p)?;
+    }
+    let mut paths = [w_bin, w_sock, r_bin, r_sock].map(std::path::Path::new);
+    paths.sort_unstable();
+    if paths.windows(2).any(|w| w[0] == w[1]) {
+        return Err("ROUTE_PATH");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_pair;
+    use serde_json::json;
+
+    #[test]
+    fn validates_pair() {
+        let ok = json!({
+            "worker":{"binary":"/opt/w","socket":"/run/w","model":"gpt-5.5","thinking":"high"},
+            "reviewer":{"binary":"/opt/r","socket":"/run/r","model":"workbuddy/glm-5.3-flash","thinking":"off","timeout_secs":180,"images":true}
+        });
+        assert!(validate_pair(&ok).is_ok());
+        for t in [1, 300] {
+            let mut v = ok.clone();
+            v["reviewer"]["timeout_secs"] = json!(t);
+            assert!(validate_pair(&v).is_ok());
+        }
+        let mut v = ok.clone();
+        v["reviewer"]["model"] = json!("agy-cli/gemini-4-neon");
+        assert!(validate_pair(&v).is_ok());
+
+        for role in ["worker", "reviewer"] {
+            let mut v = ok.clone();
+            v[role].as_object_mut().unwrap().remove("model");
+            assert!(validate_pair(&v).is_err());
+        }
+        for (role, key, invalid) in [
+            ("reviewer", "model", json!("gpt-5.5")),
+            ("worker", "model", json!("workbuddy/glm-5.3-flash")),
+            ("reviewer", "model", json!("unknown/foo")),
+            ("worker", "thinking", json!("banana")),
+            ("reviewer", "thinking", json!("banana")),
+            ("reviewer", "images", json!(false)),
+            ("reviewer", "images", json!("true")),
+            ("reviewer", "images", json!(1)),
+            ("reviewer", "timeout_secs", json!(0)),
+            ("reviewer", "timeout_secs", json!(301)),
+            ("reviewer", "timeout_secs", json!("180")),
+            ("reviewer", "timeout_secs", json!(180.5)),
+            ("worker", "credential", json!("secret")),
+            ("worker", "binary", json!("opt/w")),
+            ("reviewer", "socket", json!("run/r")),
+            ("worker", "binary", json!("/opt/../w")),
+            ("reviewer", "socket", json!("/run/../r")),
+            ("reviewer", "socket", json!("/run/w")),
+            ("reviewer", "binary", json!("/opt/w")),
+            ("worker", "binary", json!("/opt/./r")),
+            ("worker", "binary", json!("/opt/x\0bad")),
+        ] {
+            let mut v = ok.clone();
+            v[role][key] = invalid;
+            assert!(validate_pair(&v).is_err(), "{v}");
+        }
+    }
+}

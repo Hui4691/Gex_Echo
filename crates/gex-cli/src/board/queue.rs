@@ -300,11 +300,11 @@ impl Board {
         }
         if working(text(&st["state"])?) {
             ensure(self.current()?.as_deref() == Some(cid), "WRONG_CARD")?;
-            let routes = gex_runtime::default_routes();
+            let routes = self.flow.routes();
             let engine = gex_engine::Engine {
                 flow: &self.flow,
                 client: gex_runtime::Client {
-                    routes: &routes,
+                    routes,
                     isolated: false,
                     cancel: &self.stop,
                 },

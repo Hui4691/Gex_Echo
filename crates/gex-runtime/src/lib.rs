@@ -1,6 +1,21 @@
 //! Invoke one projected prompt in a fresh client session. Only the trusted
 //! host supplies routes, credentials, media and the request binding.
 mod meter;
+#[cfg(all(feature = "pi-runtime", not(target_os = "linux")))]
+compile_error!("pi-runtime requires Linux process isolation");
+#[cfg(all(feature = "pi-runtime", target_os = "linux"))]
+mod paired;
+#[cfg(feature = "pi-runtime")]
+pub use paired::{active_routes, doctor};
+#[cfg(not(feature = "pi-runtime"))]
+pub fn active_routes() -> Result<Value> {
+    Ok(default_routes())
+}
+#[cfg(not(feature = "pi-runtime"))]
+pub fn doctor() -> Result<Value> {
+    Ok(probe())
+}
+
 #[cfg(target_os = "linux")]
 pub mod pi;
 pub mod preview;
@@ -8,17 +23,20 @@ mod process;
 pub mod protocol;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use gex_core::{Encoding, digest, encode, sha256};
-use gex_platform::{Result, create_once, directory, home, read_regular};
+#[cfg(not(feature = "pi-runtime"))]
+use gex_platform::home;
+use gex_platform::{Result, create_once, directory, read_regular};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
     env,
-    ffi::OsString,
-    path::{Path, PathBuf},
+    path::Path,
     process::Command,
     sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
+#[cfg(not(feature = "pi-runtime"))]
+use std::{ffi::OsString, path::PathBuf};
 
 const SYSTEM: &str = "Return only the requested JSON object. Do not invoke any tools.";
 const BLOCKED: &str = "BLOCKED_RUNTIME";
@@ -41,6 +59,7 @@ pub fn transport(
     )
 }
 
+#[cfg(not(feature = "pi-runtime"))]
 pub fn default_routes() -> Value {
     json!({"worker":{"binary":"","harness":"codex"},"reviewer":{"binary":"","harness":"claude-code"}})
 }
@@ -55,6 +74,7 @@ fn executable(path: &Path) -> bool {
     #[cfg(not(unix))]
     path.is_file()
 }
+#[cfg(not(feature = "pi-runtime"))]
 fn binary(route: &Value) -> Result<PathBuf> {
     let name = match route["harness"].as_str() {
         Some("codex") => "codex",
@@ -73,6 +93,7 @@ fn binary(route: &Value) -> Result<PathBuf> {
         .find(|p| executable(p))
         .ok_or(BLOCKED)
 }
+#[cfg(not(feature = "pi-runtime"))]
 pub fn probe() -> Value {
     let routes = default_routes();
     json!({"codex":binary(&routes["worker"]).is_ok(),"claude":binary(&routes["reviewer"]).is_ok()})
@@ -101,6 +122,25 @@ impl Client<'_> {
                 && !binding.is_empty()
                 && !timeout.is_zero(),
         )?;
+        #[cfg(feature = "pi-runtime")]
+        {
+            if self.routes["transport"] != "paired-v1" {
+                return Err("PI_ROUTE_REQUIRED");
+            }
+            paired::run(self, phase, prompt, binding, timeout, images)
+        }
+        #[cfg(not(feature = "pi-runtime"))]
+        self.original(phase, prompt, binding, timeout, images)
+    }
+    #[cfg(not(feature = "pi-runtime"))]
+    fn original(
+        &self,
+        phase: &str,
+        prompt: &str,
+        binding: &str,
+        timeout: Duration,
+        images: &[&[u8]],
+    ) -> Result<Reply> {
         let deadline = Instant::now().checked_add(timeout).ok_or(BLOCKED)?;
         let hashes = protocol::manifest(images, phase == "R2")?;
         let (route, other) = match phase {
@@ -202,7 +242,9 @@ impl Client<'_> {
     }
 }
 
+#[cfg(not(feature = "pi-runtime"))]
 type Environment = BTreeMap<String, OsString>;
+#[cfg(not(feature = "pi-runtime"))]
 fn profile(
     root: &Path,
     harness: &str,
@@ -342,6 +384,7 @@ fn profile(
     Ok((vars, Some(proof)))
 }
 
+#[cfg(not(feature = "pi-runtime"))]
 struct Session<'a> {
     exe: PathBuf,
     work: PathBuf,
@@ -349,6 +392,7 @@ struct Session<'a> {
     deadline: Instant,
     cancel: &'a AtomicBool,
 }
+#[cfg(not(feature = "pi-runtime"))]
 impl Session<'_> {
     fn command(&self, args: &[&str]) -> Command {
         let mut cmd = Command::new(&self.exe);

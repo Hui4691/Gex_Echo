@@ -178,7 +178,7 @@ impl Local {
 
 pub(crate) fn open_flow(dir: &Path, scope: &str, binding: &str) -> Result<Workflow, String> {
     let profile = json!({"scope":scope,"actors":["local"],"skills":policy_versions("v1")?});
-    let routes = gex_runtime::default_routes();
+    let routes = gex_runtime::active_routes()?;
     let db = Connection::open_with_flags(
         dir.join("board.sqlite"),
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,

@@ -93,7 +93,7 @@ impl Repeat<'_> {
             calls[step].clone()
         };
         let proof = &entry["proof"];
-        let routes = gex_runtime::default_routes();
+        let routes = gex_runtime::active_routes()?;
         let role = if phase == "W" { "worker" } else { "reviewer" };
         ensure(
             proof["binding"] == binding

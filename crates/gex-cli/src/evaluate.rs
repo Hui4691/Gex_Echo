@@ -1,7 +1,7 @@
 use clap::Subcommand;
 use gex_learning::evaluation::{Trial, freeze, read};
 use gex_platform::Result;
-use gex_runtime::{Client, default_routes};
+use gex_runtime::{Client, active_routes};
 use serde_json::{Value, json};
 use std::{path::PathBuf, sync::atomic::AtomicBool};
 
@@ -61,7 +61,7 @@ pub fn run(action: Action) -> Result<Value> {
             repeats,
             full,
         } => {
-            let routes = default_routes();
+            let routes = active_routes()?;
             let cancel = AtomicBool::new(false);
             Trial::open(&folder)?.run(
                 &Client {

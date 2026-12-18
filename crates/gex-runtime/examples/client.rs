@@ -1,7 +1,7 @@
 //! Only invoke test clients under the temporary directory of the test.
 use base64::{Engine, engine::general_purpose::STANDARD};
 use gex_platform::Result;
-use gex_runtime::{Client, default_routes, protocol};
+use gex_runtime::{Client, active_routes, protocol};
 use serde_json::{Value, json};
 use std::{env, io, sync::atomic::AtomicBool, time::Duration};
 
@@ -18,8 +18,13 @@ fn run() -> Result<Value> {
     {
         return Err("BAD_INPUT");
     }
-    let mut routes = default_routes();
-    for (key, name) in [("worker", "codex"), ("reviewer", "claude")] {
+    let mut routes = active_routes()?;
+    let reviewer = if cfg!(feature = "pi-runtime") {
+        "pi"
+    } else {
+        "claude"
+    };
+    for (key, name) in [("worker", "codex"), ("reviewer", reviewer)] {
         let path = cwd.join(name);
         if !path.is_file() || path.is_symlink() {
             return Err("BAD_INPUT");

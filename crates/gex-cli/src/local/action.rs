@@ -16,7 +16,7 @@ impl Local {
     }
     fn advance(&self, cid: &str) -> Result<Value, String> {
         let mut st = self.flow.card_status(cid, cid).map_err(|e| e.code())?;
-        let routes = gex_runtime::default_routes();
+        let routes = self.flow.routes();
         let cancel = Arc::new(AtomicBool::new(false));
         #[cfg(unix)]
         for signal in [signal_hook::consts::SIGINT, signal_hook::consts::SIGTERM] {
@@ -25,7 +25,7 @@ impl Local {
         let engine = Engine {
             flow: &self.flow,
             client: Client {
-                routes: &routes,
+                routes,
                 isolated: false,
                 cancel: &cancel,
             },

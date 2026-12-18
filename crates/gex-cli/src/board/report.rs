@@ -171,7 +171,7 @@ pub fn render(st: &Value) -> Result<String> {
         "CANCELLED" => lines.push("本单已停止处理。".into()),
         "BLOCKED_RUNTIME" if progress::review_pause(st).is_some() => {
             lines.push(format!(
-                "{}如需重新验收，请回复「重试」。",
+                "{}处理后请回复「重试」。",
                 progress::review_pause(st).ok_or("NO_NOTICE")?
             ));
         }
@@ -295,6 +295,17 @@ fn explain_review_pauses_without_exposing_model_text_or_suggesting_worker_change
         local::describe(&st)["review_pause"],
         progress::review_pause(&st).unwrap()
     );
+    #[cfg(feature = "pi-runtime")]
+    for (code, role) in [("PI_ENDPOINT", "Pi"), ("WORKER_ENDPOINT", "Codex")] {
+        st["detail"] = serde_json::json!(code);
+        let notice = render(&st).unwrap();
+        assert!(notice.contains(role) && notice.contains("重试"));
+        assert!(!notice.contains("private draft") && !notice.contains("仅重新验收"));
+        assert_eq!(
+            local::describe(&st)["review_pause"],
+            progress::review_pause(&st).unwrap()
+        );
+    }
     st["detail"] = serde_json::json!("PI_PROTOCOL");
     assert!(render(&st).unwrap().contains("暂时不可用"));
     assert!(local::describe(&st).get("review_pause").is_none());

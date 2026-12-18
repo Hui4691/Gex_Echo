@@ -5,6 +5,8 @@ mod evolution;
 mod local;
 mod mcp;
 mod progress;
+#[cfg(feature = "pi-runtime")]
+mod route_hint;
 use clap::{Parser, Subcommand, ValueEnum};
 use gex_knowledge::{Kind, MEMORY_LIMIT, memory};
 use gex_platform::project::Project;
@@ -142,7 +144,7 @@ fn run(cli: Cli) -> Result<(), String> {
             let data = gex_platform::read_regular(&path, 40 * 1024 * 1024, false)?;
             println!("{:#}", gex_delivery::verify(&data, &sha256, render)?);
         }
-        Command::Doctor => println!("{:#}", gex_runtime::probe()),
+        Command::Doctor => println!("{:#}", gex_runtime::doctor()?),
         Command::Inspect { snapshot } => println!("{}", gex_storage::inspect(&snapshot)?),
         Command::Init {
             name,
@@ -240,6 +242,17 @@ fn run(cli: Cli) -> Result<(), String> {
 }
 
 fn main() -> ExitCode {
+    #[cfg(all(target_os = "linux", feature = "pi-runtime"))]
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("gateway")) {
+        if std::env::current_exe().ok().as_deref() != Some(std::path::Path::new("/trial")) {
+            return ExitCode::FAILURE;
+        }
+        return if gex_runtime::pi::gateway().is_ok() {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        };
+    }
     let result = if std::env::var_os("MULTICA_TOKEN").is_some()
         && std::path::Path::new(".multica/daemon_task_context.json").is_file()
     {

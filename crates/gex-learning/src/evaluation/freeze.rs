@@ -151,7 +151,7 @@ pub fn freeze(
     } else {
         "regression"
     };
-    let pack = json!({"mode":mode,"reason":reason,"cases":inputs,"routes":fingerprint(&gex_runtime::default_routes())?,
+    let pack = json!({"mode":mode,"reason":reason,"cases":inputs,"routes":fingerprint(&gex_runtime::active_routes()?)?,
         "base":catalog::design_guidance(),"methods":catalog::builtins()?,"goal":GOAL,"materials_first":materials_first});
     let mut gold = json!({});
     let mut forms = vec![];

@@ -22,11 +22,11 @@ pub struct Tasks {
 }
 
 fn drive(local: &Local, task: &str, cancel: &AtomicBool) -> Result<(), String> {
-    let routes = gex_runtime::default_routes();
+    let routes = local.flow.routes();
     let engine = Engine {
         flow: &local.flow,
         client: Client {
-            routes: &routes,
+            routes,
             isolated: false,
             cancel,
         },

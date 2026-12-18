@@ -92,6 +92,11 @@ pub struct Workflow {
 }
 
 impl Workflow {
+    /// The client and ledger must use the exact same deployment, including on retry.
+    pub fn routes(&self) -> &Value {
+        &self.routes
+    }
+
     /// The G1 lab is deliberately unavailable on local and board deployments.
     pub fn trial_routes(&self) -> Checked<&Value> {
         ensure(
@@ -110,16 +115,27 @@ impl Workflow {
         for actor in actors {
             ident(text(actor)?)?;
         }
+        let paired = cfg!(all(feature = "pi-runtime", target_os = "linux"))
+            && routes["transport"] == "paired-v1"
+            && routes["worker"]["harness"] == "codex"
+            && routes["reviewer"]["harness"] == "pi"
+            && routes["reviewer"].get("fixture").is_none()
+            && routes["worker"].get("fixture").is_none();
+        if cfg!(feature = "pi-runtime") && !scope.starts_with("offline/") {
+            ensure(paired, "PI_ROUTE_REQUIRED")?;
+        }
         for key in ["worker", "reviewer"] {
             ensure(
-                matches!(
-                    routes[key]["harness"].as_str(),
-                    Some("codex" | "claude-code")
-                ) || ((scope == "offline/g1"
-                    || scope == "offline/review" && routes[key]["fixture"] == true)
-                    && key == "reviewer"
-                    && routes[key]["harness"] == "pi"
-                    && routes["worker"]["harness"] == "codex"),
+                paired
+                    || matches!(
+                        routes[key]["harness"].as_str(),
+                        Some("codex" | "claude-code")
+                    )
+                    || ((scope == "offline/g1"
+                        || scope == "offline/review" && routes[key]["fixture"] == true)
+                        && key == "reviewer"
+                        && routes[key]["harness"] == "pi"
+                        && routes["worker"]["harness"] == "codex"),
                 "UNKNOWN_HARNESS",
             )?;
             let path = routes[key]["binary"]

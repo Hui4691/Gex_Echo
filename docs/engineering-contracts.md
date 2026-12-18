@@ -184,3 +184,21 @@ The literal-v2 investigation cursor binds the ordered, trimmed ASCII-folded quer
 Linux 隔离验证入口 worker_audit 只核对一次串行 Codex exec 事件，不运行模型，不打开账本。events 为原始 JSONL 字符串，attempts 按 trial/session.rs 的请求、工具、参数摘要、结果摘要和错误记录，staged 为宿主另存的单字段 receipt 对象。两项对照材料须来自同次宿主记录，不能采信模型自报。实验样例使用合成数据，不能把离线核对结果当成放行凭证。
 
 每次只允许 gex 的五个快照工具，起止事件须匹配，结果逐项对应。允许一次 payload 纠正，最后一个工具必须以 W 身份暂存并返回相同收据。唯一终态只回收据，核对 CLI 末条用量。额外资源接口、客户端告警、并行或缺失事件、交换调用次序和替换引文都停止。验证器只检查已发生的事件，启用前还须限制实际工具声明和执行权限。现有无工具路径拒绝所有工具调用。
+
+## Linux 双客户端候选构建
+
+`cargo build --locked --features pi-runtime --bin gex-rs` 用于隔离验收。候选构建的独立入口、看板和本地任务共用绑定的运行配置，保留默认构建复跑旧合同。候选构建缺少配置时拒绝启动新推理，禁止回退到旧客户端。未迁移账本不能通过换环境变量接管。
+
+`GEX_AGENT_ROUTES` 指向当前用户私有的 JSON 文件。示例中的路径均须替换为受信任的绝对路径，禁止符号链接。网关套接字由当前用户独占，所在目录也须私有。两端不得共用文件或套接字，配置中不接受凭据或额外字段。
+
+```json
+{
+  "worker": {"binary":"/opt/worker/codex","socket":"/run/user/1000/gex/w.sock","model":"gpt-5.5","thinking":"high"},
+  "reviewer": {"binary":"/opt/review/pi","socket":"/run/user/1000/gex/r.sock","model":"workbuddy/glm-5.3-flash","thinking":"off","timeout_secs":90,"images":true}
+}
+```
+
+- 仅 Linux，依赖 bubblewrap、Codex CLI 0.177.4、Pi 1.4.0 及与 Pi 同目录的 package.json。工作端支持 low、medium、high、xhigh。验收端另支持 off，允许的另一模型声明为 agy-cli/gemini-4-neon。超时为 1–300 秒整数。
+- 每个进程只挂自己的本地 Responses 网关端点。网关负责上游鉴权和服务商核验，需要另行提供。此构建沿用宿主披露，客户端没有通用工具。R1 的输入独立于工作稿，R2 另起进程。G3 经浏览器核验后传图，G4 另有盲复述。
+- doctor 检查本机文件、套接字和客户端版本。image_declared 表示声明，image_verified、provider_verified 保持 false。检查不发推理请求，不能证明远端可用、模型身份、视觉效果或资费。配置改变时禁止原地续跑。
+- 在仓库根运行 `python3 -B tests/paired_cli.py /绝对路径/gex-rs 4`，末尾分别用 1、2、4 测试签认次数，需要上述客户端、Node 及 ego-browser。测试仅用临时项目和本地合成响应，覆盖断线重试、过期回复、四关、截图、盲复述和旧端零调用。另跑 `cargo test --locked --workspace --features pi-runtime` 验证重启、看板锁、备份恢复和交付验真。默认构建仍须完整运行历史兼容检查。

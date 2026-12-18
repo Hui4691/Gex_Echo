@@ -84,12 +84,44 @@ fn booking_with_restarts_and_verified_delivery() {
     fs::create_dir(&home).unwrap();
     let binary =
         env::var_os("GEX_TEST_BINARY").unwrap_or_else(|| env!("CARGO_BIN_EXE_gex-rs").into());
+    #[cfg(feature = "pi-runtime")]
+    let (mut gateway, route_root) = {
+        use std::io::{BufRead, BufReader};
+        use std::process::Stdio;
+        let server = root.join("pair");
+        gex_platform::directory(&server, true).unwrap();
+        let mut child = Command::new("python3")
+            .args(["-B", "../../tests/paired_cli.py", "--serve"])
+            .arg(&server)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut ready = String::new();
+        BufReader::new(child.stdout.as_mut().unwrap())
+            .read_line(&mut ready)
+            .unwrap();
+        assert_eq!(ready.trim(), "READY");
+        (child, server)
+    };
     let call = |args: &[&str]| {
         let mut cmd = Command::new(&binary);
         cmd.current_dir(&project)
             .env_clear()
             .env("PATH", &bin)
             .env("HOME", &home);
+        #[cfg(feature = "pi-runtime")]
+        cmd.env("GEX_AGENT_ROUTES", route_root.join("agents.json"))
+            .env(
+                "PATH",
+                env::join_paths([
+                    bin.as_path(),
+                    &route_root.join("bin"),
+                    Path::new("/usr/bin"),
+                    Path::new("/bin"),
+                ])
+                .unwrap(),
+            );
         #[cfg(windows)]
         cmd.env("USERPROFILE", &home)
             .env("TEMP", &root)
@@ -98,6 +130,14 @@ fn booking_with_restarts_and_verified_delivery() {
         cmd.args(args).output().unwrap()
     };
     let run = |args: &[&str]| -> Value { serde_json::from_slice(&success(call(args))).unwrap() };
+    #[cfg(feature = "pi-runtime")]
+    assert_eq!(
+        run(&["doctor"]),
+        json!({"codex":true,"pi":true,"worker":"gpt-5.5",
+        "reviewer":"workbuddy/glm-5.3-flash","family":"glm","image_declared":true,
+        "image_verified":false,"provider_verified":false,"transport":"paired-v1"})
+    );
+    #[cfg(not(feature = "pi-runtime"))]
     assert_eq!(run(&["doctor"]), json!({"codex":true,"claude":true}));
     let config = root.join("board");
     gex_platform::directory(&config, true).unwrap();
@@ -146,6 +186,16 @@ fn booking_with_restarts_and_verified_delivery() {
         state = run(&["reply", card, &rev, "通过"]);
     }
     assert_eq!(state["state"], "CLOSED");
+    #[cfg(feature = "pi-runtime")]
+    {
+        use std::io::Write;
+        assert_eq!(
+            fs::read_to_string(root.join("responses/claude")).unwrap(),
+            "0"
+        );
+        writeln!(gateway.stdin.take().unwrap(), "finish").unwrap();
+        assert!(gateway.wait().unwrap().success());
+    }
     // Closed backup, offline inspection and restoration of the very same
     // approved versions, without touching a real project.
     let db = project.join(".gex/board.sqlite");

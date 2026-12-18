@@ -1,0 +1,328 @@
+"""Linux-only opt-in binary, real Codex and Pi processes, synthetic gateway replies.
+No provider or board connection. Use a disposable project and an empty HOME.
+"""
+
+import base64
+import hashlib
+import http.server
+import json
+import os
+import shutil
+import socketserver
+import subprocess
+import sys
+import tempfile
+import threading
+from contextlib import ExitStack
+from pathlib import Path
+
+from paired_fixture import check_doctor, emit_response
+
+
+def booking(reviews):
+    source = (
+        Path(__file__).resolve().parents[1]
+        / "crates/gex-cli/tests/fixtures/booking.json"
+    )
+    sample = json.loads(source.read_text())
+    w, r = sample["codex"], sample["claude"]
+    if reviews == 4:
+        w[0]["risk"]["track"] = "sensitive"
+    for answer in w + r:
+        if "risk" in answer:
+            answer["risk"]["count"] = reviews
+    files = w[2]["candidate"]["files"]
+    del files["demo.md"]
+    files["prototype.html"] = """<html><body id="room">
+<button data-pm="open" onclick="document.getElementById('send').hidden=false">选择时段</button>
+<button id="send" hidden data-pm="confirm" onclick="document.getElementById('result').textContent=++count===1?'预约成功':'时段已占用，请改选'">确认预约</button>
+<p id="result"></p><script>let count=0</script></body></html>"""
+    files["map.md"] = (
+        files["map.md"].replace("节点", "页面").replace("| - |", "| #room |")
+        + "\nS1: open confirm confirm"
+    )
+    need = "访客提交预约，值班员需要避免重复占用。"
+    for row in (r[1], r[3], r[5], r[8]):
+        row["additional_checks"] = []
+    for i, key in enumerate(("current", "feasibility"), 1):
+        claim = r[1]["analysis"][key]
+        need += claim
+        r[1]["additional_checks"].append(
+            {
+                "id": f"A{i}",
+                "base": "T1",
+                "claim": claim,
+                "source": "row1",
+                "quote": claim,
+                "kind": "verified",
+                "step": "核实需求出处",
+                "expected": "有明确依据",
+                "actual": "本人原文确认",
+            }
+        )
+    for gate, pos in enumerate((2, 4, 6), 1):
+        r[pos]["plan"][0]["covers"] = [f"G{g}/B1" for g in range(1, gate + 1)]
+    r[8]["handoff_checks"] = {
+        "B1": {"quote": r[7]["behavior"], "status": "match", "reason": "只接受首单"}
+    }
+    return need, w, r
+
+
+def inspect_request(role, index, request):
+    assert not request.get("tools"), [
+        t.get("name", t["type"]) for t in request["tools"]
+    ]
+    assert "NEVER_SEND_07" not in str(request)
+    content = [
+        x for m in request["input"] if m.get("role") == "user" for x in m["content"]
+    ]
+    images = [x for x in content if x["type"] == "input_image"]
+    payload = json.loads(
+        next(x["text"] for x in reversed(content) if x["type"] == "input_text")
+    )
+    if role == "worker":
+        assert payload["phase"] == "W" and payload["gate"] == index + 1
+    else:
+        assert payload["gate"] == [1, 1, 2, 2, 3, 3, 4, 4, 4][index]
+        if index in (0, 2, 4, 6):
+            assert (
+                payload["phase"] == "R1"
+                and not {"plan", "candidate", "feedback", "findings"} & payload.keys()
+            )
+            if index:
+                assert payload["prior_rules"]
+        elif index == 7:
+            assert set(payload) == {"gate", "phase", "files", "contract"}
+        else:
+            assert payload["phase"] == "R2" and payload["plan"] and payload["candidate"]
+        if index == 5:
+            (image,) = images
+            bits = base64.b64decode(image["image_url"].split(",")[1], validate=True)
+            assert (
+                hashlib.sha256(bits).hexdigest()
+                == payload["prototype_screenshot"]["sha256"]
+            )
+        else:
+            assert not images
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_POST(self):
+        server = self.server
+        try:
+            assert self.path == "/v1/responses"
+            b = self.rfile.read(int(self.headers["Content-Length"]))
+            if self.headers.get("Content-Encoding") == "zstd":
+                import compression.zstd
+
+                b = compression.zstd.decompress(b)
+            request = json.loads(b)
+            assert request["model"] == server.model
+            index = len(server.calls)
+            inspect_request(server.role, index, request)
+            server.calls.append(index)
+            print(server.role, index + 1, flush=True)
+            emit_response(self, server.model, index + 1, server.answers[index])
+        except Exception as e:
+            server.errors.append(repr(e))
+            raise
+
+
+_EXPECTED = {
+    1: (4,),
+    2: (2, 4),
+    4: (1, 2, 3, 4),
+}
+
+
+def verify_reviews(reviews, start, run, counts):
+    if type(reviews) is not int or reviews not in _EXPECTED:
+        raise ValueError("reviews must be 1, 2 or 4")
+
+    status = start()
+    assert isinstance(status, dict)
+    assert all(key in status for key in ("state", "gate", "card", "rev"))
+    card = status["card"]
+
+    for gate in _EXPECTED[reviews]:
+        assert status == run("status")
+        assert status["state"] == "HUMAN", str(status)[:360]
+        assert status["gate"] == gate
+        assert status["card"] == card
+        assert counts() == (gate, 2 * gate + (1 if gate == 4 else 0))
+
+        prior_rev = status["rev"]
+        status = run("reply", card, str(prior_rev), "通过")
+        assert status["rev"] > prior_rev
+
+    assert status["state"] == "CLOSED"
+    assert status["card"] == card
+    assert counts() == (4, 9)
+    assert run("status") == status
+    return status
+
+
+def start_with_outage(command, reviewer_socket, counts, first_gate):
+    """Temporarily disconnect the reviewer within this disposable project."""
+
+    def ok(*args):
+        rc, out, err = command(*args)
+        assert rc == 0, (args, err)
+        return json.loads(out)
+
+    with tempfile.TemporaryDirectory(dir=reviewer_socket.parent) as directory:
+        backup = Path(directory) / "paused"
+        reviewer_socket.rename(backup)
+        try:
+            blocked = ok("run")
+            assert blocked["state"] == "BLOCKED_RUNTIME", str(blocked)[:400]
+            assert blocked["gate"] == 1 and blocked["detail"] == "PI_ENDPOINT", blocked[
+                "detail"
+            ]
+            assert (
+                "Pi" in blocked["review_pause"]
+                and "Codex" not in blocked["review_pause"]
+            )
+            assert counts() == (0, 0)
+        finally:
+            if os.path.lexists(reviewer_socket):
+                raise FileExistsError(reviewer_socket)
+            backup.rename(reviewer_socket)
+
+    card, rev = blocked["card"], blocked["rev"]
+    current = ok("status")
+    assert all(
+        current[k] == blocked[k] for k in ("state", "rev", "card", "detail", "gate")
+    )
+    rc, _, err = command("reply", card, str(rev - 1), "重试")
+    assert rc != 0 and "STALE" in err, err
+    assert counts() == (0, 0)
+    final = ok("reply", card, str(rev), "重试")
+    assert final["state"] == "HUMAN" and final["gate"] == first_gate, str(final)[:400]
+    assert final["card"] == card and final["rev"] > rev
+    assert counts() == (first_gate, 2 * first_gate + (first_gate == 4))
+    print("PI_ENDPOINT recovered, stale rejected, no duplicate calls", flush=True)
+    return final
+
+
+def pair(root, binary, stack, reviews=4):
+    home = root / "home"
+    home.mkdir(mode=0o700)
+
+    tools = root / "bin"
+    tools.mkdir()
+    for key in ["codex", "pi", "ego-browser", "node"]:
+        (tools / key).symlink_to(shutil.which(key))
+    routes = root / "agents.json"
+    env = {
+        "HOME": str(home),
+        "PATH": f"{tools}:/usr/bin:/bin",
+        "GEX_AGENT_ROUTES": str(routes),
+    }
+    project = root / "demo"
+    project.mkdir()
+    config = {
+        "worker": {"model": "gpt-5.5", "thinking": "high"},
+        "reviewer": {
+            "model": "workbuddy/glm-5.3-flash",
+            "thinking": "off",
+            "timeout_secs": 90,
+            "images": True,
+        },
+    }
+    need, w, r = booking(reviews)
+    servers = {}
+    for role, name, answers in [("worker", "codex", w), ("reviewer", "pi", r)]:
+        path = str(root / (role + ".sock"))
+        server = stack.enter_context(socketserver.UnixStreamServer(path, Handler))
+        os.chmod(path, 0o600)
+        servers[role] = server
+        server.role, server.model = role, config[role]["model"]
+        server.calls, server.errors, server.answers = [], [], answers
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        stack.callback(server.shutdown)
+        config[role].update(binary=str((tools / name).resolve()), socket=path)
+
+    def save(v):
+        routes.write_text(json.dumps(v))
+        routes.chmod(0o600)
+
+    if binary is None:
+        save(config)
+        print("READY", flush=True)
+        assert sys.stdin.readline().strip() == "finish"
+        assert [len(s.calls) for s in servers.values()] == [4, 9]
+        assert all(not s.errors for s in servers.values())
+        return
+
+    def command(*args):
+        p = subprocess.run(
+            [binary, "--project", project, *args],
+            env=env,
+            check=False,
+            cwd=root,
+            capture_output=True,
+            text=True,
+            timeout=210,
+        )
+        assert not (tools / "claude.called").exists()
+        for s in servers.values():
+            assert not s.errors, s.errors
+        return p.returncode, p.stdout, p.stderr
+
+    def run(*args):
+        rc, out, err = command(*args)
+        assert not rc, (args, err)
+        return json.loads(out)
+
+    del env["GEX_AGENT_ROUTES"]
+    assert "PI_ROUTE_REQUIRED" in command("doctor")[2]
+    env["GEX_AGENT_ROUTES"] = str(routes)
+    assert "SOURCE_UNAVAILABLE" in command("doctor")[2]
+    save(config)
+    fresh = run("doctor")
+    assert not list(home.iterdir()) and not (tools / "claude").exists()
+    assert fresh["codex"] and fresh["pi"] and not fresh["provider_verified"]
+    (home / "AGENTS.md").write_text("NEVER_SEND_07")
+    sentinel = tools / "claude"
+    sentinel.write_text('#!/bin/sh\ntouch "$0.called"\nexit 1\n')
+    sentinel.chmod(0o700)
+    check_doctor(lambda: command("doctor"), config, save)
+    assert all(not s.calls for s in servers.values())
+    print("preflight verified, no inference", flush=True)
+    rc, _out, err = command("init", "--reviews", str(reviews))
+    assert not rc, err
+    st = run("new", need)
+    assert st["state"] == "WORK"
+    save(dict(config, reviewer=dict(config["reviewer"], thinking="high")))
+    assert "WRONG_DEPLOYMENT" in command("run")[2]
+    assert all(not s.calls for s in servers.values())
+    save(config)
+
+    def counts():
+        return tuple(len(s.calls) for s in servers.values())
+
+    def start():
+        return start_with_outage(
+            command, Path(config["reviewer"]["socket"]), counts, 4 // reviews
+        )
+
+    verify_reviews(reviews, start, run, counts)
+    print(f"reviews {reviews} verified", flush=True)
+    print("PASS 4 Codex + 9 Pi, G3 PNG, G4 blind handoff, CLOSED, zero legacy calls")
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise SystemExit("Paired checks require Python assertions")
+    if sys.argv[1] == "--serve":
+        with ExitStack() as stack:
+            pair(Path(sys.argv[2]), None, stack)
+    else:
+        with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
+            reviews = int(sys.argv[2]) if len(sys.argv) > 2 else 4
+            assert reviews in (1, 2, 4)
+            pair(Path(directory), Path(sys.argv[1]).resolve(), stack, reviews)

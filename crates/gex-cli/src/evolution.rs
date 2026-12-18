@@ -1,7 +1,7 @@
 use clap::Subcommand;
 use gex_learning::Evolution;
 use gex_platform::{Result, decode, read_regular};
-use gex_runtime::{Client, default_routes};
+use gex_runtime::{Client, active_routes};
 use serde_json::Value;
 use std::{
     path::{Path, PathBuf},
@@ -70,7 +70,7 @@ pub fn run(root: &Path, config: Option<PathBuf>, action: Action) -> Result<Value
     } else {
         root
     };
-    let routes = default_routes();
+    let routes = active_routes()?;
     let cancel = AtomicBool::new(false);
     let service = Evolution::open(
         root,

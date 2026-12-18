@@ -9,6 +9,9 @@ publish = false
 name = "gex-rs"
 path = "src/main.rs"
 
+[features]
+pi-runtime = ["gex-runtime/pi-runtime", "gex-storage/pi-runtime"]
+
 [dependencies]
 gex-core.workspace = true
 gex-storage.workspace = true

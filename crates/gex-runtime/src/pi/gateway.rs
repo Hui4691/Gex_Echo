@@ -24,7 +24,13 @@ pub fn gateway() -> io::Result<()> {
             });
         }
     });
-    let status = Command::new("/opt/pi/pi")
+    let program =
+        if std::env::var_os("GEX_WORKER_GATEWAY").as_deref() == Some(std::ffi::OsStr::new("1")) {
+            "/opt/codex"
+        } else {
+            "/opt/pi/pi"
+        };
+    let status = Command::new(program)
         .args(std::env::args_os().skip(2))
         .status()?;
     if !status.success() {
