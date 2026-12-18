@@ -152,6 +152,10 @@ fn booking_with_restarts_and_verified_delivery() {
     let inspected = run(&["inspect", backup.to_str().unwrap()]);
     assert_eq!(inspected["tasks"].as_array().unwrap().len(), 1);
     assert_eq!(inspected["attempts"], 4);
+    let before = sha256(&fs::read(&backup).unwrap());
+    let copy = gex_storage::shadow::Shadow::copy(&backup).unwrap();
+    assert_eq!(copy.latest("unpublished").unwrap(), None);
+    assert_eq!(sha256(&fs::read(&backup).unwrap()), before);
     {
         let mut target = rusqlite::Connection::open(&db).unwrap();
         target

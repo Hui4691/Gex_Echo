@@ -322,6 +322,7 @@ fn task_heads(db: &Connection, scope: &str) -> Checked<Vec<Value>> {
 mod lease;
 pub use lease::claim;
 
+pub mod shadow;
 pub mod workflow;
 
 impl Failure {
