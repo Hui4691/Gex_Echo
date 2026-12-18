@@ -88,3 +88,53 @@ pub(super) fn directory(
     }
     Ok((rows, more))
 }
+
+pub(super) fn valid_repo(r: &str) -> bool {
+    !r.trim().is_empty()
+        && r.len() <= 128
+        && !matches!(r, "." | "..")
+        && !r.contains(['/', '\\', ':'])
+        && !r.chars().any(char::is_control)
+}
+
+// Validate the range before resolving the ID. A bad span must neither imply
+// that the ID exists nor turn into a misleading "resource not available".
+pub(super) fn read_lines(
+    docs: &Archive,
+    item: &Value,
+    purpose: &str,
+    id: &str,
+    covered: &mut BTreeMap<String, BTreeSet<u64>>,
+    out: &mut Vec<Value>,
+) -> Result<()> {
+    let start = item["start"]
+        .as_u64()
+        .filter(|n| *n > 0)
+        .ok_or("LINE_RANGE")?;
+    let end = item["end"].as_u64().ok_or("LINE_RANGE")?;
+    if end < start || end - start >= 80 {
+        return Err("LINE_RANGE");
+    }
+    let row = lookup::open(
+        docs,
+        &json!({"verdict":"OPEN","items":[item],"purpose":purpose}),
+    )
+    .map_err(|_| DENY)?
+    .pop()
+    .ok_or(DENY)?;
+    let mut line = row["start"].as_u64().ok_or(BAD)?;
+    let end = row["end"].as_u64().ok_or(BAD)?;
+    let lines = covered.entry(id.to_owned()).or_default();
+    while line <= end {
+        if lines.contains(&line) {
+            line += 1;
+            continue;
+        }
+        let first = line;
+        while line <= end && lines.insert(line) {
+            line += 1;
+        }
+        out.extend(lookup::open(docs,&json!({"verdict":"OPEN","items":[{"id":id,"start":first,"end":line-1}],"purpose":purpose}))?);
+    }
+    Ok(())
+}

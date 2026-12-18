@@ -153,3 +153,108 @@ fn hints_are_local_optional_and_do_not_relabel_evidence() {
     assert_eq!(hits["suggestions"][0]["to"]["id"], "Y");
     assert!(r.suggest("classification", "tag", "X", "Y").is_err());
 }
+
+#[test]
+fn equal_manifests_do_not_make_cursors_portable_or_permanent() {
+    let mut a = scope("R1");
+    let mut b = scope("R1");
+    for s in [&mut a, &mut b] {
+        s.research.as_mut().unwrap().test_docs(fixture());
+    }
+    let mut left = Inquiry::new(&mut a, "same").unwrap();
+    let mut right = Inquiry::new(&mut b, "same").unwrap();
+    let mut q = json!({"purpose":"route","queries":["/booking"]});
+    let first = left.read("search_code", &q).unwrap();
+    let second = right.read("search_code", &q).unwrap();
+    assert_ne!(first["cursor"], second["cursor"]);
+    q["cursor"] = first["cursor"].clone();
+    assert_eq!(right.read("search_code", &q), Err(STALE));
+    left.cursors.values_mut().next().unwrap().2 = Instant::now();
+    assert_eq!(left.read("search_code", &q), Err(STALE));
+    for invalid in ["..", ".", "a/b", r"C:\dir", "   ", r"a\b"] {
+        assert_eq!(
+            left.read(
+                "search_code",
+                &json!({"purpose":"route","queries":["/booking"],"repo_id":invalid})
+            ),
+            Err(BAD)
+        );
+    }
+    assert_eq!(
+        left.read(
+            "search_code",
+            &json!({"purpose":"route","queries":["/booking"],"role":"W"})
+        ),
+        Err(BAD)
+    );
+}
+
+#[test]
+fn compact_keeps_machine_readable_requests_and_distinguishes_skills() {
+    let mut s = scope("R1");
+    s.payload["skills"]["first"] =
+        json!({"description":"检查同一对象的操作范围。删除要检查引用","references":["delete.md"]});
+    s.payload["skills"]["second"] =
+        json!({"description":"检查同一对象的操作范围。复制要保留来源","references":["copy.md"]});
+    let compact = s.compact(false).unwrap();
+    assert!(
+        compact["skills"]["first"][0]
+            .as_str()
+            .unwrap()
+            .contains("删除")
+    );
+    assert!(
+        compact["skills"]["second"][0]
+            .as_str()
+            .unwrap()
+            .contains("复制")
+    );
+    let prompt = compact["read_contract"].as_str().unwrap();
+    for op in ["READ", "SEARCH", "OPEN"] {
+        assert!(prompt.contains(&format!(r#""verdict":"{op}""#)));
+    }
+    assert!(prompt.contains(r#""items":[{"id":"#));
+    assert!(prompt.contains("1–5"));
+    assert_eq!(compact["skills"]["first"][1], json!(["delete.md"]));
+    assert_eq!(compact["skills"]["second"][1], json!(["copy.md"]));
+    assert_ne!(
+        compact["skills"]["first"][0],
+        compact["skills"]["second"][0]
+    );
+}
+
+#[test]
+fn invalid_line_span_can_be_repaired_without_disclosing_existence() {
+    let mut s = scope("R1");
+    s.research.as_mut().unwrap().test_docs(fixture());
+    let mut reader = Inquiry::new(&mut s, "reader").unwrap();
+    let read = |id: &str, end| json!({"purpose":"verify","items":[{"id":id,"start":1,"end":end}]});
+    for id in ["C1", "missing"] {
+        assert_eq!(
+            reader.read("read_source", &read(id, 200)),
+            Err("LINE_RANGE")
+        );
+    }
+    assert_eq!(reader.spent, 0);
+    assert!(reader.receipts.is_empty());
+    assert_eq!(
+        reader.read("read_source", &read("C1", 80)).unwrap()["hits"][0]["end"],
+        4
+    );
+    assert_eq!(reader.read("read_source", &read("missing", 80)), Err(DENY));
+}
+
+#[test]
+fn short_contract_rejects_alias_and_overflow_but_accepts_valid_shape() {
+    let mut s = scope("R1");
+    s.research.as_mut().unwrap().test_docs(fixture());
+    let mut bad = json!({"action":"SEARCH","queries":["aa","bb","cc","dd","ee","ff"],"kind":"code","items":["verify"],"purpose":"audit"});
+    assert!(s.expand(&bad).is_err());
+    bad.as_object_mut().unwrap().remove("action");
+    bad["verdict"] = json!("SEARCH");
+    bad.as_object_mut().unwrap().remove("items");
+    assert!(s.expand(&bad).is_err());
+    bad["queries"] = json!(["booking"]);
+    s.expand(&bad).unwrap();
+    assert!(s.render()["investigation"].to_string().contains("booking"));
+}

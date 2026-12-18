@@ -15,11 +15,16 @@ impl Scope {
             return Ok(view);
         }
         if let Some(skills) = view["skills"].as_object_mut() {
-            let mut triggers = Set::new();
+            let mut triggers = BTreeMap::new();
+            for entry in skills.values() {
+                let hint = text(&entry["description"])?;
+                let first = hint.split(['。', '，', '；']).next().unwrap_or(hint);
+                *triggers.entry(first.to_owned()).or_insert(0) += 1;
+            }
             for (_, entry) in skills {
                 let hint = text(&entry["description"])?;
                 let first = hint.split(['。', '，', '；']).next().unwrap_or(hint);
-                let trigger = if first.chars().count() >= 8 && triggers.insert(first.to_owned()) {
+                let trigger = if first.chars().count() >= 8 && triggers.get(first) == Some(&1) {
                     first
                 } else {
                     hint
@@ -34,7 +39,7 @@ impl Scope {
         } else {
             let n = self.limit().saturating_sub(self.reads);
             json!(format!(
-                "余{n}轮。仅回JSON。READ ids可加full合读。SEARCH queries(1–5词) kind(all/wiki/code)可带items。OPEN items(≤8)用技能或技能/引用id，原文加start,end(≤80行)。均写purpose。材料足够提交。"
+                r#"余{n}轮。补读仅回一种 JSON。目录 {{"verdict":"READ","ids":["实际ID"]}} 可加 "full":true 合读。查证 {{"verdict":"SEARCH","queries":["词"],"kind":"all","purpose":"目的"}} 限1–5词，kind选all/wiki/code，可带items。原文 {{"verdict":"OPEN","items":[{{"id":"C1","start":1,"end":30}},{{"id":"技能名"}},{{"id":"技能名/引用名"}}],"purpose":"目的"}}。每批≤8项，每段≤80行，摘录不替代原文。相关项合批，勿重复，足够即按合同提交。"#
             ))
         };
         Ok(view)
@@ -47,7 +52,7 @@ pub struct Inquiry<'a> {
     revoked: bool,
     ranges: BTreeMap<String, BTreeSet<u64>>,
     binding: String,
-    cursors: BTreeMap<String, (String, usize)>,
+    cursors: BTreeMap<String, (String, usize, Instant)>,
     seen: Set,
     misses: BTreeMap<String, u8>,
     pub receipts: Vec<Value>,
@@ -141,7 +146,7 @@ impl<'a> Inquiry<'a> {
             return Err(LIMIT);
         }
         let purpose = text(&args["purpose"])?;
-        if purpose.chars().count() > 256 {
+        if purpose.trim().is_empty() || purpose.chars().count() > 256 {
             return Err(BAD);
         }
         let query = hash(&json!([
@@ -157,7 +162,7 @@ impl<'a> Inquiry<'a> {
             Some(v) => {
                 self.cursors
                     .get(v.as_str().ok_or(BAD)?)
-                    .filter(|(k, _)| k == &query)
+                    .filter(|(k, _, deadline)| k == &query && start < *deadline)
                     .ok_or(STALE)?
                     .1
             }
@@ -184,8 +189,11 @@ impl<'a> Inquiry<'a> {
                 } else {
                     args.get("kind").map_or(Ok("wiki"), text)?
                 };
-                let repo = args.get("repo_id").map(text).transpose()?;
-                if repo.is_some_and(|r| r.contains('/') || r.len() > 128) {
+                let repo = args
+                    .get("repo_id")
+                    .map(|value| value.as_str().ok_or(BAD))
+                    .transpose()?;
+                if repo.is_some_and(|r| !valid_repo(r)) {
                     return Err(BAD);
                 }
                 let q = json!({"verdict":"SEARCH","queries":args["queries"],"purpose":purpose,"kind":kind});
@@ -212,7 +220,7 @@ impl<'a> Inquiry<'a> {
                 let mut covered = self.ranges.clone();
                 for item in items {
                     let id = text(&item["id"])?;
-                    if id.chars().count() > 128 {
+                    if id.trim().is_empty() || id.chars().count() > 128 {
                         return Err(BAD);
                     }
                     if name == "read_skill" {
@@ -234,27 +242,7 @@ impl<'a> Inquiry<'a> {
                           _=>return Err(BAD)
                         }
                     } else if fields(item, &["id", "start", "end"]) {
-                        let row = lookup::open(
-                            docs,
-                            &json!({"verdict":"OPEN","items":[item],"purpose":purpose}),
-                        )
-                        .map_err(|_| DENY)?
-                        .pop()
-                        .ok_or(DENY)?;
-                        let mut line = row["start"].as_u64().ok_or(BAD)?;
-                        let end = row["end"].as_u64().ok_or(BAD)?;
-                        let lines = covered.entry(id.to_owned()).or_default();
-                        while line <= end {
-                            if lines.contains(&line) {
-                                line += 1;
-                                continue;
-                            }
-                            let first = line;
-                            while line <= end && lines.insert(line) {
-                                line += 1;
-                            }
-                            out.extend(lookup::open(docs,&json!({"verdict":"OPEN","items":[{"id":id,"start":first,"end":line-1}],"purpose":purpose}))?);
-                        }
+                        sources::read_lines(docs, item, purpose, id, &mut covered, &mut out)?;
                     } else if fields(item, &["id"]) {
                         let mut next = Some(id);
                         while let Some(key) = next {
@@ -360,8 +348,19 @@ impl<'a> Inquiry<'a> {
         }
         if more || limited && name.starts_with("search_") {
             let next = offset + if limited { 0 } else { 2 };
-            let cursor = hash(&json!([self.binding, query, next, self.calls]))?;
-            self.cursors.insert(cursor.clone(), (query.clone(), next));
+            // Two connections may have the same prompt, role and call number.
+            // Only the connection that minted this handle may use it.
+            let mut nonce = [0u8; 24];
+            getrandom::fill(&mut nonce).map_err(|_| "NO_ENTROPY")?;
+            let cursor = sha256(&nonce);
+            self.cursors.insert(
+                cursor.clone(),
+                (
+                    query.clone(),
+                    next,
+                    start + std::time::Duration::from_secs(600),
+                ),
+            );
             out["cursor"] = json!(cursor);
         }
         let mut row = json!({"binding":self.binding,"phase":self.scope.base["phase"],"scope":self.scope.pins["library"],"tool":name,"purpose":purpose,"query_hash":query,"rank":RANK,"sources":refs,
@@ -375,6 +374,6 @@ impl<'a> Inquiry<'a> {
     }
 }
 mod sources;
-use sources::{closure, directory};
+use sources::{closure, directory, valid_repo};
 #[cfg(test)]
 mod tests;

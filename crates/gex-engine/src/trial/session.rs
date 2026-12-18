@@ -110,6 +110,7 @@ impl Trial<'_> {
                 }
                 match inquiry.read(name, args) {
                     Ok(r) => r,
+                    Err("LINE_RANGE") => json!({"error":"LINE_RANGE","min_start":1,"max_lines":80}),
                     Err(code @ ("NO_NEW" | "STALE" | "BAD_REQUEST" | "NOT_AVAILABLE")) => {
                         json!({"error":code})
                     }

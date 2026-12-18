@@ -40,7 +40,14 @@ fn schema(name: &str, phase: &str) -> Value {
             json!(["submission_id", "kind", "payload", "evidence_refs"])
         }
     };
-    json!({"name":name,"description":name,"inputSchema":{"type":"object","properties":properties,"required":required,"additionalProperties":false}})
+    let description = match name {
+        "read_source" => "冻结原文。每项 id，或 id 加 start 和 end（含首尾，最多80行）。",
+        "submit_gate" => {
+            "只暂存当前阶段候选。evidence_refs 仅用本阶段有内容的 evidence_ref，最终原样返回 receipt 对象。"
+        }
+        _ => name,
+    };
+    json!({"name":name,"description":description,"inputSchema":{"type":"object","properties":properties,"required":required,"additionalProperties":false}})
 }
 impl ServerHandler for Snapshot {
     fn get_info(&self) -> ServerConfig {
