@@ -284,6 +284,7 @@ impl<'a> Inquiry<'a> {
         let mut refs = vec![];
         let mut bytes = 0;
         let mut limited = false;
+        let mut cost = sources::SkillCost::default();
         let mut add = Set::new();
         let more = window.more;
         let empty = candidates.is_empty() && !window.matched;
@@ -293,8 +294,14 @@ impl<'a> Inquiry<'a> {
                 continue;
             }
             let size = hit.to_string().len();
-            if self.spent + bytes + size > lookup::BYTES {
+            if name == "read_skill" {
+                cost.include(&hit, size);
+            }
+            if limited || self.spent + bytes + size > lookup::BYTES {
                 limited = true;
+                if name == "read_skill" {
+                    continue;
+                }
                 break;
             }
             bytes += size;
@@ -352,6 +359,9 @@ impl<'a> Inquiry<'a> {
                 self.spent += size;
                 out["remaining"] = json!(lookup::BYTES - self.spent);
             }
+        }
+        if limited && name == "read_skill" {
+            cost.report(&mut out);
         }
         if self.calls >= 8 {
             out["warning"] = json!("调用接近上限，保留提交与未决缺口。")

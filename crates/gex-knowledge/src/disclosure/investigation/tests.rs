@@ -353,3 +353,36 @@ fn no_progress_on_rejected_page_and_no_cross_query_loss() {
     assert_eq!(another["hits"][0]["id"], "C3");
     assert_eq!(another["outcome"], "END");
 }
+
+#[test]
+fn skill_budget_reports_atomic_cost_and_blocks_incomplete_evidence() {
+    let mut s = scope("R1");
+    s.research.as_mut().unwrap().test_docs(fixture());
+    let mut r = Inquiry::new(&mut s, "budget").unwrap();
+    let read =
+        |level| json!({"purpose":"verify","items":[{"id":"installed:verify","level":level}]});
+    let index = r.read("read_skill", &read("L1")).unwrap();
+    let n = index["hits"][0]["text"]["l2_bytes"].as_u64().unwrap() as usize;
+    assert!(n > 1);
+    r.spent = lookup::BYTES - n + 1;
+    let missing = r.read("read_skill", &read("L2")).unwrap();
+    assert_eq!(missing["outcome"], LIMIT);
+    assert_eq!(missing["required_bytes"], n);
+    assert_eq!(missing["unread"], json!(["verify", "verify/rules.md"]));
+    assert!(missing["hits"].as_array().unwrap().is_empty());
+    assert_eq!(r.missing.len(), 2);
+    assert_eq!(r.receipts.last().unwrap()["bytes"], 0);
+    assert_eq!(missing["remaining"], n - 1);
+    let mut s = scope("R1");
+    s.research.as_mut().unwrap().test_docs(fixture());
+    let mut r = Inquiry::new(&mut s, "exact").unwrap();
+    r.spent = lookup::BYTES - n;
+    let all = r.read("read_skill", &read("L2")).unwrap();
+    assert_eq!(all["hits"].as_array().unwrap().len(), 2);
+    assert_eq!(all["remaining"], 0);
+    assert!(r.missing.is_empty());
+    assert_eq!(
+        r.read("read_skill", &read("L2")).unwrap()["outcome"],
+        "NO_NEW"
+    );
+}

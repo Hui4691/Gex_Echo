@@ -156,6 +156,9 @@ pub(super) fn skill_group(docs: &Archive, key: &str, meta: &Value) -> Result<Vec
 pub(super) fn skill_index(docs: &Archive, key: &str, meta: &Value) -> Result<Value> {
     let group = skill_group(docs, key, meta)?;
     let mut index = meta.clone();
+    // Same serialized hit size charged by Inquiry. The full cost stays
+    // stable across repeat reads and is independent of prior receipts.
+    index["l2_bytes"] = json!(group.iter().map(|hit| hit.to_string().len()).sum::<usize>());
     let mut links = vec![];
     for source in group {
         let name = text(&source["id"])?;
@@ -173,4 +176,26 @@ pub(super) fn skill_index(docs: &Archive, key: &str, meta: &Value) -> Result<Val
     }
     index["routing"] = json!(links);
     Ok(index)
+}
+
+/// A limited batch releases no partial hits. Bound the diagnostic too.
+#[derive(Default)]
+pub(super) struct SkillCost {
+    bytes: usize,
+    count: usize,
+    ids: Vec<Value>,
+}
+impl SkillCost {
+    pub(super) fn include(&mut self, hit: &Value, size: usize) {
+        self.bytes += size;
+        self.count += 1;
+        if self.ids.len() < 8 {
+            self.ids.push(hit["id"].clone());
+        }
+    }
+    pub(super) fn report(self, out: &mut Value) {
+        out["required_bytes"] = json!(self.bytes);
+        out["unread_count"] = json!(self.count);
+        out["unread"] = json!(self.ids);
+    }
 }
