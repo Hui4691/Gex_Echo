@@ -84,6 +84,16 @@ pub fn migrate(flow: &Workflow, routes: Value) -> Result<Workflow> {
             assert_eq!(after, before);
             assert_eq!(events, flow.events("local", task, 0)?);
         } else {
+            if before["gate"] == 2 {
+                let rev = before["rev"].as_i64().ok_or("REV")?;
+                flow.require_notice("mc_sample", task, rev)?;
+                assert_eq!(
+                    copy.require_notice("mc_sample", task, rev)
+                        .unwrap_err()
+                        .code(),
+                    "STALE"
+                );
+            }
             assert_eq!(after["state"], "PLAN");
             assert_eq!(after["candidate"], before["candidate"]);
             let stale = Reply {
@@ -99,4 +109,62 @@ pub fn migrate(flow: &Workflow, routes: Value) -> Result<Workflow> {
         }
     }
     Ok(copy)
+}
+
+// A synthetic historic client could leave an unsigned challenge and a read-back
+// notice. Seed only the disposable pre-cutover image, before its supervisor pin.
+pub fn legacy_notice(bytes: &[u8], state: &Value) -> Result<Vec<u8>> {
+    let mut db = rusqlite::Connection::open_in_memory()?;
+    db.deserialize_read_exact(rusqlite::MAIN_DB, bytes, bytes.len(), true)?;
+    let mut copy = rusqlite::Connection::open_in_memory()?;
+    rusqlite::backup::Backup::new(&db, &mut copy)?.run_to_completion(
+        128,
+        std::time::Duration::from_millis(1),
+        None,
+    )?;
+    copy.execute_batch(include_str!("../../../../gex_echo/board.sql"))?;
+    copy.execute_batch(include_str!("../../../../gex_echo/multica.sql"))?;
+    let task = state["task_id"].as_str().ok_or("TASK")?;
+    let rev = state["rev"].as_i64().ok_or("REV")?;
+    copy.execute("INSERT INTO board_link(card,task,pane,original,rendered,notified) VALUES('mc_sample',?,'multica:sample','sample',?,?)",rusqlite::params![task,rev,rev])?;
+    copy.execute(
+        "INSERT INTO mc_notice VALUES('mc_sample',?,'old-comment','old-signature')",
+        [rev],
+    )?;
+    assert_eq!(copy.execute("INSERT INTO challenge SELECT 'pending',task,gen,rev+1,2147483647,'pending-packet','APPROVE','[]','' FROM attempt WHERE task=? AND head=1 AND state='HUMAN'",[task])?,1);
+    Ok(copy.serialize(rusqlite::MAIN_DB)?.to_vec())
+}
+
+pub fn new_notice(flow: &Workflow, state: &Value, previous: i64) -> Result<()> {
+    let task = state["task_id"].as_str().ok_or("TASK")?;
+    let rev = state["rev"].as_i64().ok_or("REV")?;
+    assert!(rev > previous);
+    flow.rendered("mc_sample", task, rev, "sample", || Ok(()))?;
+    assert_eq!(
+        flow.require_notice("mc_sample", task, rev)
+            .unwrap_err()
+            .code(),
+        "NOT_NOTIFIED"
+    );
+    for _ in 0..2 {
+        flow.delivered(
+            "mc_sample",
+            "multica:sample",
+            rev,
+            Some(("new-comment".into(), "new-signature".into())),
+            false,
+        )?;
+        flow.require_notice("mc_sample", task, rev)?;
+    }
+    assert_eq!(
+        flow.require_notice("mc_sample", task, previous)
+            .unwrap_err()
+            .code(),
+        "STALE"
+    );
+    assert_eq!(
+        flow.notice("mc_sample", previous)?,
+        Some(("old-comment".into(), "old-signature".into()))
+    );
+    Ok(())
 }

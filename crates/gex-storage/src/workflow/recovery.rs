@@ -178,6 +178,21 @@ impl Workflow {
             "UPDATE task SET paused=NULL WHERE id=? AND paused='BLOCKED_RUNTIME'",
             [task],
         )?;
+        // Invalidate the channel's active acknowledgement in the same transaction
+        // as the old generation. Keep mc_notice and signed history for audit.
+        if self.db.table_exists(Some("main"), "board_link")? {
+            ensure(
+                !self
+                    .db
+                    .prepare("SELECT 1 FROM board_link WHERE task=? AND settled<>0")?
+                    .exists([task])?,
+                "STALE",
+            )?;
+            self.db.execute(
+                "UPDATE board_link SET rendered=NULL,notified=NULL WHERE task=?",
+                [task],
+            )?;
+        }
         self.begin(task, old.gate, old.input()?, old.retries, None)?;
         let mut fresh = self.active(task)?;
         ensure(fresh.state == "WORK", "BAD_CHAIN")?;

@@ -32,6 +32,14 @@ pub(super) fn approved(flow: &Workflow, state: &Value) -> Result<String, Box<dyn
 
 pub fn save(label: &str, flow: &Workflow, original: &Value) -> Outcome {
     let (bytes, receipt) = flow.checkpoint_lab()?;
+    let (bytes, receipt) = if label == "old" && super::batch::enabled() {
+        let seeded = super::batch::legacy_notice(&bytes, original)?;
+        let mut updated = receipt;
+        updated["image"] = json!(gex_core::sha256(&seeded));
+        (seeded, updated)
+    } else {
+        (bytes, receipt)
+    };
     let mut header = json!({"label":label,"receipt":receipt,"task":original["task_id"],"gen":original["generation"],
         "rev":original["rev"],"candidate":original["candidate"],"state":flow.status("local", original["task_id"].as_str().ok_or("TASK")?)?});
     let root = env::current_dir()?;
@@ -200,6 +208,7 @@ pub fn resume(
     let reviewed = engine.step(task)?;
     assert_eq!(reviewed["state"], "HUMAN");
     if super::batch::enabled() {
+        super::batch::new_notice(&flow, &reviewed, header["rev"].as_i64().ok_or("REV")?)?;
         let other = flow.lookup("local", "mixed3")?;
         let id = other["task_id"].as_str().ok_or("TASK")?;
         assert_eq!(other["state"], "PLAN");
