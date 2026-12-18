@@ -32,8 +32,32 @@ pub fn version() -> String {
     )
 }
 
+/// A projection-local reference is only meaningful in this invocation.
+/// Keep the full canonical gate keys on the sealed plan and verify all of them.
+pub fn expand_refs(ctx: &Value, items: &mut Value) -> Result<()> {
+    let groups = gex_knowledge::disclosure::review_groups(ctx)?;
+    let groups = groups.as_array().ok_or("BAD_CHAIN")?;
+    for row in items
+        .as_array_mut()
+        .filter(|v| v.len() <= 100)
+        .ok_or("PLAN")?
+    {
+        if let Some(alias) = row["covers"].as_str() {
+            let resolved = groups
+                .iter()
+                .find(|g| g["ref"] == alias)
+                .ok_or("BAD_UPSTREAM")?;
+            if row["source"] != resolved["rule"]["source"] {
+                return Err("PLAN");
+            }
+            row["covers"] = resolved["covers"].clone();
+        }
+    }
+    Ok(())
+}
+
 pub fn plan(ctx: &Value, items: &Value) -> Result<()> {
-    let mut needed = BTreeSet::new();
+    let mut needed = std::collections::BTreeMap::new();
     for (i, rules) in ctx["prior_rules"]
         .as_array()
         .ok_or("BAD_CHAIN")?
@@ -41,7 +65,7 @@ pub fn plan(ctx: &Value, items: &Value) -> Result<()> {
         .enumerate()
     {
         for r in rules.as_array().ok_or("BAD_CHAIN")? {
-            needed.insert(format!("G{}/{}", i + 1, ident(&r["id"])?));
+            needed.insert(format!("G{}/{}", i + 1, ident(&r["id"])?), &r["source"]);
         }
     }
     let mut seen = BTreeSet::new();
@@ -49,14 +73,14 @@ pub fn plan(ctx: &Value, items: &Value) -> Result<()> {
         if let Some(covers) = row.get("covers") {
             for id in covers.as_array().ok_or("BAD_UPSTREAM")? {
                 let k = text(id)?;
-                if !needed.contains(k) {
+                if needed.get(k).copied() != Some(&row["source"]) {
                     return Err("BAD_UPSTREAM");
                 }
                 seen.insert(k.to_string());
             }
         }
     }
-    if needed != seen {
+    if needed.keys().ne(seen.iter()) {
         return Err("INCOMPLETE_UPSTREAM");
     }
     Ok(())

@@ -20,7 +20,8 @@ pub fn grouped(ctx: &Value) -> Result<Value> {
             let index = *by_rule
                 .entry((approved, rule.to_string()))
                 .or_insert_with(|| {
-                    output.push(json!({"covers":[],"approved":approved,"rule":rule}));
+                    let alias = format!("U{}", output.len() + 1);
+                    output.push(json!({"ref":alias,"covers":[],"approved":approved,"rule":rule}));
                     output.len() - 1
                 });
             output[index]["covers"]

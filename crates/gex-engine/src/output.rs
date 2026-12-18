@@ -192,7 +192,7 @@ fn reviewer(ctx: &Value, mut answer: Value, mut keys: Vec<&str>) -> Result<(Valu
     Ok((answer, vec![]))
 }
 
-pub(super) fn check(ctx: &Value, answer: Value) -> Result<(Value, Vec<Value>)> {
+pub(super) fn check(ctx: &Value, mut answer: Value) -> Result<(Value, Vec<Value>)> {
     let phase = text(&ctx["phase"])?;
     let v2 = ctx["workflow"] == "v2";
     let mut keys = vec!["verdict"];
@@ -235,6 +235,9 @@ pub(super) fn check(ctx: &Value, answer: Value) -> Result<(Value, Vec<Value>)> {
                 "R1" => {
                     keys.push("plan");
                     exact(&answer, &keys)?;
+                    if ctx["assured"] == true && ctx["gate"] != 1 {
+                        assurance::expand_refs(ctx, &mut answer["plan"])?;
+                    }
                     checks::plan(&answer["plan"], ctx)?;
                     if ctx["assured"] == true {
                         assurance::plan(ctx, &answer["plan"])?;

@@ -134,3 +134,28 @@ fn scope_references_are_not_rule_ids() {
         "INCOMPLETE_UPSTREAM"
     );
 }
+
+#[test]
+fn grouped_reference_is_bound_to_approved_source_and_keeps_exact_coverage() {
+    let rule = json!({"id":"B1","source":"row1","behavior":"one booking","test":"overlap"});
+    let mut ctx =
+        json!({"gate":3,"assured":true,"prior_rules":[[rule],[rule]],"prior_approved":[true,true]});
+    let original = json!([{"source":"row1","covers":"U1"}]);
+    let mut p = original.clone();
+    expand_refs(&ctx, &mut p).unwrap();
+    assert_eq!(p[0]["covers"], json!(["G1/B1", "G2/B1"]));
+    plan(&ctx, &p).unwrap();
+    ctx["prior_approved"][1] = json!(false);
+    let mut p = original.clone();
+    expand_refs(&ctx, &mut p).unwrap();
+    assert_eq!(plan(&ctx, &p), Err("INCOMPLETE_UPSTREAM"));
+    p[0]["source"] = json!("row2");
+    assert_eq!(plan(&ctx, &p), Err("BAD_UPSTREAM"));
+    p[0]["covers"] = json!("U2");
+    assert_eq!(expand_refs(&ctx, &mut p), Err("PLAN"));
+    for key in ["U0", "U99", "G2/B1", "B1"] {
+        let mut bad = original.clone();
+        bad[0]["covers"] = json!(key);
+        assert_eq!(expand_refs(&ctx, &mut bad), Err("BAD_UPSTREAM"));
+    }
+}
