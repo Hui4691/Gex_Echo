@@ -73,6 +73,18 @@ impl Workflow {
             result["trial_g2"] = json!(trial);
             result["review_gates"] = json!([]);
             result["risk"] = body["review"].clone();
+            if a.gate == 1
+                && state == "HUMAN"
+                && !trial
+                && ["W", "R1", "R2"]
+                    .iter()
+                    .any(|role| body[role]["risk"].get("track").is_some())
+            {
+                use gex_core::workflow::routing::{Policy, shadow};
+                let mut projection = body.clone();
+                projection["entries"] = object(&self.db, &self.version(task)?)?["entries"].clone();
+                result["route_preview"] = shadow(&projection, Policy::Legacy);
+            }
             let revision: Option<String> = self
                 .db
                 .query_row(

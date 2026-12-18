@@ -20,6 +20,7 @@ def prepare(root, fixture):
     state.mkdir()
     (state / "codex").write_text("0")
     w = fixture["codex"]
+    w[0]["risk"]["track"]="sensitive"
     files = w[2]["candidate"]["files"]
     del files["demo.md"]
     files["prototype.html"] = """<html><body id="room"><button data-pm="open" onclick="document.getElementById('send').hidden=false">选择</button>

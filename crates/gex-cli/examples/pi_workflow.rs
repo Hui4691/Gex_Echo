@@ -94,6 +94,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         let st = flow.status("local", task)?;
+        if gate == 1 {
+            assert_eq!(st["route_preview"]["simulation"], true);
+            assert_eq!(st["route_preview"]["route"]["track"], "standard");
+            assert_eq!(st["review_count"], 4);
+        }
         let next = flow.reply(
             &Reply {
                 actor: "local",

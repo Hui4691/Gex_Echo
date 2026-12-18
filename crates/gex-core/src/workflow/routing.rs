@@ -1,0 +1,201 @@
+//! Shared by both entrances. No workflow writes, notifications or owner decisions.
+//! Shadow results are derived from evidence and never reduce a live review floor.
+use super::*;
+use crate::{
+    checks::{ident, text},
+    digest,
+};
+use std::collections::BTreeSet;
+type Result<T> = std::result::Result<T, &'static str>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Policy {
+    Legacy,
+    FinalOnly,
+    Both,
+    RequireAllGates,
+}
+
+fn split(r: &Value) -> Option<BTreeSet<&str>> {
+    let ids = r["items"].as_array()?;
+    let unique = ids
+        .iter()
+        .map(|v| text(v).ok().map(str::trim))
+        .collect::<Option<BTreeSet<_>>>()?;
+    (unique.len() == ids.len() && unique.len() > 1).then_some(unique)
+}
+/// The plan and draft come from independently frozen calls, never a W vote
+/// copied into the review prompt. Uncertain or conflicting opinions are costly.
+pub fn shadow(body: &Value, policy: Policy) -> Value {
+    let w = &body["W"]["risk"];
+    let plan = &body["R1"]["risk"];
+    let check = &body["R2"]["risk"];
+    let veto = !check.is_null()
+        && (Reviews::risk(check) != Reviews::Final
+            || !matches!(check.get("track"), None | Some(Value::String(_)))
+            || check.get("track").is_some_and(|v| v != "local"));
+    let high = Reviews::Final.required(1, body) == Reviews::Each
+        || [w, plan, check].iter().any(|r| r["track"] == "sensitive");
+    let result = if !veto
+        && w["track"] == "mixed"
+        && plan["track"] == "mixed"
+        && split(w).is_some_and(|items| {
+            items.iter().all(|s| {
+                body["entries"].as_object().is_some_and(|e| {
+                    e.values()
+                        .any(|v| v.as_str().is_some_and(|t| t.contains(*s)))
+                })
+            })
+        })
+        && split(w) == split(plan)
+    {
+        json!({"track":"separate","items":w["items"],"requires_owner":true})
+    } else if w["track"] == "coupled" || plan["track"] == "coupled" {
+        json!({"track":"parent","split_after":"approved_G1"})
+    } else if policy != Policy::RequireAllGates
+        && !veto
+        && body["W"]["disposition"] == "proceed"
+        && body["R2"]["disposition"] == "proceed"
+        && ["W", "R1", "R2"]
+            .iter()
+            .all(|p| body[p]["verdict"] == "PASS")
+        && [w, plan].iter().all(|r| {
+            Reviews::risk(r) == Reviews::Final
+                && r["track"] == "local"
+                && text(&r["boundary"]).is_ok()
+                && text(&r["rollback"]).is_ok()
+        })
+        && body["W"]["changes"]
+            .as_object()
+            .is_some_and(|m| m.is_empty())
+        && body["W"]
+            .get("qualifications")
+            .is_none_or(|v| v.as_array().is_some_and(Vec::is_empty))
+    {
+        json!({"track":"fast","stops":if policy==Policy::Both {json!(["F1","F2"])} else {json!(["F2"])},"requires_opt_in":policy==Policy::Legacy})
+    } else {
+        json!({"track":"standard","review_veto":veto,"force_each":high || policy==Policy::RequireAllGates})
+    };
+    json!({"simulation":true,"route":result})
+}
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum State {
+    F1,
+    F1Confirmation,
+    F2,
+    F2Confirmation,
+    Delivered,
+    Standard(u8),
+    ScopeDecision,
+}
+pub struct FastLab {
+    state: State,
+    policy: Policy,
+    standard: Reviews,
+    version: String,
+    history: Vec<Value>,
+}
+
+impl FastLab {
+    pub fn open(body: &Value, policy: Policy, standard: Reviews) -> Result<Self> {
+        if !matches!(policy, Policy::FinalOnly | Policy::Both)
+            || shadow(body, policy)["route"]["track"] != "fast"
+        {
+            return Err("STANDARD_REQUIRED");
+        }
+        Ok(Self {
+            state: State::F1,
+            policy,
+            standard,
+            version: digest(body).map_err(|_| "BAD_SOURCE")?,
+            history: vec![],
+        })
+    }
+    pub fn state(&self) -> State {
+        self.state
+    }
+    pub fn pin(&self) -> &str {
+        &self.version
+    }
+    pub fn standard(&self) -> Reviews {
+        self.standard
+    }
+    /// Each record includes the full immutable output and the previous revision.
+    fn record(&mut self, next: State, body: &Value) -> Result<()> {
+        let event = json!({"from":format!("{:?}",self.state),"to":format!("{next:?}"),"previous":self.version,"body":body});
+        self.version = digest(&event).map_err(|_| "BAD_SOURCE")?;
+        self.history.push(event);
+        self.state = next;
+        Ok(())
+    }
+    pub fn submit(&mut self, pin: &str, packet: &Value) -> Result<()> {
+        if pin != self.pin() || !matches!(self.state, State::F1 | State::F2) {
+            return Err("STALE");
+        }
+        let first = self.state == State::F1;
+        let w = &packet["draft"];
+        let r = &packet["review"];
+        if w["scope_changed"] == true || r["scope_changed"] == true {
+            return self.record(State::ScopeDecision, packet);
+        }
+        if text(&r["reason"]).is_err()
+            || text(&r["plan"]).is_err()
+            || text(&r["observation"]).is_err()
+            || r["draft"] != digest(w).map_err(|_| "BAD_SOURCE")?
+        {
+            return Err("UNBOUND_REVIEW");
+        }
+        if w["impact"] != "local" || r["impact"] != "local" || r["verdict"] != "PASS" {
+            // Only a separately signed standard G1 can ever move the restart past G1.
+            self.record(State::Standard(1), packet)?;
+            self.standard = Reviews::Each;
+            return Ok(());
+        }
+        let fields: &[&str] = if first {
+            &["current", "goal", "change", "boundary", "risk", "rollback"]
+        } else {
+            &[
+                "before",
+                "after",
+                "design",
+                "verification",
+                "adjacent",
+                "prd",
+                "delivery",
+            ]
+        };
+        for key in fields {
+            text(&w[key])?;
+        }
+        if !w["evidence"]
+            .as_array()
+            .is_some_and(|a| !a.is_empty() && a.iter().all(|v| ident(v).is_ok()))
+        {
+            return Err("NO_EVIDENCE");
+        }
+        self.record(
+            match (first, self.policy) {
+                (true, Policy::Both) => State::F1Confirmation,
+                (true, _) => State::F2,
+                _ => State::F2Confirmation,
+            },
+            packet,
+        )
+    }
+    pub fn owner(&mut self, pin: &str, record: &str) -> Result<()> {
+        if pin != self.pin() || record.trim().is_empty() {
+            return Err("STALE");
+        }
+        let next = match self.state {
+            State::F1Confirmation => State::F2,
+            State::F2Confirmation => State::Delivered,
+            State::ScopeDecision => State::Standard(1),
+            _ => return Err("NO_CONFIRMATION"),
+        };
+        self.record(next, &json!({"simulation_owner_receipt":record}))
+    }
+}
+
+#[cfg(test)]
+mod tests;

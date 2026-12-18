@@ -128,3 +128,7 @@ In the G1 inquiry, L1 verifies the same root and dependency closure as L2. Its r
 ### Review recovery lab
 
 Only a disposable in-memory copy of offline/review with a fixture Pi route may reset an unsigned review. Validate before copying, preserve the approved chain and original W evidence, restart at the earliest unsigned gate with a new generation and a fresh blind plan. Reject stale replies. Rerun browser capture for G3. A closed packet is read only. The lab does not switch deployed routes or migrate a live account.
+
+### G0 comparison mode
+
+For a reviewed first gate, risk.track from existing W and R1 calls can produce route_preview on the owner status. No extra model call is made. Both entrances keep their original reviews floor. Mixed items require matching independent references and owner approval before creation. Coupled work requires a parent analysis. An independent veto or missing local boundaries blocks the fast route. FastLab only exercises F1/F2 on synthetic packets. Its simulated confirmations are never workflow signatures.
