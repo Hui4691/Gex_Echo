@@ -1,13 +1,54 @@
 //! Shared ranking for legacy SEARCH and scoped cursor pages.
 use super::*;
 
+/// Independent positions for each term in one kind and repository scope.
+/// Lookahead never consumes the next unseen result. The historical all-kinds
+/// search uses the original first two per kind, without deduplication.
+#[derive(Default)]
+pub(in crate::disclosure) struct Window {
+    pub offsets: [usize; 5],
+    pub more: bool,
+    pub matched: bool,
+    pub seen: Option<Set>,
+}
+impl Window {
+    pub fn collect(
+        &mut self,
+        term: usize,
+        items: impl Iterator<Item = Value>,
+        out: &mut Vec<Value>,
+    ) -> Result<()> {
+        let mut count = 0;
+        for item in items.skip(self.offsets[term]) {
+            self.matched = true;
+            if let Some(seen) = &mut self.seen {
+                let key = hash(&item)?;
+                if seen.contains(&key) {
+                    self.offsets[term] += 1;
+                    continue;
+                }
+                if count == 2 {
+                    self.more = true;
+                    break;
+                }
+                self.offsets[term] += 1;
+                seen.insert(key);
+            } else if count == 2 {
+                break;
+            }
+            count += 1;
+            out.push(item);
+        }
+        Ok(())
+    }
+}
+
 pub(in crate::disclosure) fn page(
     docs: &Archive,
     q: &Value,
-    offset: usize,
+    window: &mut Window,
     repo: Option<&str>,
-) -> Result<(Vec<Value>, bool)> {
-    let mut more = false;
+) -> Result<Vec<Value>> {
     if !fields(q, &["verdict", "queries", "kind", "purpose"])
         || !matches!(q["kind"].as_str(), Some("all" | "wiki" | "code"))
     {
@@ -23,7 +64,7 @@ pub(in crate::disclosure) fn page(
         .filter(|(_, d)| d["kind"] == "code")
         .filter_map(|(id, d)| Some((d["path"].as_str()?, id)))
         .collect();
-    for query in queries {
+    for (i, query) in queries.iter().enumerate() {
         let term = text(query)?.trim().to_ascii_lowercase();
         if !(2..=128).contains(&term.chars().count()) {
             return Err(BAD);
@@ -54,13 +95,11 @@ pub(in crate::disclosure) fn page(
                     continue;
                 }
                 let score = usize::from(exact) * 100 + usize::from(name) * 15 + count;
-                ranked.push((std::cmp::Reverse(score), id));
+                ranked.push((std::cmp::Reverse(score), id, body));
             }
             ranked.sort_unstable();
-            more |= ranked.len() > offset + 2;
-            for (_, id) in ranked.into_iter().skip(offset).take(2) {
+            let hits = ranked.into_iter().map(|(_, id, body)| {
                 let d = &docs[id];
-                let body = text(&d["body"])?;
                 let (n, line) = body
                     .lines()
                     .enumerate()
@@ -89,9 +128,10 @@ pub(in crate::disclosure) fn page(
                         v["linked_code"] = json!(links);
                     }
                 }
-                out.push(v);
-            }
+                v
+            });
+            window.collect(i, hits, &mut out)?;
         }
     }
-    Ok((out, more))
+    Ok(out)
 }

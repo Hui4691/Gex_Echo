@@ -45,15 +45,14 @@ pub(super) fn directory(
     scope: &Scope,
     kind: &str,
     q: &Value,
-    offset: usize,
-) -> Result<(Vec<Value>, bool)> {
+    window: &mut lookup::Window,
+) -> Result<Vec<Value>> {
     let queries = q["queries"]
         .as_array()
         .filter(|q| (1..=5).contains(&q.len()))
         .ok_or(BAD)?;
     let mut rows = vec![];
-    let mut more = false;
-    for query in queries {
+    for (i, query) in queries.iter().enumerate() {
         let term = text(query)?.trim().to_ascii_lowercase();
         if !(2..=128).contains(&term.chars().count()) {
             return Err(BAD);
@@ -83,10 +82,9 @@ pub(super) fn directory(
                 found.push(json!({"id":r.id,"kind":r.kind,"title":r.title,"version":r.version,"sha256":r.pin}))
             }
         }
-        more |= found.len() > offset + 2;
-        rows.extend(found.into_iter().skip(offset).take(2));
+        window.collect(i, found.into_iter(), &mut rows)?;
     }
-    Ok((rows, more))
+    Ok(rows)
 }
 
 pub(super) fn valid_repo(r: &str) -> bool {

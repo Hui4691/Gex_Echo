@@ -287,3 +287,69 @@ fn index_verifies_but_does_not_consume_or_prove_required_sources() {
         Err("STALE_SKILL")
     );
 }
+
+#[test]
+fn terms_advance_independently_and_skip_only_disclosed_hits() {
+    let mut s = scope("R1");
+    let mut docs = Archive::new();
+    for (i, body) in [
+        "alpha bravo",
+        "alpha bravo",
+        "alpha",
+        "bravo",
+        "bravo",
+        "alpha",
+        "bravo",
+    ]
+    .iter()
+    .enumerate()
+    {
+        docs.insert(format!("C{i}"), doc("code", body));
+    }
+    s.research.as_mut().unwrap().test_docs(docs);
+    let mut r = Inquiry::new(&mut s, "run").unwrap();
+    let mut q = json!({"purpose":"two filters","queries":["alpha","bravo"]});
+    let ids = |v: &Value| {
+        v["hits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|hit| hit["id"].clone())
+            .collect::<Vec<_>>()
+    };
+    let a = r.read("search_code", &q).unwrap();
+    assert_eq!(ids(&a), vec!["C0", "C1", "C3", "C4"]);
+    let cursor = a["cursor"].as_str().unwrap();
+    assert_eq!(r.cursors[cursor].1, [2, 4, 0, 0, 0]);
+    q["cursor"] = json!(cursor);
+    q["queries"] = json!(["bravo", "alpha"]);
+    assert_eq!(r.read("search_code", &q), Err(STALE));
+    q["queries"] = json!([" ALPHA ", "bravo"]);
+    let b = r.read("search_code", &q).unwrap();
+    assert_eq!(ids(&b), vec!["C2", "C5", "C6"]);
+    assert_eq!(b["outcome"], "END");
+    let spent = r.spent;
+    q.as_object_mut().unwrap().remove("cursor");
+    assert_eq!(r.read("search_code", &q).unwrap()["outcome"], "NO_NEW");
+    assert_eq!(r.spent, spent);
+}
+
+#[test]
+fn no_progress_on_rejected_page_and_no_cross_query_loss() {
+    let mut s = scope("R1");
+    s.research.as_mut().unwrap().test_docs(fixture());
+    let mut r = Inquiry::new(&mut s, "run").unwrap();
+    let mut q = json!({"purpose":"page","queries":["/booking"]});
+    r.spent = lookup::BYTES;
+    let blocked = r.read("search_code", &q).unwrap();
+    assert_eq!(blocked["outcome"], LIMIT);
+    assert_eq!(r.cursors[blocked["cursor"].as_str().unwrap()].1, [0; 5]);
+    assert!(r.seen.is_empty());
+    r.spent = 0;
+    let first = r.read("search_code", &q).unwrap();
+    assert_eq!(first["hits"].as_array().unwrap().len(), 2);
+    q["purpose"] = json!("retry without handle");
+    let another = r.read("search_code", &q).unwrap();
+    assert_eq!(another["hits"][0]["id"], "C3");
+    assert_eq!(another["outcome"], "END");
+}

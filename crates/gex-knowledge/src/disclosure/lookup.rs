@@ -333,8 +333,8 @@ pub(super) fn open(docs: &Archive, q: &Value) -> Result<Vec<Value>> {
 }
 
 fn search(docs: &Archive, q: &Value) -> Result<Vec<Value>> {
-    page(docs, q, 0, None).map(|(v, _)| v)
+    page(docs, q, &mut Window::default(), None)
 }
 
 mod page;
-pub(super) use page::page;
+pub(super) use page::{Window, page};

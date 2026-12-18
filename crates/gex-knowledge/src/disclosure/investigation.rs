@@ -6,7 +6,7 @@ const BAD: &str = "BAD_REQUEST";
 const DENY: &str = "NOT_AVAILABLE";
 const STALE: &str = "STALE";
 const LIMIT: &str = "LIMIT";
-const RANK: &str = "literal-v1";
+const RANK: &str = "literal-v2";
 
 impl Scope {
     pub fn compact(&self, tools: bool) -> Result<Value> {
@@ -52,7 +52,7 @@ pub struct Inquiry<'a> {
     revoked: bool,
     ranges: BTreeMap<String, BTreeSet<u64>>,
     binding: String,
-    cursors: BTreeMap<String, (String, usize, Instant)>,
+    cursors: BTreeMap<String, (String, [usize; 5], Instant)>,
     seen: Set,
     misses: BTreeMap<String, u8>,
     pub receipts: Vec<Value>,
@@ -155,13 +155,16 @@ impl<'a> Inquiry<'a> {
         let query = hash(&json!([
             self.binding,
             name,
-            args["queries"],
+            args["queries"].as_array().map(|qs| qs
+                .iter()
+                .map(|v| v.as_str().map(|s| s.trim().to_ascii_lowercase()))
+                .collect::<Vec<_>>()),
             args["kind"],
             args["repo_id"],
             args["items"]
         ]))?;
         let offset = match args.get("cursor") {
-            None => 0,
+            None => [0; 5],
             Some(v) => {
                 self.cursors
                     .get(v.as_str().ok_or(BAD)?)
@@ -173,7 +176,10 @@ impl<'a> Inquiry<'a> {
         if self.misses.get(&query).copied().unwrap_or(0) >= 2 {
             return Err("NO_NEW");
         }
-        let mut more = false;
+        let mut window = lookup::Window {
+            offsets: offset,
+            ..Default::default()
+        };
         let mut needed = Set::new();
         if name == "search_knowledge" && args["kind"] == "code" {
             return Err(BAD);
@@ -200,16 +206,15 @@ impl<'a> Inquiry<'a> {
                     return Err(BAD);
                 }
                 let q = json!({"verdict":"SEARCH","queries":args["queries"],"purpose":purpose,"kind":kind});
-                let (rows, next) = match kind {
-                    "code" if code => lookup::page(docs, &q, offset, repo)?,
-                    "wiki" if !code => lookup::page(docs, &q, offset, None)?,
+                window.seen = Some(self.seen.clone());
+                match kind {
+                    "code" if code => lookup::page(docs, &q, &mut window, repo)?,
+                    "wiki" if !code => lookup::page(docs, &q, &mut window, None)?,
                     "directory" | "fact" | "decision" | "history" if !code => {
-                        directory(self.scope, kind, &q, offset)?
+                        directory(self.scope, kind, &q, &mut window)?
                     }
                     _ => return Err(BAD),
-                };
-                more = next;
-                rows
+                }
             }
             "read_source" | "read_skill" => {
                 if !fields(args, &["purpose", "items"]) {
@@ -280,7 +285,8 @@ impl<'a> Inquiry<'a> {
         let mut bytes = 0;
         let mut limited = false;
         let mut add = Set::new();
-        let empty = candidates.is_empty();
+        let more = window.more;
+        let empty = candidates.is_empty() && !window.matched;
         for hit in candidates {
             let pin = hash(&hit)?;
             if self.seen.contains(&pin) || !add.insert(pin.clone()) {
@@ -351,7 +357,7 @@ impl<'a> Inquiry<'a> {
             out["warning"] = json!("调用接近上限，保留提交与未决缺口。")
         }
         if more || limited && name.starts_with("search_") {
-            let next = offset + if limited { 0 } else { 2 };
+            let next = if limited { offset } else { window.offsets };
             // Two connections may have the same prompt, role and call number.
             // Only the connection that minted this handle may use it.
             let mut nonce = [0u8; 24];
