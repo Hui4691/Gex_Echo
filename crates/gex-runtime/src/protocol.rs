@@ -6,6 +6,10 @@ use std::sync::LazyLock;
 // Convert all client diagnostics into fixed codes. Raw stdout and stderr may
 // include prompt text, credentials, file names, and private client settings.
 pub fn answer(raw: &[u8], harness: &str) -> Result<String> {
+    response(raw, harness).map(|(text, _)| text)
+}
+
+pub(crate) fn response(raw: &[u8], harness: &str) -> Result<(String, Value)> {
     static BLOCK: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?is)^\x60{3}(?:json)?\s*(\{.*\})\s*\x60{3}$").unwrap());
     let rows = std::str::from_utf8(raw)
@@ -81,7 +85,7 @@ pub fn answer(raw: &[u8], harness: &str) -> Result<String> {
         .and_then(|c| c.get(1))
         .map_or(raw, |m| m.as_str());
     check(decode(text.as_bytes()).map_err(|_| BLOCKED)?.is_object())?;
-    Ok(text.to_string())
+    Ok((text.to_string(), super::meter::reported(&rows, harness)))
 }
 fn number(data: &[u8], offset: usize) -> Result<u32> {
     let bytes = data.get(offset..offset + 4).ok_or(BLOCKED)?;
@@ -127,4 +131,28 @@ pub fn manifest(images: &[&[u8]], review: bool) -> Result<Vec<String>> {
         hashes.push(sha256(image));
     }
     Ok(hashes)
+}
+
+#[cfg(test)]
+mod receipt_tests {
+    use super::*;
+    #[test]
+    fn usage_only_comes_from_a_valid_terminal_event() {
+        let worker=br#"{"type":"item.completed","item":{"type":"agent_message","text":"{\"usage\":{\"input_tokens\":999}}"}}
+{"type":"turn.completed","usage":{"input_tokens":120,"cached_input_tokens":40,"output_tokens":2}}"#;
+        let (_, m) = response(worker, "codex").unwrap();
+        assert_eq!(m["input_tokens"], 120);
+        assert_eq!(m["cache_read_tokens"], 40);
+        let review=br#"{"type":"result","subtype":"success","num_turns":1,"is_error":false,"result":"{}","usage":{"input_tokens":3,"cache_read_input_tokens":11,"cache_creation_input_tokens":7,"output_tokens":4},"total_cost_usd":0.25}"#;
+        let (_, m) = response(review, "claude-code").unwrap();
+        assert_eq!(m["input_tokens"], 21);
+        assert_eq!(m["cost_usd"], 0.25);
+        assert!(
+            response(
+                br#"{"type":"turn.failed","usage":{"input_tokens":99}}"#,
+                "codex"
+            )
+            .is_err()
+        );
+    }
 }

@@ -84,10 +84,26 @@ fn entries(rows: &Value, kind: Kind) -> Result<&[Value]> {
     let mut seen = BTreeSet::new();
     for row in rows {
         let fields = row.as_object().ok_or("MEMORY_FIELDS")?;
-        if fields.len() != names.len() || names.iter().any(|k| !fields.contains_key(*k)) {
+        let scoped = kind == Kind::Personal && fields.contains_key("gates");
+        if scoped {
+            let gates = row["gates"].as_array().ok_or("MEMORY_FIELDS")?;
+            let mut unique = BTreeSet::new();
+            if gates.is_empty()
+                || !gates.iter().all(|g| {
+                    g.as_u64()
+                        .is_some_and(|n| (1..=4).contains(&n) && unique.insert(n))
+                })
+            {
+                return Err("MEMORY_FIELDS");
+            }
+        }
+        if fields.len() != names.len() + usize::from(scoped)
+            || names.iter().any(|k| !fields.contains_key(*k))
+        {
             return Err("MEMORY_FIELDS");
         }
-        if fields.values().any(|v| {
+        if names.iter().any(|name| {
+            let v = &row[*name];
             v.as_str()
                 .is_none_or(|s| s.trim().is_empty() || SECRET.is_match(s))
         }) {
@@ -112,7 +128,7 @@ fn entries(rows: &Value, kind: Kind) -> Result<&[Value]> {
     Ok(rows)
 }
 
-pub fn preferences() -> Result<Vec<String>> {
+pub fn preferences() -> Result<Vec<Value>> {
     let path = personal_path()?;
     check_path(&path)?;
     if !path.exists() {
@@ -127,7 +143,10 @@ pub fn preferences() -> Result<Vec<String>> {
     }
     Ok(entries(&config["preferences"], Kind::Personal)?
         .iter()
-        .map(|row| row["summary"].as_str().unwrap_or_default().to_owned())
+        .map(|row| match row.get("gates") {
+            Some(gates) => json!({"gates":gates,"summary":row["summary"]}),
+            None => row["summary"].clone(),
+        })
         .collect())
 }
 
@@ -171,5 +190,36 @@ pub fn memory(root: &Path, kind: Kind, raw: &[u8], confirmation: Option<&str>) -
     } else {
         result["confirmation"] = json!(hash);
         Ok(result)
+    }
+}
+
+#[cfg(test)]
+mod preference_tests {
+    use super::*;
+    #[test]
+    fn gates_are_unique_and_personal_only() {
+        for gates in [json!([]), json!([0]), json!([5]), json!([1, 1]), json!("2")] {
+            assert!(
+                entries(
+                    &json!([{"source":"s","summary":"q","gates":gates}]),
+                    Kind::Personal
+                )
+                .is_err()
+            );
+        }
+        assert!(
+            entries(
+                &json!([{"source":"s","summary":"q","gates":[2,3]}]),
+                Kind::Personal
+            )
+            .is_ok()
+        );
+        assert!(
+            entries(
+                &json!([{"source":"s","summary":"q","gates":[2,3],"id":"x","type":"fact"}]),
+                Kind::Project
+            )
+            .is_err()
+        );
     }
 }

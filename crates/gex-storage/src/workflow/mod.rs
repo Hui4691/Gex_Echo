@@ -15,6 +15,7 @@ mod maintenance;
 mod memory;
 mod rpc;
 mod status;
+mod usage;
 pub use decisions::Reply;
 
 use crate::{CHANGED, Checked, Failure, INVALID, validate};

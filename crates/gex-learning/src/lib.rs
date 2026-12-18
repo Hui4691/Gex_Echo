@@ -126,6 +126,9 @@ impl<'a> Evolution<'a> {
             json!({"project":self.project,"tasks":tasks,"records":records,"package":catalog::specialties(&self.project)?}),
         )
     }
+    pub fn usage(&self, task: &str) -> Result<Value> {
+        ledger(&self.root, &self.project, History::Usage(task))
+    }
     pub fn reads(&self, task: &str) -> Result<Value> {
         ledger(&self.root, &self.project, History::Reads(task))
     }

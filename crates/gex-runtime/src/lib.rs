@@ -1,5 +1,6 @@
 //! Invoke one projected prompt in a fresh client session. Only the trusted
 //! host supplies routes, credentials, media and the request binding.
+mod meter;
 pub mod preview;
 mod process;
 pub mod protocol;
@@ -142,12 +143,16 @@ impl Client<'_> {
             channel.claude(prompt, images)?
         };
         tmp.close().map_err(|_| BLOCKED)?;
-        let text = protocol::answer(&raw, harness)?;
+        let (text, meter) = protocol::response(&raw, harness)?;
         let mut nonce = [0u8; 16];
         getrandom::fill(&mut nonce).map_err(|_| BLOCKED)?;
         let mut evidence = json!({"run_id":format!("{:032x}",u128::from_le_bytes(nonce)),
             "phase":phase,"binding":binding,"harness":harness,"prompt_sha256":sha256(prompt.as_bytes()),
             "text_sha256":sha256(text.as_bytes()),"image_sha256":hashes});
+        if let Some(cost) = meter.get("cost_usd") {
+            evidence["cost_usd"] = cost.clone();
+        }
+        evidence["meter"] = meter;
         if let Some(proof) = proof {
             evidence["isolation"] = proof;
         }

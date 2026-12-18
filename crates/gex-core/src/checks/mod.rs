@@ -104,7 +104,7 @@ pub fn brief(data: &Value) -> Result<Value> {
     exact(&data["files"], &["scope.md"]).map_err(|_| "G1 只提交 scope.md")?;
     let prose = artifacts::PROSE.replace_all(text(&data["files"]["scope.md"])?, "");
     let mut anchors = BTreeMap::new();
-    let mut reasons = Set::new();
+    let mut has_analysis = false;
     for line in prose.lines() {
         let line = BULLET.replace(line.trim(), "");
         if let Some(m) = ANCHOR.captures(&line) {
@@ -113,20 +113,11 @@ pub fn brief(data: &Value) -> Result<Value> {
                 "G1 同一规则只写一次",
             )?;
         } else if !line.starts_with('#') && line.chars().any(char::is_alphanumeric) {
-            reasons.extend(
-                line.split(['。', '！', '？'])
-                    .filter(|s| enough(s))
-                    .map(|s| s.trim().to_owned()),
-            );
+            has_analysis |= enough(&line);
         }
     }
-    ensure(
-        reasons.len() > 1
-            || reasons
-                .iter()
-                .any(|s| s.contains(['，', ',', '：', ':', '；', ';'])),
-        "G1 请说明业务原因、现状分析和方向依据",
-    )?;
+    // R2 checks the actual analysis against the source, regardless of punctuation.
+    ensure(has_analysis, "G1 请说明业务原因、现状分析和方向依据")?;
     let mut result = data.clone();
     let mut seen = Set::new();
     for rule in result["rules"].as_array_mut().ok_or("RULES")? {
@@ -263,4 +254,24 @@ pub fn plan(items: &Value, ctx: &Value) -> Result<Value> {
     }
     ensure(sources.len() == entries.len(), "INCOMPLETE_PLAN")?;
     Ok(json!({"check_ids":ids}))
+}
+
+#[cfg(test)]
+mod brief_tests {
+    use super::*;
+    #[test]
+    fn prose_is_required_but_punctuation_is_not_evidence() {
+        let draft = |body: &str| json!({"files":{"scope.md":format!("{body}\n[B1] 保留当前位置")},"summary":"连续审核","rules":[{"id":"B1"}]});
+        for line in [
+            "保存后列表跳回首页导致重复查找",
+            "保存后列表跳回首页，导致重复查找",
+        ] {
+            assert_eq!(
+                brief(&draft(line)).unwrap()["rules"][0]["behavior"],
+                "保留当前位置"
+            );
+        }
+        assert!(brief(&draft("# 目标")).is_err());
+        assert!(brief(&draft("说明\n[B1] 重复规则")).is_err());
+    }
 }

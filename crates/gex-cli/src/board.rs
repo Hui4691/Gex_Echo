@@ -113,6 +113,12 @@ enum Action {
         #[arg(long)]
         once: bool,
     },
+    /// 只读查询任务用量。分项目看板指定 --key
+    Usage {
+        task: String,
+        #[arg(long)]
+        key: Option<String>,
+    },
     /// 查询当前 Alma 对话绑定的卡片
     Status,
     Reply(Response),
@@ -241,6 +247,7 @@ pub fn run(options: Options) -> Result<()> {
         signal_hook::flag::register(sig, stop.clone()).map_err(|_| "SIGNAL_SETUP")?;
     }
     match options.action {
+        Action::Usage { task, key } => println!("{:#}", cfg.usage(key.as_deref(), &task)?),
         Action::Watch { once } => {
             let _guard = try_lock(&cfg.base.join("watch.lock"))?;
             let boards = cfg.boards(stop.clone())?;

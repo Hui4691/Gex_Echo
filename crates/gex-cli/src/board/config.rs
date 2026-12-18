@@ -1,4 +1,5 @@
 use super::*;
+const LEGACY_SCOPE: &str = "board/generic";
 pub struct Config {
     pub base: PathBuf,
     pub channels: Value,
@@ -96,6 +97,28 @@ impl Config {
         let project = Project::from_settings(&root, &cfg)?;
         Ok((project, legacy))
     }
+    // Reports must not initialize a board, bind a driver or poll a channel.
+    pub fn usage(&self, key: Option<&str>, task: &str) -> Result<Value> {
+        use gex_storage::workflow::history::{History, history};
+        let (project, legacy) = self.project(key)?;
+        let scope = if legacy {
+            LEGACY_SCOPE.to_owned()
+        } else {
+            project.scope()
+        };
+        let dir = key.map_or_else(|| self.base.clone(), |k| self.base.join("projects").join(k));
+        owned(&dir, true)?;
+        let db = dir.join("board.sqlite");
+        owned(&db, false)?;
+        for suffix in ["-wal", "-shm", "-journal"] {
+            let path = dir.join(format!("board.sqlite{suffix}"));
+            check_path(&path)?;
+            if path.exists() {
+                owned(&path, false)?;
+            }
+        }
+        history(&db, &scope, History::Usage(task)).map_err(|e| e.code().into())
+    }
     pub fn open(&self, key: Option<&str>, stop: Arc<AtomicBool>) -> Result<Board> {
         let (project, legacy) = self.project(key)?;
         let mut drivers = vec![];
@@ -122,7 +145,7 @@ impl Config {
         }
         let (scope, binding) = if legacy {
             (
-                "board/generic".to_owned(),
+                LEGACY_SCOPE.to_owned(),
                 digest(&json!([project.root, alma]))?,
             )
         } else {

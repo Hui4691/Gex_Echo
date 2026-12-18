@@ -1,5 +1,6 @@
 //! Trusted invocation host. The model receives the role projection only.
 //! Evidence, revisions and receipts are constructed by this process.
+mod media;
 mod output;
 mod projection;
 use gex_core::{Encoding, checks::text, digest, encode, sha256};
@@ -37,17 +38,21 @@ impl Engine<'_> {
         } else {
             300
         };
-        let images: Vec<_> = call
-            .media
-            .iter()
-            .map(Vec::as_slice)
-            .chain(capture.map(|v| v.screen.as_slice()))
-            .collect();
+        let (mut images, numbers) = media::unique(&call.media);
+        // The last image is always the independently captured G3 evidence.
+        if let Some(v) = capture {
+            images.push(&v.screen);
+        }
         for i in 0..scope.max_turns() {
             self.flow
                 .renew(call.lease(), now()?, 600.max(timeout + 120))
                 .map_err(|e| e.code())?;
             let mut payload = scope.render().clone();
+            if !scope.awaiting_restatement()
+                && numbers.len() != images.len() - usize::from(capture.is_some())
+            {
+                media::remap(&mut payload, &numbers)?;
+            }
             if let Some(v) = capture {
                 payload["prototype_screenshot"] = json!({"image":images.len(),"sha256":v.actual["screenshot"],"description":"同版演示页主路径点击后的截图。逐步操作只按轨迹判断。"});
             }
@@ -83,6 +88,10 @@ impl Engine<'_> {
             }
             proof["elapsed_ms"] = json!(start.elapsed().as_millis() as u64);
             let mut answer = decode(response.text.as_bytes())?;
+            proof["meter"]["action"] = json!(answer["verdict"].as_str().unwrap_or("UNKNOWN"));
+            proof["meter"]["images"] = json!(selected.len());
+            proof["meter"]["image_bytes"] = json!(selected.iter().map(|b| b.len()).sum::<usize>());
+            proof["meter"]["prompt_bytes"] = json!(prompt.len());
             if matches!(
                 answer["verdict"].as_str(),
                 Some("READ" | "FRAME" | "RESTATE")
@@ -91,7 +100,7 @@ impl Engine<'_> {
                 trail.push(proof);
             } else {
                 scope.finish(&mut answer)?;
-                proof["previous"] = json!(trail);
+                proof["previous"] = Value::Array(trail);
                 proof["usage"] = scope.usage();
                 return Ok((answer, proof));
             }

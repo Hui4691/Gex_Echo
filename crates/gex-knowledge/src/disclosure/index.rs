@@ -129,6 +129,14 @@ impl Scope {
                     "待合并确认 "
                 };
                 for (file, body) in draft["files"].as_object().ok_or("INVALID_FILES")? {
+                    // The full G1 document is already present. Do not advertise
+                    // an identical copy as an additional chargeable READ.
+                    if i == 0
+                        && ctx["deduplicate_scope"] == true
+                        && ctx["scope_context"].get(file) == Some(body)
+                    {
+                        continue;
+                    }
                     let path = format!("G{}/{file}", i + 1);
                     self.register(
                         "approved",

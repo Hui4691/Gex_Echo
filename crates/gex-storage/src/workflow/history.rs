@@ -6,6 +6,7 @@ use std::path::Path;
 pub enum History<'a> {
     Tasks,
     Reads(&'a str),
+    Usage(&'a str),
     Closed(&'a str),
 }
 
@@ -36,6 +37,7 @@ pub fn history(path: &Path, scope: &str, query: History<'_>) -> Checked<Value> {
                 items.push(json!({"task":r.get::<_,String>(0)?,"card":r.get::<_,String>(1)?,"state":r.get::<_,String>(2)?,"owner_returns":r.get::<_,i64>(3)?}));
             }
         }
+        History::Usage(task) => return super::usage::report(&tx, task),
         History::Reads(task) => {
             let mut stmt =
                 tx.prepare("SELECT gen,gate,body FROM attempt WHERE task=? ORDER BY gen")?;

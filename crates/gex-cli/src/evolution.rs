@@ -11,6 +11,10 @@ use std::{
 #[derive(Subcommand)]
 pub enum Action {
     List,
+    /// 按任务汇总已落账的客户端用量与各关调用明细
+    Usage {
+        task: String,
+    },
     Reads {
         task: String,
     },
@@ -79,6 +83,7 @@ pub fn run(root: &Path, config: Option<PathBuf>, action: Action) -> Result<Value
     match action {
         Action::List => service.list(),
         Action::Reads { task } => service.reads(&task),
+        Action::Usage { task } => service.usage(&task),
         Action::Record {
             task,
             signal,

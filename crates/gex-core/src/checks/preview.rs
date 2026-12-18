@@ -33,21 +33,40 @@ fn inspect(page: &str) -> Result<Controls> {
         Regex::new(r#"(?i)\sxmlns\s*=\s*(?:"http://www\.w3\.org/2000/svg"|'http://www\.w3\.org/2000/svg')"#).unwrap()
     });
     static BLOCKED: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?i)(?:https?|wss?|file|ftp)://|@import\b|\b(?:location|window\.open|fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|RTCPeerConnection|Worker|serviceWorker|localStorage|sessionStorage|indexedDB|eval)\b").unwrap()
+        Regex::new(r"(?i)(?:https?|wss?|file|ftp)://|@import\b|\b(?:window\.open|fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|RTCPeerConnection|Worker|serviceWorker|localStorage|sessionStorage|indexedDB|eval)\b").unwrap()
     });
     ensure(!BLOCKED.is_match(&EXEMPT.replace_all(page, " ")), UNSAFE)?;
+    // Visible labels may say "Location". Keep navigation blocked in executable
+    // text and event handlers, including decoded HTML character references.
+    static LOCATION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\blocation\b").unwrap());
+    let mut in_script = false;
     let mut emitter = DefaultEmitter::<()>::default();
     emitter.naively_switch_states(true);
     let mut controls = Controls::default();
     let (mut html, mut script) = (false, false);
     for token in Tokenizer::new_with_emitter(page, emitter) {
-        let Token::StartTag(tag) = token.map_err(|_| UNSAFE)? else {
-            continue;
+        let tag = match token.map_err(|_| UNSAFE)? {
+            Token::StartTag(tag) => tag,
+            Token::EndTag(tag) if tag.name.0 == b"script" => {
+                in_script = false;
+                continue;
+            }
+            Token::String(s) if in_script => {
+                ensure(
+                    !LOCATION.is_match(std::str::from_utf8(&s.value.0).map_err(|_| UNSAFE)?),
+                    UNSAFE,
+                )?;
+                continue;
+            }
+            _ => continue,
         };
         let name = std::str::from_utf8(&tag.name.0).map_err(|_| UNSAFE)?;
         match name {
             "html" => html = true,
-            "script" => script = true,
+            "script" => {
+                script = true;
+                in_script = true;
+            }
             "iframe" | "object" | "embed" | "base" | "link" | "frame" | "portal" => {
                 return Err(UNSAFE);
             }
@@ -56,6 +75,12 @@ fn inspect(page: &str) -> Result<Controls> {
         for (k, v) in tag.attributes {
             let key = std::str::from_utf8(&k.0).map_err(|_| UNSAFE)?;
             let value = String::from_utf8(v.value.0).map_err(|_| UNSAFE)?;
+            if key.starts_with("on") {
+                ensure(
+                    !LOCATION.is_match(&value) && !BLOCKED.is_match(&value),
+                    UNSAFE,
+                )?;
+            }
             match key {
                 "id" => *controls.ids.entry(value).or_default() += 1,
                 "data-pm" => *controls.labels.entry(value).or_default() += 1,
@@ -211,4 +236,28 @@ pub fn interaction(ctx: &Value) -> Result<()> {
         )?;
     }
     ensure(expected.len() == clicks.len(), FAILED)
+}
+
+#[cfg(test)]
+mod offline_tests {
+    use super::*;
+    #[test]
+    fn location_is_allowed_as_a_label_only() {
+        assert!(
+            inspect(r#"<html><script></script><button title="Location">Location</button></html>"#)
+                .is_ok()
+        );
+        for body in [
+            r#"<script>window.location='#x'</script>"#,
+            r#"<script>LOCATION.assign('x')</script>"#,
+            r#"<a onclick="loc&#97;tion='#x'">go</a>"#,
+            r#"<script>fetch('x')</script>"#,
+            r#"<a href="https://example.org">go</a>"#,
+        ] {
+            assert!(matches!(
+                inspect(&format!("<html><script></script>{body}</html>")),
+                Err(UNSAFE)
+            ));
+        }
+    }
 }

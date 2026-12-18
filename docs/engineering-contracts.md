@@ -27,3 +27,12 @@
 | `rev` | 对外取事件 `event.seq`，与内部 `attempt.rev` 分开。旧通知不得决定新版本。 |
 | `request_id`、`nonce` | 校验请求重放、挑战有效期与绑定内容。同一决定不能产生两次副作用。 |
 | `memory.version` | 跨需求复用只接受本人选定的条目。撤销保留历史，读取时核对有效性。 |
+
+## 用量与披露
+
+- 在本地 v2 项目用 `gex-rs evolution list` 找到任务号，执行 `gex-rs evolution usage <任务号>`。看板用 `gex-rs board [--config <文件>] usage <任务号> [--key <项目键>]`。看板查询只读已有账本，不启动轮询。两者都返回 totals、各关 gates 和逐次 calls。
+- 每份落账回执的 previous 和最终调用各计一次。gen、retry、phase、round、action 标识版本、重试、角色、轮次和模型动作，outcome 记录本阶段宿主判定。复用同一回执不重复计数。未取得有效回执的中断调用不在统计内。调用记录保留在本地。
+- input_tokens 包含缓存部分。Codex 的 cached_input_tokens 已含在输入中。Claude 的输入合计为普通输入、缓存读取与创建之和。output_tokens 与 reasoning_tokens 不重复相加。费用沿用客户端报告的美元值，可能与账单结算不同。旧回执及缺少字段的调用保留 null，该列不完整时合计也为 null。prompt_bytes 和 image_bytes 只表示发送的数据大小。
+- `memory personal` 支持可选的 gates。示例 `[{"source":"工作约定","summary":"核对下游何时收到变更","gates":[2]}]`。编号为不重复的 1 至 4，省略时沿用全部关卡。建单时冻结，只有工作端获得匹配摘要。项目知识权限、旧任务快照和 G4 的独立复述保持原约定。
+- 已知相关的材料合并一次 READ，存在顺序依赖时分轮。已提供的同版 G1 全文不重复列入补读目录。单次调用内相同附图复用图片序号并保留原附图号。新调用仍收到必要图片，G3 验收截图单独绑定。
+- G1 预检保留分析正文、规则锚点和编号一致性，语义由 R2 逐项核对。原型允许 Location 文案，脚本及事件中的导航仍受限制。真实交互继续用离线驱动验证。
