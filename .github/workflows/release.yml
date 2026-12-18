@@ -1,0 +1,40 @@
+name: Python release
+on:
+  push:
+    tags: ['v0.0.1']
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Package tracked Python sources
+        run: |
+          set -euo pipefail
+          test "$(scripts/gex --version)" = 'Gex Echo 0.0.1'
+          name="gex-echo-community-${GITHUB_REF_NAME}-python"
+          git archive --prefix="$name/" HEAD -- . ':(exclude).github' | gzip -n > "$name.tar.gz"
+          sha256sum "$name.tar.gz" > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - name: Create the versioned release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          **Python 版 · Linux**
+
+          下载 `gex-echo-community-v0.0.1-python.tar.gz`，核对 `SHA256SUMS` 后解压。使用 Python 3.13 或 3.14，按包内 README 安装依赖。命令入口为 `scripts/gex`。
+
+          支持终端、看板和 MCP，包含四关工作流、审批、交付及空白记忆初始化。真实任务需要自行配置模型客户端和相应渠道。本包不含个人记忆、项目资料、凭据或任务数据库。
+
+          **Python edition · Linux** — Extract the archive, follow README.en.md and run `scripts/gex --version`. Model clients and board accounts are configured separately.
+          NOTES
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title 'Gex Echo v0.0.1 · Python' \
+            --notes-file "$RUNNER_TEMP/notes.md" gex-echo-community-v0.0.1-python.tar.gz SHA256SUMS

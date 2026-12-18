@@ -28,7 +28,7 @@ def main(args):
         from gex_echo.onboarding import main as memory
         return memory(args[1:])
     if args in (["--version"], ["version"]):
-        print("Gex Echo 1.1.1")
+        print("Gex Echo 0.0.1")
         return 0
     if "--output-format" in args or (
         os.getenv("MULTICA_TOKEN")
