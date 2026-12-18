@@ -171,23 +171,48 @@ impl Workflow {
             let shared = shared
                 .query_map(params![task, a.generation], |r| r.get::<_, String>(0))?
                 .collect::<Result<Vec<_>, _>>()?;
-            rows.push(json!({"gate":a.gate,"generation":a.generation,"original":candidate,"review":a.body["R2"]["report"],
+            rows.push(json!({"gate":a.gate,"generation":a.generation,"original":candidate,"candidate":key,"packet":a.packet,"review":a.body["R2"]["report"],
                 "approved":a.packet.is_some(),"changes":a.body["W"]["changes"],"shared":shared}));
         }
         tx.commit()?;
         Ok(rows)
     }
 
-    pub fn rendered(&self, card: &str, task: &str, rev: i64, folder: &str) -> Checked<()> {
-        self.write(||{
-            let status=self.status_inner(task)?;
-            ensure(status["rev"]==rev,"STALE")?;
-            let state=text(&status["state"])?;
-            let notify=Phase::for_state(state).is_none();
-            let settled=matches!(state,"CANCELLED"|"TRIAL_ENDED"|"CLOSED");
-            let n=self.db.execute("UPDATE board_link SET output=?,rendered=?,notified=CASE WHEN ? THEN ? ELSE notified END, settled=? WHERE task=? AND card=? AND pane=card",
-                params![folder,rev,notify,rev,settled,task,card])?;
-            ensure(n==1,"WRONG_CARD")
+    pub fn require_notice(&self, card: &str, task: &str, rev: i64) -> Checked<()> {
+        let row: Option<(Option<i64>, Option<i64>)> = self
+            .db
+            .query_row(
+                "SELECT rendered,notified FROM board_link WHERE card=? AND task=? AND settled=0",
+                params![card, task],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let (rendered, notified) = row.ok_or(Failure("WRONG_CARD"))?;
+        ensure(rendered == Some(rev), "STALE")?;
+        ensure(notified == Some(rev), "NOT_NOTIFIED")
+    }
+    pub fn rendered(
+        &self,
+        card: &str,
+        task: &str,
+        rev: i64,
+        folder: &str,
+        publish: impl FnOnce() -> Result<(), &'static str>,
+    ) -> Checked<()> {
+        self.write(|| {
+            let status = self.status_inner(task)?;
+            ensure(status["rev"] == rev, "STALE")?;
+            let state = text(&status["state"])?;
+            let notify = Phase::for_state(state).is_none();
+            let settled = matches!(state, "CANCELLED" | "TRIAL_ENDED" | "CLOSED");
+            let n = self.db.execute(
+                "UPDATE board_link SET output=?, rendered=?,
+                 notified=CASE WHEN ? THEN ? ELSE notified END, settled=?
+                 WHERE task=? AND card=? AND pane=card",
+                params![folder, rev, notify, rev, settled, task, card],
+            )?;
+            ensure(n == 1, "WRONG_CARD")?;
+            publish().map_err(Failure)
         })
     }
 }

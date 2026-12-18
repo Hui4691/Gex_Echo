@@ -21,7 +21,7 @@ M1 覆盖第 0–1 轮，M2 覆盖第 2–3 轮，M3 覆盖第 4–5 轮，M4 �
 
 ## 当前进度
 
-Linux 上的 `gex-rs` 已支持独立项目初始化、两类记忆、建单、进度查询和离线检查，已安装的 `gex` 继续运行 Python。Rust 依赖通过 Cargo.lock 固定。核心模块提供三种历史 JSON 编码、摘要、决定及更正解析。存储模块使用 [rusqlite](https://github.com/rusqlite/rusqlite) 和随程序编译的 SQLite。
+Linux 上的 `gex-rs` 已支持独立项目初始化、两类记忆、建单、四关调度、终端回复、局部修订、归档与离线检查，已安装的 `gex` 继续运行 Python。Rust 依赖通过 Cargo.lock 固定。核心模块提供三种历史 JSON 编码、摘要、决定及更正解析。存储模块使用 [rusqlite](https://github.com/rusqlite/rusqlite) 和随程序编译的 SQLite。
 
 从项目根目录构建。只对通过 SQLite Backup API 生成且已关闭的独立备份执行检查。不要直接复制正在写入的数据库文件。
 
@@ -33,13 +33,13 @@ target/debug/gex-rs inspect /path/to/snapshot.sqlite
 
 - 检查通过时输出 JSON，包含版本数、对象数和每单的任务 ID、代次、关卡、状态及事件修订号。错误返回非零退出码，不输出任务正文。
 - 检查数据库完整性、外键、路由绑定、对象摘要、历史版本、有效父版本链和已批稿范围。拒绝链接及带 WAL、SHM 或回滚日志的输入。摘要反映记录间的一致性，不能单独证明审批人身份。
-- 开发版的写入测试仅在临时项目中执行。当前 CLI 可写入本地项目，未接入模型调度或真人审批。测试驱动和正式命令分别编译，发行程序不接受模拟执行回执。
+- 开发版的写入测试仅在临时项目中执行。模型客户端协议和本人回复使用隔离样例验证。测试驱动和正式命令分别编译，发行程序不接受模拟执行回执。
 
 ### M2 · 工作流内核与知识
 
 `gex-rs --project <目录> init` 创建本地项目，默认 v2、四次审阅。个人偏好和项目资料初始为空。`memory personal` 与 `memory project` 从标准输入读取 JSON 数组，预览确认绑定目标路径和内容，使用同一输入附加 `--confirm <摘要>` 后独占创建文件。[初始化测试](../tests/test_rust_onboarding.py)覆盖与现有配置互读、项目隔离、确认失效和敏感输入。
 
-本地项目用 `new <标题> [--body <正文> | --file <文件>]` 登记需求，`status` 查当前或最近一单。建单冻结项目资料、方法版本及个人偏好。实现资料须用 `--implementation <编号或路径>` 逐项指定。两版共用 [看板表结构](../gex_echo/board.sql) 和 [通用方法数据](../gex_echo/skills/methods.json)。[本地接续测试](../tests/test_rust_local.py)对照了进度文件、模拟审阅、资料行号授权、项目互斥和写入失败回滚。已结单项目暂只读取既有交付状态。
+本地项目用 `new <标题> [--body <正文> | --file <文件>]` 登记需求，`status` 查当前或最近一单。建单冻结项目资料、方法版本及个人偏好。实现资料须用 `--implementation <编号或路径>` 逐项指定。两版共用 [看板表结构](../gex_echo/board.sql) 和 [通用方法数据](../gex_echo/skills/methods.json)。[本地接续测试](../tests/test_rust_local.py)对照了进度文件、模拟审阅、资料行号授权、项目互斥和写入失败回滚。
 
 Rust 存储模块已实现建单、W 起草、R1 独立制定验收计划、R2 验收、真人决定、局部修改和恢复。写入时在同一事务核验版本、有效原稿、租约和跨单记忆引用。合并审阅从最早受影响的审批组重新开始。审批范围、对外事件号和失效引用分别保留历史记录。
 
@@ -49,7 +49,13 @@ Rust 存储模块已实现建单、W 起草、R1 独立制定验收计划、R2 �
 
 [角色与补读测试](../tests/test_rust_disclosure.py)从合成需求捕获四关的 12 组 W、R1、R2 输入，对照两版提示内容、目录版本、读取记录和预算。过期或待核的条目显示来源与缺口，标题也屏蔽旧摘要。每次补读只接受当前目录内的条目，实现资料须说明查证目的。G4 验收先仅读交付件并复述，再核对未决问题。
 
-[证据及合成测试](../tests/test_rust_evidence.py)对照前三关原稿、G4 各文件内容、场景、引用和版本摘要。Rust 以已确认的规则、页面和场景为依据，从有效原稿重建并核对交付候选。静态检查采用 [html5gum](https://github.com/untitaker/html5gum) 读取 HTML 标签、锚点和控件。点击证据的校验使用合成记录，实际浏览器回放和正式归档另验。
+[证据及合成测试](../tests/test_rust_evidence.py)对照前三关原稿、G4 各文件内容、场景、引用和版本摘要。Rust 以已确认的规则、页面和场景为依据，从有效原稿重建并核对交付候选。静态检查采用 [html5gum](https://github.com/untitaker/html5gum) 读取 HTML 标签、锚点和控件。
+
+### 终端执行与交付核验
+
+`doctor` 只检查 Codex 和 Claude Code 的可执行文件。`run` 调用客户端，遇到本人决策或异常时停止。`reply <卡片> <rev> <回复>` 核对通知、版本和本地稿件后接续。局部修订、撤销修订、撤销记忆和旧决定分类分别使用 `amend`、`restore`、`revoke`、`classify`。运行时使用嵌入的[输出约定](../gex_echo/skills/contracts.json)，回归脚本检查其与原约定的一致性。
+
+[终端集成测试](../tests/test_rust_engine.py)使用临时客户端，覆盖审阅分组、风险升级、澄清、失败后重试、方向分歧仲裁、恢复及结单。v2 合成样例由两版分别打包，比较完整 ZIP 字节并交叉验证。另用旧版 v1 样例核验历史归档。`verify --archive <文件> --sha256 <独立取得的摘要> [--render]` 通过 [zip-rs](https://github.com/zip-rs/zip2) 读取条目，在内存中重建标准包。加 `--render` 时还用 [Merman](https://github.com/Latias94/merman) 检查图表渲染。浏览器、真实模型和本人审批分别验收。
 
 ## 复测与切换
 
@@ -64,6 +70,6 @@ scripts/check-rust
 
 复测脚本包含格式检查、静态检查、Rust 单测、Python 回归及跨语言对照。浏览器回放需单独配置运行环境并设置 `PM_VERIFY_BROWSER=1`。真实模型、看板和本人验收分别留证。性能对比记录启动、内存、资料读取、组装耗时和包大小，将模型等待时间单独计算。
 
-后续使用 [MCP Rust SDK](https://github.com/modelcontextprotocol/rust-sdk) 接入工具服务，用 [Merman](https://github.com/Latias94/merman) 替代 Python 图表绑定。终端保留现有操作，逐步增加 `doctor`、`mcp`、`mcp task`、`board watch`、`verify`、`evaluate` 和 `evolution`。真实任务仍按需依赖模型客户端、Git 与浏览器环境。
+后续使用 [MCP Rust SDK](https://github.com/modelcontextprotocol/rust-sdk) 接入工具服务。终端保留现有操作，逐步增加 `mcp`、`mcp task`、`board watch`、`evaluate` 和 `evolution`。真实任务仍按需依赖模型客户端、Git 与浏览器环境。
 
 正式切换前，先在副本上完成双向接续，核对审批记录、待办和交付清单。获得切换确认后停止旧写入端，做一致性备份并验证恢复，再启用新入口。出现异常先停止新写入，优先用兼容的旧程序接续最新数据。恢复旧快照前须核对之后新增的审批和交付，避免丢失记录。

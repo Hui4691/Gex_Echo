@@ -1,0 +1,16 @@
+[package]
+name = "gex-delivery"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+gex-core.workspace = true
+gex-platform.workspace = true
+serde_json.workspace = true
+regex.workspace = true
+merman = {version="0.12.5",default-features=false,features=["svg","diagram-flowchart","diagram-sequence","layout-dagre"]}
+roxmltree = "0.21"
+zip = {version="9",default-features=false}
+crc32fast = "1"

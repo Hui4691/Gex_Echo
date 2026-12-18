@@ -1,5 +1,6 @@
 //! Evidence is checked against immutable input, signed rules and exact file text.
 mod artifacts;
+pub use artifacts::package;
 pub mod compose;
 pub mod preview;
 mod review;

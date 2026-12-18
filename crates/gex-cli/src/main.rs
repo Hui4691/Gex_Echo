@@ -4,6 +4,7 @@ mod progress;
 use clap::{Parser, Subcommand, ValueEnum};
 use gex_knowledge::{Kind, MEMORY_LIMIT, memory};
 use gex_platform::project::Project;
+use serde_json::json;
 use std::{
     io::{self, Read},
     path::PathBuf,
@@ -27,6 +28,15 @@ enum MemoryKind {
 enum Command {
     /// 检查本地模型客户端能否找到，不发起请求
     Doctor,
+    /// 使用独立获取的 SHA-256 校验归档，不解压
+    Verify {
+        #[arg(long)]
+        archive: PathBuf,
+        #[arg(long)]
+        sha256: String,
+        #[arg(long)]
+        render: bool,
+    },
     /// 只读检查独立的 SQLite 备份，请勿直接使用运行中的数据库
     Inspect { snapshot: PathBuf },
     /// 初始化独立项目
@@ -42,6 +52,44 @@ enum Command {
     },
     /// 登记需求并冻结本单资料，不调用模型
     New(local::New),
+    /// 推进到下一次需要本人操作的位置
+    Run,
+    /// 回复已展示的卡片与版本
+    Reply {
+        card: String,
+        rev: i64,
+        text: String,
+    },
+    /// 按内容重审，最后一项为修订原因
+    Amend {
+        card: String,
+        rev: i64,
+        #[arg(value_parser=["goal","scope","permission","rule","path","copy"])]
+        kind: String,
+        #[arg(num_args=2..,required=true)]
+        items: Vec<String>,
+    },
+    /// 撤销本次修订
+    Restore {
+        card: String,
+        rev: i64,
+        reason: String,
+    },
+    /// 撤销跨单复用
+    Revoke {
+        card: String,
+        rev: i64,
+        memory_version: i64,
+        reason: String,
+    },
+    /// 为旧决定确定业务含义
+    Classify {
+        card: String,
+        rev: i64,
+        memory_version: i64,
+        object: String,
+        meaning: String,
+    },
     /// 查看当前或最近一单
     Status,
     /// 读取标准输入中的 JSON 数组，默认只预览
@@ -56,6 +104,15 @@ fn run(cli: Cli) -> Result<(), String> {
     let root = std::path::absolute(cli.project.unwrap_or_else(|| PathBuf::from(".")))
         .map_err(|_| "BAD_PROJECT_ROOT")?;
     match cli.command {
+        Command::Verify {
+            archive,
+            sha256,
+            render,
+        } => {
+            let path = std::path::absolute(archive).map_err(|_| "UNSAFE_PATH")?;
+            let data = gex_platform::read_regular(&path, 40 * 1024 * 1024, false)?;
+            println!("{:#}", gex_delivery::verify(&data, &sha256, render)?);
+        }
         Command::Doctor => println!("{:#}", gex_runtime::probe()),
         Command::Inspect { snapshot } => println!("{}", gex_storage::inspect(&snapshot)?),
         Command::Init {
@@ -68,6 +125,65 @@ fn run(cli: Cli) -> Result<(), String> {
             println!("{}", path.display());
         }
         Command::New(request) => println!("{:#}", local::Local::open(&root)?.create(request)?),
+        Command::Run => println!("{:#}", local::Local::open(&root)?.run()?),
+        Command::Reply { card, rev, text } => {
+            println!("{:#}", local::Local::open(&root)?.reply(&card, rev, &text)?)
+        }
+        Command::Amend {
+            card,
+            rev,
+            kind,
+            mut items,
+        } => {
+            let reason = items.pop().ok_or("REASON_REQUIRED")?;
+            println!(
+                "{:#}",
+                local::Local::open(&root)?.change(
+                    &card,
+                    rev,
+                    "reopen_content",
+                    json!({"kind":kind,"items":items,"reason":reason})
+                )?
+            );
+        }
+        Command::Restore { card, rev, reason } => println!(
+            "{:#}",
+            local::Local::open(&root)?.change(
+                &card,
+                rev,
+                "reject_change",
+                json!({"reason":reason})
+            )?
+        ),
+        Command::Revoke {
+            card,
+            rev,
+            memory_version,
+            reason,
+        } => println!(
+            "{:#}",
+            local::Local::open(&root)?.change(
+                &card,
+                rev,
+                "revoke_memory",
+                json!({"memory_version":memory_version,"reason":reason})
+            )?
+        ),
+        Command::Classify {
+            card,
+            rev,
+            memory_version,
+            object,
+            meaning,
+        } => println!(
+            "{:#}",
+            local::Local::open(&root)?.change(
+                &card,
+                rev,
+                "classify_memory",
+                json!({"memory_version":memory_version,"object":object,"meaning":meaning})
+            )?
+        ),
         Command::Status => println!("{:#}", local::Local::open(&root)?.status()?),
         Command::Memory { kind, confirm } => {
             let mut raw = Vec::new();

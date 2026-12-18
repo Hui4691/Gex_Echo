@@ -20,3 +20,6 @@ rusqlite.workspace = true
 regex.workspace = true
 getrandom.workspace = true
 gex-runtime.workspace = true
+gex-engine.workspace = true
+signal-hook = "0.3"
+gex-delivery.workspace = true

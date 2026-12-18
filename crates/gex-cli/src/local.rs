@@ -1,3 +1,4 @@
+mod action;
 use crate::progress;
 use clap::Args;
 use gex_core::{Encoding, digest, encode};
@@ -178,10 +179,13 @@ impl Local {
         let Some(cid) = self.flow.latest_card().map_err(|e| e.code())? else {
             return Ok(json!({"state":"IDLE","project":self.project.name}));
         };
+        self.present(&cid)
+    }
+    fn present(&self, cid: &str) -> Result<Value, String> {
         if !cid.starts_with("local_") {
             return Err("WRONG_CHANNEL".into());
         }
-        let mut st = self.flow.card_status(&cid, &cid).map_err(|e| e.code())?;
+        let mut st = self.flow.card_status(cid, cid).map_err(|e| e.code())?;
         let state = st["state"].as_str().ok_or("INVALID_STATE")?.to_owned();
         if matches!(state.as_str(), "HUMAN" | "CLOSED") {
             st["feedback"] = Value::Null;

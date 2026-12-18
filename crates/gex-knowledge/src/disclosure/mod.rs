@@ -222,6 +222,9 @@ impl Scope {
         Ok(scope)
     }
 
+    pub fn awaiting_restatement(&self) -> bool {
+        self.awaiting
+    }
     pub fn max_turns(&self) -> usize {
         self.max_turns
     }

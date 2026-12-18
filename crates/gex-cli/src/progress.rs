@@ -242,8 +242,7 @@ pub fn present(p: &Project, flow: &Workflow, st: &mut Value) -> Result<()> {
         "ARBITRATION" => "待本人裁决",
         "TRIAL_ENDED" => "试验结束，未正式交付",
         "CANCELLED" => "已终止",
-        // Preserve the existing package and receipt until the archive exporter is available.
-        "CLOSED" => return Ok(()),
+        "CLOSED" => "已结单",
         _ => &format!("已暂停 · {state}"),
     };
     let folder = destination(p, st)?;
@@ -288,15 +287,29 @@ pub fn present(p: &Project, flow: &Workflow, st: &mut Value) -> Result<()> {
             lines.push(escape(value));
         }
     }
-    for row in flow.documents(task, rev).map_err(|e| e.code())? {
-        append(&folder, &row, st, &mut lines)?;
-    }
-    save(&folder.join("进度与决策.md"), task, rev, &lines)?;
+    let rows = flow.documents(task, rev).map_err(|e| e.code())?;
+    let archive = if state == "CLOSED" {
+        Some(gex_delivery::export(st, &rows)?)
+    } else {
+        None
+    };
     flow.rendered(
         txt(&st["card"])?,
         task,
         rev,
         folder.to_str().ok_or("UNSAFE_PATH")?,
+        || {
+            for row in &rows {
+                append(&folder, row, st, &mut lines)?;
+            }
+            if let Some((data, summary)) = archive {
+                let name = format!("四关交付-V{}.zip", st["generation"]);
+                immutable(&folder.join(&name), &data)?;
+                lines.push(format!("[正式交付包]({name})"));
+                lines.push(format!("SHA-256 `{}`", txt(&summary["archive_sha256"])?));
+            }
+            save(&folder.join("进度与决策.md"), task, rev, &lines)
+        },
     )
     .map_err(|e| e.code())?;
     st["folder"] = json!(folder);

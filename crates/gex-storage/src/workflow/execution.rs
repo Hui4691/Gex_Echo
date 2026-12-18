@@ -13,30 +13,31 @@ fn required(v: &Value, key: &str) -> Checked<()> {
 impl Workflow {
     /// Internal issuance. Never forward the lease, source key or task ledger to a model.
     pub fn issue(&self, task: &str, now: i64, ttl: i64) -> Checked<Value> {
+        self.write(|| self.issue_inner(task, now, ttl))
+    }
+    pub(super) fn issue_inner(&self, task: &str, now: i64, ttl: i64) -> Checked<Value> {
         let deadline = now
             .checked_add(ttl)
             .filter(|&d| d > now)
             .ok_or(Failure("BAD_TTL"))?;
-        self.write(|| {
-            let a = self.active(task)?;
-            let phase = Phase::for_state(&a.state).ok_or(Failure("NO_ACTION"))?;
-            let lease = crate::lease::claim_in(&self.db, &self.fingerprint, task, now, deadline)?;
-            if phase == Phase::Work && lease["fence"] == 1 {
-                self.db.execute(
-                    "INSERT INTO projection(task,gen,k,version)
+        let a = self.active(task)?;
+        let phase = Phase::for_state(&a.state).ok_or(Failure("NO_ACTION"))?;
+        let lease = crate::lease::claim_in(&self.db, &self.fingerprint, task, now, deadline)?;
+        if phase == Phase::Work && lease["fence"] == 1 {
+            self.db.execute(
+                "INSERT INTO projection(task,gen,k,version)
                      SELECT ?,?,k,max(version) FROM published_memory GROUP BY k",
-                    params![task, a.generation],
-                )?;
-            }
-            let mut view = phase.view(&a.body);
-            let amendment = self.retained(task, a.gate, phase)?;
-            if !amendment.is_null() {
-                view["amendment"] = amendment;
-            }
-            Ok(json!({"lease":lease,"view":view,"gate":a.gate,"source":self.version(task)?}))
-        })
+                params![task, a.generation],
+            )?;
+        }
+        let mut view = phase.view(&a.body);
+        let amendment = self.retained(task, a.gate, phase)?;
+        if !amendment.is_null() {
+            view["amendment"] = amendment;
+        }
+        Ok(json!({"lease":lease,"view":view,"gate":a.gate,"source":self.version(task)?}))
     }
-    fn live(&self, lease: &Value, now: i64) -> Checked<(Attempt, Phase)> {
+    pub(super) fn live(&self, lease: &Value, now: i64) -> Checked<(Attempt, Phase)> {
         let task = text(&lease["task"])?;
         let a = self.active(task)?;
         ensure(lease["routes_hash"] == self.fingerprint, "ROUTES_CHANGED")?;
@@ -81,6 +82,16 @@ impl Workflow {
         objects: &[Value],
         now: i64,
     ) -> Checked<String> {
+        self.write(|| self.complete_inner(lease, output, receipt, objects, now))
+    }
+    pub(super) fn complete_inner(
+        &self,
+        lease: &Value,
+        output: &Value,
+        receipt: &Value,
+        objects: &[Value],
+        now: i64,
+    ) -> Checked<String> {
         let task = text(&lease["task"])?;
         let phase = text(&lease["phase"])?;
         let (role, key) = match phase {
@@ -99,45 +110,43 @@ impl Workflow {
             "BAD_RECEIPT",
         )?;
         let result = hash(receipt)?;
-        self.write(|| {
-            let generation = lease["gen"].as_i64().ok_or(CHANGED)?;
-            let fence = lease["fence"].as_i64().ok_or(CHANGED)?;
-            let prior: Option<String> = self
-                .db
-                .query_row(
-                    "SELECT result FROM job WHERE task=? AND gen=? AND phase=?
+        let generation = lease["gen"].as_i64().ok_or(CHANGED)?;
+        let fence = lease["fence"].as_i64().ok_or(CHANGED)?;
+        let prior: Option<String> = self
+            .db
+            .query_row(
+                "SELECT result FROM job WHERE task=? AND gen=? AND phase=?
                  AND status='DONE' AND fence=?",
-                    params![task, generation, phase, fence],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            if let Some(old) = prior {
-                ensure(old == result, "CONFLICT")?;
-                return Ok(binding);
-            }
-            let (mut a, stage) = self.live(lease, now)?;
-            for item in objects {
-                store(&self.db, item)?;
-            }
-            let trace = object(&self.db, text(&output["evidence"])?)?;
-            ensure(
-                receipt["trace"] == hash(&trace)?
-                    && trace["source"] == self.version(task)?
-                    && trace["phase"] == phase
-                    && trace["harness"] == self.routes[key]["harness"]
-                    && (self.scope.starts_with("offline/") || trace["fixture_only"] != true),
-                "BAD_RECEIPT",
-            )?;
-            self.db.execute(
-                "UPDATE job SET status='DONE',result=? WHERE task=? AND gen=? AND phase=?",
-                params![result, task, generation, phase],
-            )?;
-            a.body[phase] = output.clone();
-            a.body[format!("proof_{phase}")] = receipt.clone();
-            self.accept(task, a, stage, output)?;
-            self.event(task, now, phase)?;
-            Ok(binding)
-        })
+                params![task, generation, phase, fence],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(old) = prior {
+            ensure(old == result, "CONFLICT")?;
+            return Ok(binding);
+        }
+        let (mut a, stage) = self.live(lease, now)?;
+        for item in objects {
+            store(&self.db, item)?;
+        }
+        let trace = object(&self.db, text(&output["evidence"])?)?;
+        ensure(
+            receipt["trace"] == hash(&trace)?
+                && trace["source"] == self.version(task)?
+                && trace["phase"] == phase
+                && trace["harness"] == self.routes[key]["harness"]
+                && (self.scope.starts_with("offline/") || trace["fixture_only"] != true),
+            "BAD_RECEIPT",
+        )?;
+        self.db.execute(
+            "UPDATE job SET status='DONE',result=? WHERE task=? AND gen=? AND phase=?",
+            params![result, task, generation, phase],
+        )?;
+        a.body[phase] = output.clone();
+        a.body[format!("proof_{phase}")] = receipt.clone();
+        self.accept(task, a, stage, output)?;
+        self.event(task, now, phase)?;
+        Ok(binding)
     }
     fn accept(&self, task: &str, mut a: Attempt, phase: Phase, out: &Value) -> Checked<()> {
         match out["verdict"].as_str() {
