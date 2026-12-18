@@ -12,6 +12,15 @@ use std::time::Instant;
 #[cfg(windows)]
 use uds_windows::{UnixListener, UnixStream};
 
+// A concurrent fork may briefly hold a duplicate until exec. Explicitly
+// release this ticket when its server exits, including early error returns.
+struct TicketLock(fs::File);
+impl Drop for TicketLock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
 pub fn tickets(dir: &Path, agent: &str) -> Result<Vec<String>> {
     check_path(dir)?;
     if !dir.exists() {
@@ -209,7 +218,7 @@ fn serve(cfg: &config::Config, id: &str, agent: &str, stop: &AtomicBool) -> Resu
     directory(&dir, false)?;
     owned(&dir, true)?;
     let _lock = match try_lock(&dir.join(format!("{id}.lock"))) {
-        Ok(lock) => lock,
+        Ok(lock) => TicketLock(lock),
         Err("PROJECT_BUSY") => {
             return Ok("本卡已有运行中的四关任务，新增评论将按当前版本核对。".into());
         }
@@ -361,6 +370,9 @@ fn abandoned_ready_files_cannot_block_a_live_ticket() {
     }
     let lock = try_lock(&dir.path().join(format!("{live}.lock"))).unwrap();
     assert_eq!(tickets(dir.path(), "agent").unwrap(), [live]);
-    drop(lock);
+    // A parallel process launch can retain the shared file description until exec.
+    #[cfg(unix)]
+    let _inherited = lock.try_clone().unwrap();
+    drop(TicketLock(lock));
     assert!(tickets(dir.path(), "agent").unwrap().is_empty());
 }
