@@ -113,7 +113,7 @@ impl Local {
         ]))?;
         let profile =
             json!({"scope":project.scope(),"actors":["local"],"skills":policy_versions("v1")?});
-        let routes = json!({"worker":{"binary":"","harness":"codex"},"reviewer":{"binary":"","harness":"claude-code"}});
+        let routes = gex_runtime::default_routes();
         let db = Connection::open_with_flags(
             dir.join("board.sqlite"),
             OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,

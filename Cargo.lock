@@ -169,6 +169,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "crc32fast"
+version = "1.5.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fd9ae8fcb3ea71b0b26338b4ffb13006bb175de8fd07921089a906ce7e5e6945"
+dependencies = [
+ "cfg-if",
+]
+
+[[package]]
 name = "crypto-common"
 version = "0.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -259,6 +268,7 @@ dependencies = [
  "gex-core",
  "gex-knowledge",
  "gex-platform",
+ "gex-runtime",
  "gex-storage",
  "regex",
  "rusqlite",
@@ -295,6 +305,21 @@ dependencies = [
  "getrandom",
  "rustix",
  "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "gex-runtime"
+version = "2.0.0-alpha.1"
+dependencies = [
+ "base64",
+ "crc32fast",
+ "getrandom",
+ "gex-core",
+ "gex-platform",
+ "regex",
+ "rustix",
  "serde_json",
  "tempfile",
 ]

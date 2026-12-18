@@ -25,6 +25,8 @@ enum MemoryKind {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// 检查本地模型客户端能否找到，不发起请求
+    Doctor,
     /// 只读检查独立的 SQLite 备份，请勿直接使用运行中的数据库
     Inspect { snapshot: PathBuf },
     /// 初始化独立项目
@@ -54,6 +56,7 @@ fn run(cli: Cli) -> Result<(), String> {
     let root = std::path::absolute(cli.project.unwrap_or_else(|| PathBuf::from(".")))
         .map_err(|_| "BAD_PROJECT_ROOT")?;
     match cli.command {
+        Command::Doctor => println!("{:#}", gex_runtime::probe()),
         Command::Inspect { snapshot } => println!("{}", gex_storage::inspect(&snapshot)?),
         Command::Init {
             name,
