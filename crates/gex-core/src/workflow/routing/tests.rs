@@ -59,6 +59,7 @@ fn escalation_retains_record_and_cannot_be_reversed() {
         f.submit(&f.version.clone(), &q).unwrap();
         assert_eq!(f.state(), State::Standard(1));
         assert_eq!(f.history[1]["body"], q);
+        assert_eq!(f.history()[1]["escalation"], "NON_LOCAL_IMPACT");
         assert_eq!(f.standard(), Reviews::Each);
         assert!(f.submit(&f.version.clone(), &packet(false)).is_err());
     }
@@ -79,4 +80,43 @@ fn mixed_requires_independent_agreement_coupling_waits() {
         shadow(&a, Policy::Legacy)["route"]["split_after"],
         "approved_G1"
     );
+}
+
+#[test]
+fn missing_evidence_freezes_the_draft_and_prevents_automatic_downgrade() {
+    for first in [true, false] {
+        let mut f = FastLab::open(&local(), Policy::FinalOnly, Reviews::Final).unwrap();
+        if !first {
+            f.submit(&f.version.clone(), &packet(true)).unwrap();
+        }
+        let mut bad = packet(first);
+        bad["draft"]["evidence"] = json!([]);
+        bad["review"]["draft"] = json!(digest(&bad["draft"]).unwrap());
+        let old = f.version.clone();
+        f.submit(&old, &bad).unwrap();
+        assert_eq!(f.state(), State::Standard(1));
+        assert_eq!(f.standard(), Reviews::Each);
+        assert_ne!(old, f.version);
+        let frozen = f.history().last().unwrap();
+        assert_eq!(frozen["body"], bad);
+        assert_eq!(frozen["escalation"], "NO_EVIDENCE");
+        assert_eq!(f.submit(&f.version.clone(), &packet(first)), Err("STALE"));
+        assert_eq!(f.owner(&f.version.clone(), "ok"), Err("NO_CONFIRMATION"));
+    }
+}
+
+#[test]
+fn veto_must_be_bound_and_cannot_be_replaced_with_an_approval() {
+    let mut f = FastLab::open(&local(), Policy::FinalOnly, Reviews::Final).unwrap();
+    let mut q = packet(true);
+    q["review"]["verdict"] = json!("REVISE");
+    q["review"]["draft"] = json!("different");
+    let start = f.pin().to_owned();
+    assert_eq!(f.submit(&start, &q), Err("UNBOUND_REVIEW"));
+    assert!(f.history().is_empty());
+    q["review"]["draft"] = json!(digest(&q["draft"]).unwrap());
+    f.submit(&start, &q).unwrap();
+    assert_eq!(f.history()[0]["escalation"], "REVIEW_VETO");
+    assert_eq!(f.state(), State::Standard(1));
+    assert_eq!(f.submit(&start, &packet(true)), Err("STALE"));
 }

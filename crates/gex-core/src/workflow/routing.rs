@@ -115,6 +115,10 @@ impl FastLab {
     pub fn state(&self) -> State {
         self.state
     }
+    /// Frozen transitions for review and handoff. These are not standard gate approvals.
+    pub fn history(&self) -> &[Value] {
+        &self.history
+    }
     pub fn pin(&self) -> &str {
         &self.version
     }
@@ -123,7 +127,18 @@ impl FastLab {
     }
     /// Each record includes the full immutable output and the previous revision.
     fn record(&mut self, next: State, body: &Value) -> Result<()> {
-        let event = json!({"from":format!("{:?}",self.state),"to":format!("{next:?}"),"previous":self.version,"body":body});
+        self.append(next, body, None)
+    }
+    fn escalate(&mut self, packet: &Value, reason: &'static str) -> Result<()> {
+        self.append(State::Standard(1), packet, Some(reason))?;
+        self.standard = Reviews::Each;
+        Ok(())
+    }
+    fn append(&mut self, next: State, body: &Value, reason: Option<&str>) -> Result<()> {
+        let mut event = json!({"from":format!("{:?}",self.state),"to":format!("{next:?}"),"previous":self.version,"body":body});
+        if let Some(reason) = reason {
+            event["escalation"] = json!(reason);
+        }
         self.version = digest(&event).map_err(|_| "BAD_SOURCE")?;
         self.history.push(event);
         self.state = next;
@@ -148,9 +163,20 @@ impl FastLab {
         }
         if w["impact"] != "local" || r["impact"] != "local" || r["verdict"] != "PASS" {
             // Only a separately signed standard G1 can ever move the restart past G1.
-            self.record(State::Standard(1), packet)?;
-            self.standard = Reviews::Each;
-            return Ok(());
+            return self.escalate(
+                packet,
+                if r["verdict"] != "PASS" {
+                    "REVIEW_VETO"
+                } else {
+                    "NON_LOCAL_IMPACT"
+                },
+            );
+        }
+        if !w["evidence"]
+            .as_array()
+            .is_some_and(|a| !a.is_empty() && a.iter().all(|v| ident(v).is_ok()))
+        {
+            return self.escalate(packet, "NO_EVIDENCE");
         }
         let fields: &[&str] = if first {
             &["current", "goal", "change", "boundary", "risk", "rollback"]
@@ -167,12 +193,6 @@ impl FastLab {
         };
         for key in fields {
             text(&w[key])?;
-        }
-        if !w["evidence"]
-            .as_array()
-            .is_some_and(|a| !a.is_empty() && a.iter().all(|v| ident(v).is_ok()))
-        {
-            return Err("NO_EVIDENCE");
         }
         self.record(
             match (first, self.policy) {
