@@ -11,6 +11,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if std::env::args().nth(1).as_deref() == Some("gateway") {
         return Ok(gex_runtime::pi::gateway()?);
     }
+    let recovery = env::var_os("TEST_RECOVERY").is_some();
     let cancel = AtomicBool::new(false);
     let home = env::current_dir()?;
     let worker = home.join("bin/codex");
@@ -55,6 +56,42 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if st["state"] != expected || st["gate"] != gate {
                 return Err("FAILED_GATE".into());
             }
+            if recovery
+                && ((gate == 2 && expected == "HUMAN") || (gate == 3 && expected == "REVIEW"))
+            {
+                let generation = st["generation"].as_i64().ok_or("GEN")?;
+                let copy = flow.recovery_lab()?;
+                let fresh = copy.restart_review_lab(task, generation, now()?)?;
+                assert_eq!(fresh["gate"], gate);
+                assert_eq!(fresh["state"], "PLAN");
+                assert_eq!(fresh["candidate"], st["candidate"]);
+                assert_eq!(fresh["generation"], generation + 1);
+                assert_eq!(copy.restart_review_lab(task, generation, now()?)?, fresh);
+                let runner = Engine {
+                    flow: &copy,
+                    client: Client {
+                        routes: &routes,
+                        isolated: true,
+                        cancel: &cancel,
+                    },
+                };
+                assert_eq!(runner.step(task)?["state"], "REVIEW");
+                let renewed = runner.step(task)?;
+                assert_eq!(renewed["state"], "HUMAN");
+                let prior = Reply {
+                    actor: "local",
+                    task,
+                    generation,
+                    rev: st["rev"].as_i64().ok_or("REV")?,
+                    request_id: "old",
+                    message: "通过",
+                    supply_input: false,
+                };
+                assert_eq!(copy.reply(&prior, now()?).unwrap_err().code(), "STALE");
+                assert_eq!(copy.status("local", task)?["rev"], renewed["rev"]);
+                assert_eq!(flow.status("local", task)?["generation"], generation);
+                println!("recovered G{gate} with new review, old reply fenced");
+            }
         }
         let st = flow.status("local", task)?;
         let next = flow.reply(
@@ -72,6 +109,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if gate == 4 && next["state"] != "CLOSED" {
             return Err("NOT_CLOSED".into());
         }
+    }
+    if recovery {
+        let closed = flow.status("local", task)?;
+        let copy = flow.recovery_lab()?;
+        assert_eq!(
+            copy.restart_review_lab(task, closed["generation"].as_i64().ok_or("GEN")?, now()?)?,
+            closed
+        );
     }
     println!("synthetic CLOSED");
     Ok(())

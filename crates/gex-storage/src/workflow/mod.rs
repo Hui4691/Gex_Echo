@@ -13,6 +13,7 @@ mod invocation;
 pub use invocation::{Invocation, Started};
 mod maintenance;
 mod memory;
+mod recovery;
 mod rpc;
 mod status;
 mod usage;

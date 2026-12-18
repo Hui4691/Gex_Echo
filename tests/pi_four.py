@@ -39,9 +39,11 @@ def prepare(root, fixture):
     return review
 
 
-def run(root, requests):
+def run(root, requests, recovery=False):
     env = dict(HOME=str(root), PATH=f"{root}/bin:/usr/bin:/bin",
                TEST_PI=os.path.realpath(shutil.which("pi")))
+    if recovery:
+        env["TEST_RECOVERY"]="1"
     (root / "bin/ego-browser").symlink_to(shutil.which("ego-browser"))
     (root / "bin/node").symlink_to(shutil.which("node"))
     binary = Path(os.environ["CARGO_TARGET_DIR"]) / "debug/examples/pi_workflow"
@@ -51,8 +53,9 @@ def run(root, requests):
     assert p.returncode == 0 and "synthetic CLOSED" in p.stdout
     assert (root / "responses/codex").read_text().strip() == "4"
     assert not (root / "bin/claude.called").exists()
-    assert len(requests) == 9
-    for index, req in enumerate(requests):
+    order=[0,1,2,3,2,3,4,4,5,5,6,7,8] if recovery else list(range(9))
+    assert len(requests) == len(order)
+    for index, req in zip(order,requests):
         assert not req.get("tools")
         content = [x for v in req["input"] if v["role"] == "user" for x in v["content"]]
         images = [v for v in content if v["type"] == "input_image"]
@@ -67,4 +70,4 @@ def run(root, requests):
             assert payload["phase"] == "R1" and "candidate" not in payload
         if index == 7:
             assert set(payload) == {"gate","phase","files","contract"}
-    print("PASS Pi 4 gates, 9 isolated calls, browser PNG digest, G4 blind handoff, zero legacy calls")
+    print(f"PASS Pi 4 gates, {len(order)} isolated calls, browser PNG digest, G4 blind handoff, zero legacy calls")

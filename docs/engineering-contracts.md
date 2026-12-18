@@ -124,3 +124,7 @@ G1 追加核验的 claim 也可用 analysis.current 或 analysis.feasibility，�
 ### Snapshot skill navigation
 
 In the G1 inquiry, L1 verifies the same root and dependency closure as L2. Its routing entries contain original link lines, explicit condition/exception markers, line numbers and source digests. L1 is an index only. It does not consume L2 or satisfy an evidence requirement. L2 retains complete text and dependencies under the existing role and project grants.
+
+### Review recovery lab
+
+Only a disposable in-memory copy of offline/review with a fixture Pi route may reset an unsigned review. Validate before copying, preserve the approved chain and original W evidence, restart at the earliest unsigned gate with a new generation and a fresh blind plan. Reject stale replies. Rerun browser capture for G3. A closed packet is read only. The lab does not switch deployed routes or migrate a live account.
