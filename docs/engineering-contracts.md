@@ -140,3 +140,7 @@ Only an explicitly chosen synthetic gate in the isolated Pi lab can use a second
 For assured R1 only, prior_rules groups byte-equivalent parsed rules with equal approval status. covers lists every original gate-qualified key. The host validates the returned plan against ungrouped rules. It never infers coverage for omitted gate keys. R2 and W keep their full previous projections.
 
 A fixed-plan control pins fixed_plan=true in the lab manifest before task creation. It uses the offline planner for the selected gate and a metered sample only for R2. It cannot change an existing plan or count as end-to-end verification.
+
+### Cross-task rehearsal
+
+workflow::portfolio consumes host-verified projections for experiments only. Separate approval pins the parent and split proposal. Missing coverage requests local analysis, contradictory scope returns to the parent, and missing active decisions, cycles or orphans stop the split. Before G3, freeze an independent risk set for each dependency. Reconcile eight boundary fields or cite the exact shared conversion and trigger. A failed repeat invalidates the earlier mechanism. The final review must address the same risks again on the current packages and include the full user journey. Every dependency is rechecked before aggregating the goal. A simulation is never a signature, a board task or authorization to close.

@@ -1,5 +1,6 @@
 //! Pure routing rules shared by local and board tasks.
 use serde_json::{Value, json};
+pub mod portfolio;
 pub mod routing;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
