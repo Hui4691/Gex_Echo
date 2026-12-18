@@ -1,7 +1,7 @@
 name: Native Rust checks
 on:
   push:
-    branches: ['feat/rust-platforms', 'main']
+    branches: [main]
   pull_request:
     paths: ['Cargo.*', 'crates/**', '.github/workflows/native.yml', 'gex_echo/**']
 permissions:
