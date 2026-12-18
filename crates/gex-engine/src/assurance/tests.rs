@@ -107,3 +107,30 @@ fn distinct_claims_cannot_share_a_check_id() {
     a["additional_checks"][1]["id"] = json!("A2");
     assert!(audit(&ctx, &a, cited).is_ok());
 }
+
+#[test]
+fn scope_references_are_not_rule_ids() {
+    let rule = json!({"id":"B1","source":"row1","behavior":"first only","test":"overlap"});
+    let rows = json!([{"files":{"scope.md":"goal"},"rules":[rule]},{"files":{"design.md":"plan"},"rules":[rule]}]);
+    let input = json!({"gate":3,"phase":"R1","source":{"workflow":"v2","product_version":version(),"entries":{"row1":"booking"}},"prior":rows,"approved":[true,true]});
+    let (ctx, _) = projection::project(&input).unwrap();
+    let contract = text(&ctx["contract"]).unwrap();
+    assert!(!contract.contains("第一关在 risk 内"));
+    let demo = contract
+        .split_once("第一组示例 ")
+        .unwrap()
+        .1
+        .split_once('。')
+        .unwrap()
+        .0;
+    let mut answer: Value = serde_json::from_str(demo).unwrap();
+    output::check(&ctx, answer.clone()).unwrap();
+    answer["plan"][0]["source"] = json!("B1");
+    assert_eq!(output::check(&ctx, answer.clone()).unwrap_err(), "PLAN");
+    answer["plan"][0]["source"] = json!("row1");
+    answer["plan"][0]["covers"] = json!(["G2/B1"]);
+    assert_eq!(
+        output::check(&ctx, answer).unwrap_err(),
+        "INCOMPLETE_UPSTREAM"
+    );
+}

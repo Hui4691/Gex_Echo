@@ -1,6 +1,6 @@
 //! A shorter R1 projection. Validation still uses every original gate and ID.
 use super::*;
-pub(super) fn grouped(ctx: &Value) -> Result<Value> {
+pub fn grouped(ctx: &Value) -> Result<Value> {
     let gates = ctx["prior_rules"].as_array().ok_or("BAD_CHAIN")?;
     let approval = ctx["prior_approved"].as_array().ok_or("BAD_CHAIN")?;
     if approval.len() != gates.len() || ctx["gate"] != gates.len() + 1 {

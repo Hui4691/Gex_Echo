@@ -191,6 +191,18 @@ pub(super) fn project(inputs: &Value) -> Result<(Value, String)> {
                 "首项必写 counterexample 反例，其余项按需提供。",
             );
         }
+        if gate > 1 && phase == "R1" {
+            let original = text(&V2["plan"])?;
+            ctx["prior_approved"] = inputs["approved"].clone();
+            let groups = gex_knowledge::disclosure::review_groups(&ctx)?;
+            let first = groups.get(0).ok_or("BAD_CHAIN")?;
+            let sample = json!({"id":"T1","step":"对象和操作","expected":"可观察预期","source":text(&first["rule"]["source"])?,"covers":first["covers"]});
+            let example = format!(
+                "独立拟订检查计划，覆盖全部原文条目。第一组示例 {}。",
+                json!({"verdict":"PASS","plan":[sample]})
+            );
+            contract = contract.replacen(original, &example, 1);
+        }
         if gate == 2 && phase == "W" {
             contract.push_str(assurance::MEASURE);
         }

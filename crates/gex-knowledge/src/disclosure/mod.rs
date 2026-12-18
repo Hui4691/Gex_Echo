@@ -1,6 +1,7 @@
 //! Each Scope is created by a trusted host for one validated lease. The client
 //! may request items from the current directory, never a new path, role or source.
 mod coverage;
+pub use coverage::grouped as review_groups;
 mod handoff;
 mod index;
 pub mod investigation;
