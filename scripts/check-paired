@@ -4,8 +4,8 @@ set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."
 case "${1:-all}" in
-  all|parity|entry) ;;
-  *) echo "usage: scripts/check-paired [all|parity|entry]" >&2; exit 2 ;;
+  all|parity|entry|runtime) ;;
+  *) echo "usage: scripts/check-paired [all|parity|entry|runtime]" >&2; exit 2 ;;
 esac
 reference=265b203f127bea1f3a8664653b14e83d1b6163ea
 archive=$(mktemp -d /tmp/gex-paired.XXXXXXXX)
@@ -38,6 +38,7 @@ cp "$target/debug/examples/client" "$archive/debug/examples/"
 export CARGO_TARGET_DIR="$archive" PYTHONPATH="$archive:$archive/tests"
 if [[ ${1:-all} != parity ]]; then
   "$python" -B tests/paired_runtime.py
+  if [[ ${1:-all} == runtime ]]; then exit 0; fi
   "$python" -B tests/paired_board.py
 fi
 if [[ ${1:-all} != entry ]]; then

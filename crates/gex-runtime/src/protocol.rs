@@ -1,7 +1,9 @@
 use super::*;
+#[cfg(target_os = "linux")]
 use gex_platform::decode;
-use regex::Regex;
-use std::sync::LazyLock;
+#[cfg(any(test, not(feature = "pi-runtime")))]
+mod archive;
+mod frames;
 
 // Convert all client diagnostics into fixed codes. Raw stdout and stderr may
 // include prompt text, credentials, file names, and private client settings.
@@ -10,17 +12,9 @@ pub fn answer(raw: &[u8], harness: &str) -> Result<String> {
 }
 
 pub(crate) fn response(raw: &[u8], harness: &str) -> Result<(String, Value)> {
-    static BLOCK: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"(?is)^\x60{3}(?:json)?\s*(\{.*\})\s*\x60{3}$").unwrap());
-    let rows = std::str::from_utf8(raw)
-        .map_err(|_| BLOCKED)?
-        .lines()
-        .filter(|s| !s.trim().is_empty())
-        .map(|s| decode(s.as_bytes()).map_err(|_| BLOCKED))
-        .collect::<Result<Vec<_>>>()?;
+    let rows = frames::rows(raw)?;
     let last = rows.last().ok_or(BLOCKED)?;
-    check(rows.iter().all(Value::is_object))?;
-    let raw = match harness {
+    let text = match harness {
         "codex" => {
             check(last["type"] == "turn.completed")?;
             let mut result = None;
@@ -44,48 +38,18 @@ pub(crate) fn response(raw: &[u8], harness: &str) -> Result<(String, Value)> {
                             _=>return Err(BLOCKED)
                         }
                     }
-                    _ => {}
+                    "thread.started" | "turn.started" => {}
+                    _ => return Err(BLOCKED),
                 }
             }
             check(turns == 1)?;
-            result.ok_or(BLOCKED)?
+            frames::text(result.ok_or(BLOCKED)?)?
         }
-        "claude-code" => {
-            let mut results = 0;
-            for row in &rows {
-                match row["type"].as_str() {
-                    Some("system") if row["subtype"] == "init" => {
-                        for key in ["tools", "mcp_servers"] {
-                            check(row[key].is_null() || row[key] == json!([]))?;
-                        }
-                    }
-                    Some("assistant") => {
-                        for part in row["message"]["content"].as_array().ok_or(BLOCKED)? {
-                            check(!part["type"].as_str().ok_or(BLOCKED)?.contains("tool"))?;
-                        }
-                    }
-                    Some("result") => results += 1,
-                    _ => {}
-                }
-            }
-            check(
-                results == 1
-                    && last["type"] == "result"
-                    && last["subtype"] == "success"
-                    && last["is_error"] == false
-                    && last["num_turns"] == 1,
-            )?;
-            last["result"].as_str().ok_or(BLOCKED)?
-        }
+        #[cfg(not(feature = "pi-runtime"))]
+        "claude-code" => archive::review(&rows)?,
         _ => return Err(BLOCKED),
     };
-    let raw = raw.trim();
-    let text = BLOCK
-        .captures(raw)
-        .and_then(|c| c.get(1))
-        .map_or(raw, |m| m.as_str());
-    check(decode(text.as_bytes()).map_err(|_| BLOCKED)?.is_object())?;
-    Ok((text.to_string(), super::meter::reported(&rows, harness)))
+    Ok((text, super::meter::reported(&rows, harness)))
 }
 fn number(data: &[u8], offset: usize) -> Result<u32> {
     let bytes = data.get(offset..offset + 4).ok_or(BLOCKED)?;
@@ -144,7 +108,13 @@ mod receipt_tests {
         assert_eq!(m["input_tokens"], 120);
         assert_eq!(m["cache_read_tokens"], 40);
         let review=br#"{"type":"result","subtype":"success","num_turns":1,"is_error":false,"result":"{}","usage":{"input_tokens":3,"cache_read_input_tokens":11,"cache_creation_input_tokens":7,"output_tokens":4},"total_cost_usd":0.25}"#;
-        let (_, m) = response(review, "claude-code").unwrap();
+        let rows = frames::rows(review).unwrap();
+        assert_eq!(archive::review(&rows).unwrap(), "{}");
+        let m = crate::meter::reported(&rows, "claude-code");
+        #[cfg(not(feature = "pi-runtime"))]
+        assert_eq!(response(review, "claude-code").unwrap().1, m);
+        #[cfg(feature = "pi-runtime")]
+        assert!(response(review, "claude-code").is_err());
         assert_eq!(m["input_tokens"], 21);
         assert_eq!(m["cost_usd"], 0.25);
         assert!(
@@ -162,3 +132,18 @@ mod receipt_tests {
 mod worker;
 #[cfg(target_os = "linux")]
 pub use worker::worker_trace;
+#[cfg(all(test, feature = "pi-runtime"))]
+#[test]
+fn reject_foreign_frames() {
+    let item = json!({"type": "item.completed", "item": {"type": "agent_message", "text": "{}"}})
+        .to_string();
+    let done = json!({"type": "turn.completed"}).to_string();
+    let foreign = json!({"type": "result", "subtype": "success", "is_error": false, "num_turns": 1, "result": "{}"}).to_string();
+    let valid = format!("{}\n{}", item, done);
+    assert!(answer(valid.as_bytes(), "codex").is_ok());
+    let prefixed = format!("{}\n{}\n{}", foreign, item, done);
+    assert!(answer(prefixed.as_bytes(), "codex").is_err());
+    let inserted = format!("{}\n{}\n{}", item, foreign, done);
+    assert!(answer(inserted.as_bytes(), "codex").is_err());
+    assert!(answer(foreign.as_bytes(), "claude-code").is_err());
+}

@@ -215,6 +215,7 @@ Linux 隔离验证入口 worker_audit 只核对一次串行 Codex exec 事件，
 
 | 原检查 | 候选构建的对应检查 |
 |---|---|
+| 历史结果与候选协议 | `scripts/check-paired runtime` 只跑隔离进程模拟器。保留历史 5 个方法，另测模型身份和事件。对历史结果，先验证 Pi 候选运行库拒收旧协议，再在测试客户端以 archive-v1 回放原有成功与三条拒绝断言。Codex 与 Pi 进程的事件流均注入旧结果做反例。候选运行库不编入历史解码器。 |
 | test_rust_runtime.py 的 doctor 和 harness | `scripts/check-paired entry` 用 paired_runtime.py 核对 Codex 与 Pi 的版本、模型、事件、角色、凭据隔离和禁用工具。原有五项保留对应方法，另查缺失与伪装的客户端、错误模型和计量。无宿主密钥透传。 |
 | 长输入、图片、清理和超时 | 核对输入、文本与图片摘要，按进程检查临时目录清理和子进程退出。版本探测计入调用总时限。隔离回执记录新目录的摘要，材料加载清单保持未知，不能据此声明正式盲评。 |
 | test_rust_engine.py、test_rust_learning.py、test_rust_evaluation.py | `scripts/check-paired parity` 用 paired_mapping.py 迁移模拟器安装、环境与路由指纹。模拟客户端使用原题的应答及故障分支，核对 10、5、6 个方法的语法树后执行。 |

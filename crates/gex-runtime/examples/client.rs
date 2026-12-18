@@ -5,9 +5,20 @@ use gex_runtime::{Client, active_routes, protocol};
 use serde_json::{Value, json};
 use std::{env, io, sync::atomic::AtomicBool, time::Duration};
 
+#[cfg(feature = "pi-runtime")]
+#[path = "../src/protocol/archive.rs"]
+mod archive;
+#[cfg(feature = "pi-runtime")]
+#[path = "../src/protocol/frames.rs"]
+mod frames;
+
 fn run() -> Result<Value> {
     let input: Value = serde_json::from_reader(io::stdin()).map_err(|_| "BAD_INPUT")?;
     if let Some(raw) = input["raw"].as_str() {
+        #[cfg(feature = "pi-runtime")]
+        if input["harness"] == "archive-v1" {
+            return Ok(json!(archive::review(&frames::rows(raw.as_bytes())?)?));
+        }
         return Ok(json!(protocol::answer(
             raw.as_bytes(),
             input["harness"].as_str().ok_or("BAD_INPUT")?

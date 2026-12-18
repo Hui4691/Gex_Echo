@@ -22,6 +22,8 @@ jobs:
       - run: |
           scripts/check-rust
           scripts/check-compat
+          cargo clippy --workspace --locked --features pi-runtime --all-targets -- -D warnings
+          cargo test --workspace --locked --features pi-runtime
         env:
           RUSTUP_TOOLCHAIN: stable
   advisories:

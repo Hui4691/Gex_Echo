@@ -113,6 +113,12 @@ class Paired(legacy.Runtime):
 
     def call(self, *args, **kwargs):
         before = set(self.root.iterdir())
+        # The pinned upstream suite checks one historical success and three
+        # unsafe envelopes. Exercise the production rejection in every case
+        # before replaying the original assertion on the offline decoder.
+        if kwargs.get("harness") == "claude-code" and "raw" in kwargs:
+            super().call("BLOCKED_RUNTIME", **kwargs)
+            kwargs["harness"] = "archive-v1"
         result = super().call(*args, **kwargs)
         self.assertEqual(set(self.root.iterdir()), before)
         return result
@@ -233,7 +239,17 @@ time.sleep(30)
         legacy.run(self.root, legacy.RUST, "doctor", error="PI_MODEL_MISMATCH")
 
     def test_pi_events_and_meter(self):
+        foreign = dict(type="result", subtype="success", num_turns=1, is_error=False, result="{}")
+        for index in (0, 1):
+            body = """print(json.dumps(dict(type="item.completed",item=dict(type="agent_message",text="{}"))))
+print(json.dumps(dict(type="turn.completed")))""".splitlines()
+            body.insert(index, f"print(json.dumps({foreign!r}))")
+            self.install("codex", body="\n".join(body))
+            self.call("BLOCKED_RUNTIME", phase="W")
+        self.install("codex")
+
         for code, change in (
+            ("PI_PROTOCOL", f"rows.insert(3,{foreign!r})"),
             ("PI_PROTOCOL", "rows.insert(3,dict(type='tool_execution_start'))"),
             ("PI_PROTOCOL", "rows[6]['willRetry']=True"),
             ("PI_PROTOCOL", "rows[0]['id']='wrong'"),
