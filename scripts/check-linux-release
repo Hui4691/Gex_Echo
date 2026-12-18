@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Verify the default distribution locally or in CI. Upload is a separate job.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+bash scripts/require-linux-x64
+root=${RUNNER_TEMP:?set RUNNER_TEMP to an empty temporary directory}
+[[ "$root" == /* && ! -e "$root/dist" && ! -e "$root/extracted" ]]
+target=$(realpath -m "${CARGO_TARGET_DIR:-target}")
+export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=/builder"$'\037'"--remap-path-prefix=$PWD=/build"
+cargo build --locked --release -p gex-cli --bin gex-rs --example package
+"$target/release/examples/package" "$root/dist"
+(
+    cd "$root/dist"
+    shopt -s nullglob
+    archives=(*.zip)
+    [[ ${#archives[@]} == 1 && ${archives[0]} == *-x86_64-unknown-linux-gnu.zip ]]
+    sha256sum "${archives[0]}" | cmp - SHA256SUMS
+    sha256sum -c SHA256SUMS
+    unzip -q "${archives[0]}" -d "$root/extracted"
+)
+files=("$root"/extracted/*/bin/gex-rs)
+[[ ${#files[@]} == 1 && -x ${files[0]} ]]
+export GEX_TEST_BINARY="${files[0]}"
+cmp "$target/release/gex-rs" "$GEX_TEST_BINARY"
+cargo test --release --locked -p gex-platform
+cargo test --release --locked -p gex-cli --test portable
