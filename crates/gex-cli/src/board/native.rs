@@ -31,6 +31,23 @@ pub fn tickets(dir: &Path, agent: &str) -> Result<Vec<String>> {
             .ok_or("MULTICA_ID")?;
         valid_uuid(id)?;
         if read_regular(&path, 128, false)? == agent.as_bytes() {
+            // A daemon crash can leave both the ticket and socket on disk.
+            // serve holds this lock for the entire lifetime of a real request.
+            let lock = path.with_extension("lock");
+            if !lock.try_exists().map_err(|_| "UNSAFE_PATH")? {
+                continue;
+            }
+            owned(&lock, false)?;
+            match fs::OpenOptions::new()
+                .write(true)
+                .open(&lock)
+                .map_err(|_| "UNSAFE_PATH")?
+                .try_lock()
+            {
+                Ok(()) => continue,
+                Err(std::fs::TryLockError::WouldBlock) => {}
+                Err(_) => return Err("NATIVE_LOCK".into()),
+            }
             let time = path
                 .metadata()
                 .and_then(|m| m.modified())
@@ -223,17 +240,12 @@ fn serve(cfg: &config::Config, id: &str, agent: &str, stop: &AtomicBool) -> Resu
             gex_platform::create_once(&ticket, agent.as_bytes())?;
         }
         let start = Instant::now();
-        let mut ping = start;
         let mut status = "已提交给四关服务，等待接单。".to_string();
         notice(&status)?;
         while start.elapsed().as_secs() < 2400 && !stop.load(Ordering::Relaxed) {
             let (mut conn, _) = match server.accept() {
                 Ok(x) => x,
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                    if ping.elapsed().as_secs() >= 25 {
-                        notice(&status)?;
-                        ping = Instant::now();
-                    }
                     std::thread::sleep(Duration::from_millis(80));
                     continue;
                 }
@@ -332,4 +344,23 @@ pub fn execute(cfg: &config::Config, stop: &AtomicBool) -> Result<()> {
         "is_error":result.is_err(),"result":msg,"num_turns":1,"duration_ms":start.elapsed().as_millis()}),
     )?;
     result.map(|_| ())
+}
+
+#[test]
+fn abandoned_ready_files_cannot_block_a_live_ticket() {
+    let dir = tempfile::tempdir().unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let old = "11111111-1234-1234-1234-123456789abc";
+    let live = "22222222-1234-1234-1234-123456789abc";
+    for id in [old, live] {
+        fs::write(dir.path().join(format!("{id}.ready")), "agent").unwrap();
+    }
+    let lock = try_lock(&dir.path().join(format!("{live}.lock"))).unwrap();
+    assert_eq!(tickets(dir.path(), "agent").unwrap(), [live]);
+    drop(lock);
+    assert!(tickets(dir.path(), "agent").unwrap().is_empty());
 }

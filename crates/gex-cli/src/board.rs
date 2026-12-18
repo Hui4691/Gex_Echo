@@ -254,10 +254,10 @@ pub fn run(options: Options) -> Result<()> {
         Action::Usage { task, key } => println!("{:#}", cfg.usage(key.as_deref(), &task)?),
         Action::Watch { once } => {
             let _guard = try_lock(&cfg.base.join("watch.lock"))?;
-            let boards = cfg.boards(stop.clone())?;
+            let mut boards = cfg.boards(stop.clone())?;
             let mut last = String::new();
             while !stop.load(Ordering::Relaxed) {
-                let output = queue::tick(&boards);
+                let output = queue::tick(&mut boards);
                 if once {
                     println!(
                         "{:#}",

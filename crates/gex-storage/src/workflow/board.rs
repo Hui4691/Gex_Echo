@@ -47,11 +47,40 @@ impl Workflow {
         }
         Ok(None)
     }
+    /// A failed read of a disconnected native card must not occupy the
+    /// whole worker. This is a polling delay, never a workflow decision.
+    pub fn backoff_poll(&mut self, cid: &str) {
+        self.poll_after.insert(
+            cid.to_owned(),
+            std::time::Instant::now() + std::time::Duration::from_secs(300),
+        );
+    }
+    pub fn wake_poll(&mut self, cid: &str) {
+        self.poll_after.remove(cid);
+    }
     pub fn current_card(&self) -> Checked<Option<String>> {
-        // A revoked memory can reactivate a previously settled task.
-        Ok(self.db.query_row("SELECT b.card FROM board_link b JOIN attempt a USING(task)
+        // Always resume execution before polling older waiting cards.
+        let mut q=self.db.prepare("SELECT b.card,a.state,b.notified=b.rendered AND b.notified IS NOT NULL
+            FROM board_link b JOIN attempt a USING(task)
             WHERE a.head=1 AND a.state!='DEFERRED' AND (NOT b.settled OR a.state IN ('WORK','PLAN','REVIEW'))
-            ORDER BY b.rowid LIMIT 1",[],|r|r.get(0)).optional()?)
+            ORDER BY a.state IN ('WORK','PLAN','REVIEW') DESC,b.rowid")?;
+        let mut rows = q.query([])?;
+        while let Some(row) = rows.next()? {
+            let cid: String = row.get(0)?;
+            let state: String = row.get(1)?;
+            if cid.starts_with("mc_")
+                && matches!(state.as_str(), "NEEDS_INPUT" | "HUMAN" | "ARBITRATION")
+                && row.get::<_, Option<bool>>(2)? == Some(true)
+                && self
+                    .poll_after
+                    .get(&cid)
+                    .is_some_and(|t| *t > std::time::Instant::now())
+            {
+                continue;
+            }
+            return Ok(Some(cid));
+        }
+        Ok(None)
     }
     pub fn latest_card(&self) -> Checked<Option<String>> {
         if let Some(cid) = self.current_card()? {
@@ -214,4 +243,41 @@ impl Workflow {
             publish().map_err(Failure)
         })
     }
+}
+
+#[test]
+fn backoff_only_skips_notified_idle_native_cards() {
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch("CREATE TABLE board_link(card TEXT,task TEXT,notified INTEGER,rendered INTEGER,settled INTEGER);
+    CREATE TABLE attempt(task TEXT,head INTEGER,state TEXT);
+    INSERT INTO board_link VALUES('mc_old','a',13,13,0);
+    INSERT INTO attempt VALUES('a',1,'NEEDS_INPUT');").unwrap();
+    let mut w = Workflow {
+        db,
+        profile: Value::Null,
+        pin: String::new(),
+        scope: String::new(),
+        routes: Value::Null,
+        fingerprint: String::new(),
+        poll_after: BTreeMap::new(),
+    };
+    let old = Some("mc_old".to_string());
+    assert_eq!(w.current_card().unwrap(), old);
+    w.backoff_poll("mc_old");
+    assert_eq!(w.current_card().unwrap(), None);
+    w.db.execute_batch("UPDATE board_link SET rendered=14;")
+        .unwrap();
+    assert_eq!(w.current_card().unwrap(), old);
+    w.db.execute_batch(
+        "UPDATE board_link SET notified=14;
+       INSERT INTO board_link VALUES('mc_new','b',NULL,NULL,0);
+       INSERT INTO attempt VALUES('b',1,'WORK');",
+    )
+    .unwrap();
+    w.wake_poll("mc_old");
+    w.backoff_poll("mc_new");
+    assert_eq!(w.current_card().unwrap().as_deref(), Some("mc_new"));
+    w.db.execute_batch("UPDATE attempt SET state='HUMAN' WHERE task='b';")
+        .unwrap();
+    assert_eq!(w.current_card().unwrap(), old);
 }

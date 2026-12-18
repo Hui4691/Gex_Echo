@@ -1,25 +1,38 @@
 use super::*;
 const MARKER: &str = "材料待补（正文或 TXT/MD/PNG） | ";
-pub fn tick(boards: &[Board]) -> Result<Option<Value>> {
-    for b in boards {
-        if b.current()?.is_some() {
-            return b.tick();
-        }
-    }
-    if boards.len() > 1 {
-        for d in &boards[0].drivers {
+pub fn tick(boards: &mut [Board]) -> Result<Option<Value>> {
+    let mut target = None;
+    for (i, b) in boards.iter_mut().enumerate() {
+        for d in &b.drivers {
             if let Driver::Multica(m) = d
-                && let Some(issue) =
-                    native::tickets(&m.inbox, m.agent.as_deref().ok_or("NATIVE_ONLY")?)?.first()
+                && let Some(agent) = &m.agent
             {
-                let project = m.routes.get(issue);
-                for b in boards {
-                    if b.drivers.iter().any(|driver|matches!(driver,Driver::Multica(mc) if mc.project.as_ref()==project)){
-                        return b.tick()
+                for issue in native::tickets(&m.inbox, agent)? {
+                    if i == 0 && target.is_none() {
+                        target = Some(m.routes.get(&issue).cloned());
+                    }
+                    if m.accepts(&issue) {
+                        b.flow.wake_poll(&format!("mc_{issue}"));
                     }
                 }
             }
         }
+    }
+    for b in boards.iter_mut() {
+        if b.current()?.is_some() {
+            return b.tick();
+        }
+    }
+    if let Some(Some(key)) = target {
+        let b = boards
+            .iter_mut()
+            .find(|b| {
+                b.drivers
+                    .iter()
+                    .any(|d| matches!(d, Driver::Multica(m) if m.project.as_ref()==Some(&key)))
+            })
+            .ok_or("UNKNOWN_PROJECT")?;
+        return b.tick();
     }
     boards[0].tick()
 }
@@ -306,9 +319,21 @@ impl Board {
         }
         Ok(st)
     }
-    fn tick(&self) -> Result<Option<Value>> {
+    fn tick(&mut self) -> Result<Option<Value>> {
         if let Some(cid) = self.current()? {
-            return self.process(&cid).map(Some);
+            let result = self.process(&cid);
+            if matches!(
+                result.as_ref().err().map(String::as_str),
+                Some("MULTICA_CLI_ISSUE_GET" | "MULTICA_SCOPE")
+            ) && let Driver::Multica(m) = self.driver(&cid)?
+                && let Some(agent) = &m.agent
+                && !native::tickets(&m.inbox, agent)?
+                    .iter()
+                    .any(|id| cid.strip_prefix("mc_") == Some(id.as_str()))
+            {
+                self.flow.backoff_poll(&cid);
+            }
+            return result.map(Some);
         }
         for row in self.rows()? {
             if row["state"] == "DEFERRED" && row["settled"] == false {

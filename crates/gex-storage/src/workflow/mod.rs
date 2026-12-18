@@ -87,6 +87,7 @@ pub struct Workflow {
     scope: String,
     routes: Value,
     fingerprint: String,
+    poll_after: BTreeMap<String, std::time::Instant>,
 }
 
 impl Workflow {
@@ -179,6 +180,7 @@ impl Workflow {
             scope,
             routes,
             fingerprint,
+            poll_after: BTreeMap::new(),
         })
     }
     fn write<T>(&self, run: impl FnOnce() -> Checked<T>) -> Checked<T> {
