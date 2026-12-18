@@ -180,6 +180,17 @@ mod authorization {
         let mut row = json!({"creator_type":"agent","creator_id":agent,"requester_id":owner,"assignee_type":"agent","assignee_id":agent,
             "status":"todo","workspace_id":workspace,"project_id":project,"description":owner});
         mc.startable(&row).unwrap();
+        for status in ["in_review", "blocked", "done", "cancelled"] {
+            let mut wake = row.clone();
+            wake["status"] = json!(status);
+            let note = mc.startable(&wake).unwrap_err();
+            assert!(!note.contains("重新指派"));
+            if status == "in_review" {
+                assert!(note.contains("审核通知"));
+            }
+            wake["requester_id"] = json!(agent);
+            assert_ne!(mc.startable(&wake).unwrap_err(), note);
+        }
         for (field, value) in [
             ("workspace_id", json!(agent)),
             ("project_id", json!(workspace)),

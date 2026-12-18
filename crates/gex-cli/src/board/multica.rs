@@ -179,10 +179,16 @@ impl Multica {
     }
     pub(super) fn startable(&self, row: &Value) -> Result<()> {
         self.scope(row)?;
-        ensure(
-            row["status"] == "todo" || (self.agent.is_some() && row["status"] == "in_progress"),
-            "请把任务设为待办后重新指派。",
-        )
+        // Posting the review notice may itself wake the native adapter.
+        // Never direct the owner to reset a card already awaiting a decision.
+        match row["status"].as_str() {
+            Some("todo") => Ok(()),
+            Some("in_progress") if self.agent.is_some() => Ok(()),
+            Some("in_review") => Err("任务已在审核中，请查看本卡最新审核通知及附件。".into()),
+            Some("blocked") => Err("任务已暂停，请按本卡最新通知处理。".into()),
+            Some("done" | "cancelled") => Err("任务已结束，请查看原卡记录。".into()),
+            _ => Err("请把任务设为待办后重新指派。".into()),
+        }
     }
     pub(super) fn inspect_issue(&self, key: &str) -> Result<Value> {
         ensure(token(key) && !key.starts_with('-'), "MULTICA_ID")?;
