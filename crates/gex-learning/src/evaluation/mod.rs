@@ -4,6 +4,7 @@ mod blind;
 mod freeze;
 mod metrics;
 mod report;
+pub mod scenarios;
 mod trial;
 use super::{ensure, hash};
 use blind::{ballot, by_id, judge, votes};
