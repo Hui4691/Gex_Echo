@@ -7,12 +7,8 @@ permissions:
   contents: read
 jobs:
   package:
-    if: github.ref == 'refs/heads/main'
-    strategy:
-      fail-fast: false
-      matrix:
-        host: [windows-2025, ubuntu-24.04, ubuntu-24.04-arm, macos-15]
-    runs-on: ${{ matrix.host }}
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'Release v'))
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
       CARGO_BUILD_JOBS: '3'
@@ -24,7 +20,6 @@ jobs:
         with:
           persist-credentials: false
       - name: Build native ZIP
-        if: runner.os != 'Windows'
         shell: bash
         run: |
           set -euo pipefail
@@ -33,7 +28,6 @@ jobs:
           cargo build --locked --release -p gex-cli --bin gex-rs --example package
           target/release/examples/package "$RUNNER_TEMP/dist"
       - name: Exercise the Linux x64 package
-        if: matrix.host == 'ubuntu-24.04'
         shell: bash
         run: |
           set -euo pipefail
@@ -45,20 +39,9 @@ jobs:
           export GEX_TEST_BINARY="$(echo "$RUNNER_TEMP"/extracted/*/bin/gex-rs)"
           cargo test --release --locked -p gex-platform
           cargo test --release --locked -p gex-cli --test portable
-      - name: Build Windows ZIP
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $true
-          rustup toolchain install stable --profile minimal
-          $env:RUSTFLAGS = "--remap-path-prefix=$env:GITHUB_WORKSPACE=/build --remap-path-prefix=$env:USERPROFILE=/builder"
-          cargo build --locked --release -p gex-cli --bin gex-rs --example package
-          $out = Join-Path $env:RUNNER_TEMP 'dist'
-          .\target\release\examples\package.exe $out
       - uses: actions/upload-artifact@v4
         with:
-          name: gex-${{ matrix.host }}
+          name: gex-linux-x64
           path: ${{ runner.temp }}/dist/
           if-no-files-found: error
           retention-days: 5
@@ -77,9 +60,9 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          pattern: gex-*
+          name: gex-linux-x64
           path: packages
-      - name: Check the release version and all four native ZIPs
+      - name: Check the release version and the Linux x64 ZIP
         shell: bash
         run: |
           set -euo pipefail
@@ -87,17 +70,14 @@ jobs:
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           [[ "$(git log -1 --format=%s)" == "Release v$version" ]]
           mkdir public
-          for target in aarch64-apple-darwin x86_64-pc-windows-msvc x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu; do
-            id="gex-echo-community-v$version-rust-$target"
-            files=(packages/*/"$id.zip")
-            [[ ${#files[@]} == 1 && -f "${files[0]}" ]]
-            file="${files[0]}"
-            (cd "$(dirname "$file")" && sha256sum "$id.zip" | cmp - SHA256SUMS)
-            unzip -tq "$file"
-            unzip -p "$file" "$id/manifest.json" | jq -e --arg sha "$GITHUB_SHA" --arg v "$version" --arg t "$target" \
-              '.commit == $sha and .version == $v and .target == $t'
-            cp "$file" public/
-          done
+          target=x86_64-unknown-linux-gnu
+          id="gex-echo-community-v$version-rust-$target"
+          file="packages/$id.zip"
+          (cd packages && sha256sum "$id.zip" | cmp - SHA256SUMS)
+          unzip -tq "$file"
+          unzip -p "$file" "$id/manifest.json" | jq -e --arg sha "$GITHUB_SHA" --arg v "$version" --arg t "$target" \
+            '.commit == $sha and .version == $v and .target == $t'
+          cp "$file" public/
           (cd public && sha256sum *.zip > SHA256SUMS && sha256sum -c SHA256SUMS)
           echo "TAG=v$version" >> "$GITHUB_ENV"
       - name: Wait for compatibility checks on the same commit
@@ -125,18 +105,11 @@ jobs:
           [[ "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" == "$GITHUB_SHA" ]]
           [[ "$(gh api "repos/$GH_REPO/git/matching-refs/tags/$TAG" --jq 'length')" == 0 ]]
           cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
-          四关按真实需求、详细产品计划、交互验证和交付验收衔接。复杂需求附现状依据和业务流程图。四个平台提供原生包，安装测试在 Linux x64 执行。
+          四关按真实需求、详细产品计划、交互验证和交付验收衔接。复杂需求附现状依据和业务流程图。
 
-          下载对应平台的 ZIP 和 `SHA256SUMS`，校验后解压，按包内 `INSTALL.md` 启动。保留完整目录。Rust 版本无需安装 Python，个人和项目记忆初始为空。
+          下载 Linux x64 ZIP 和 SHA256SUMS，校验后解压，按包内 INSTALL.md 启动。
 
-          | 平台 / Platform | 选择文件名结尾 / ZIP suffix |
-          | --- | --- |
-          | macOS · Apple silicon | `aarch64-apple-darwin.zip` |
-          | Windows x64 | `x86_64-pc-windows-msvc.zip` |
-          | Linux x64 | `x86_64-unknown-linux-gnu.zip` |
-          | Linux ARM64 | `aarch64-unknown-linux-gnu.zip` |
-
-          Download the ZIP for your platform and verify it against `SHA256SUMS`. Extract the whole folder and follow `INSTALL.md`. No Python runtime is required. Configure model and board clients separately.
+          Linux x64 only. Verify the ZIP using SHA256SUMS and follow INSTALL.md.
           NOTES
           gh release create "$TAG" --target "$GITHUB_SHA" --latest --title "Gex Echo $TAG · Rust" \
             --notes-file "$RUNNER_TEMP/notes.md" public/*.zip public/SHA256SUMS
