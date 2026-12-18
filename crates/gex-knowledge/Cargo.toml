@@ -11,3 +11,5 @@ gex-platform.workspace = true
 gex-core.workspace = true
 regex.workspace = true
 chrono = {version = "0.4", default-features = false, features=["std"]}
+base64="0.22"
+sha2.workspace=true

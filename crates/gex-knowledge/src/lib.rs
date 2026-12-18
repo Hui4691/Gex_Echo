@@ -1,5 +1,6 @@
 //! Role-scoped methods, memory and project resources.
 pub mod catalog;
+pub mod disclosure;
 pub mod library;
 use gex_core::{Encoding, encode, sha256};
 use gex_platform::{Result, check_path, create_once, decode, home, project::Project, read_regular};

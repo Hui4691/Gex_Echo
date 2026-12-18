@@ -237,9 +237,13 @@ class Scope:
             if name.startswith(role + "/"):
                 title = f"{method['title']} · {method['trigger']}（排除{method['exclude']}）"
                 self._register("method", "special-" + name[2:], title + "。" + method["detail"], False, title)
-        for name, item in entries.items():
+        for name, item in sorted(entries.items()):
             if gate not in item["gates"] or role not in item["roles"]:
                 continue
+            # A legacy title may itself be the expired summary. Mask it in the
+            # projection only, leaving the frozen library and its digest intact.
+            if item["status"] != "valid":
+                item = dict(item, title="待补有效来源", detail=None, evidence=None)
             baseline = item["type"] in ("design", "history")
             locked = baseline and self._delay
             needed = item["type"] == "constraint" or (baseline and ctx.get("revision"))
