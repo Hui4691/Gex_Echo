@@ -8,7 +8,7 @@ type Result<T> = std::result::Result<T, &'static str>;
 type Set = BTreeSet<String>;
 pub type Records = BTreeMap<String, Value>;
 
-fn table(body: &str, prefix: char) -> Result<Records> {
+pub fn table(body: &str, prefix: char) -> Result<Records> {
     let columns = match prefix {
         'P' => [
             "编号", "名称", "上级", "类型", "入口", "操作", "锚点", "场景",
@@ -65,7 +65,7 @@ fn table(body: &str, prefix: char) -> Result<Records> {
     }
     Ok(result)
 }
-fn sections(body: &str) -> Result<BTreeMap<String, &str>> {
+pub fn sections(body: &str) -> Result<BTreeMap<String, &str>> {
     static HEADING: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?m)^##[ \t]+(P[1-9]\d*)[ \t]*\r?$").unwrap());
     let mut result = BTreeMap::new();
@@ -110,7 +110,7 @@ pub struct Dependencies {
     scenarios: BTreeMap<String, Set>,
     pages: BTreeMap<String, Set>,
 }
-fn ids(cell: &Value) -> Result<Set> {
+pub fn ids(cell: &Value) -> Result<Set> {
     Ok(cell
         .as_str()
         .ok_or("TABLE_ROW")?

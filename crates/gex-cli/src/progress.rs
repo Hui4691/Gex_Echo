@@ -159,11 +159,6 @@ fn approvals(st: &Value, lines: &mut Vec<String>) -> Result<()> {
 }
 
 fn append(folder: &Path, row: &Value, st: &Value, lines: &mut Vec<String>) -> Result<()> {
-    static MEMBER: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,126}\.(?:md|html|json|svg)$").unwrap()
-    });
-    static RESERVED: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"(?i)^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])\.").unwrap());
     let gate = row["gate"].as_u64().ok_or("INVALID_GATE")?;
     let generation = row["generation"].as_u64().ok_or("INVALID_GENERATION")?;
     let v2 = st["workflow"] == "v2";
@@ -174,7 +169,7 @@ fn append(folder: &Path, row: &Value, st: &Value, lines: &mut Vec<String>) -> Re
     let mut links = vec![];
     let original = &row["original"];
     for (file, data) in original["files"].as_object().ok_or("MISSING_CONTENT")? {
-        if !MEMBER.is_match(file) || RESERVED.is_match(file) {
+        if !gex_core::checks::member(file) {
             return Err("INVALID_MEMBER");
         }
         immutable(&path.join(file), txt(data)?.as_bytes())?;

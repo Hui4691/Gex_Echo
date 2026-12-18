@@ -149,6 +149,11 @@ impl Scope {
             if ctx.get("plan").is_none() || ctx.get("candidate").is_none() {
                 return Err("MISSING_EVIDENCE");
             }
+            gex_core::checks::plan(&ctx["plan"], ctx)?;
+            gex_core::checks::candidate(&ctx["candidate"], ctx)?;
+            if v2 && gate == 4 {
+                gex_core::checks::compose::verify(&ctx["prior"], &ctx["candidate"])?;
+            }
             base["plan"] = ctx["plan"].clone();
             base["candidate"] = ctx["candidate"].clone();
             base["proposed_changes"] = ctx.get("proposed_changes").cloned().unwrap_or(json!({}));
@@ -165,6 +170,7 @@ impl Scope {
                     if !ctx["interaction"].is_object() {
                         return Err("PREVIEW_UNAVAILABLE");
                     }
+                    gex_core::checks::preview::interaction(ctx)?;
                     base["interaction"] = ctx["interaction"].clone();
                 }
             }

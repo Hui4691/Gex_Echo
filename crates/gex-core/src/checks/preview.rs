@@ -1,0 +1,214 @@
+//! Static offline contract and independent verification of host-supplied
+//! browser evidence. Static inspection alone cannot prove an interaction.
+use super::*;
+use html5gum::{DefaultEmitter, Token, Tokenizer};
+const BAD: &str = "PREVIEW_UNAVAILABLE";
+const FAILED: &str = "INTERACTION_FAILED";
+const UNSAFE: &str = "OFFLINE_HTML_ONLY";
+
+static PATH: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^ *(S[1-9]\d*) *[:：] *([a-z0-9 -]+) *$").unwrap());
+fn routes(map: &str) -> Vec<(String, Vec<String>)> {
+    PATH.captures_iter(map)
+        .map(|m| {
+            (
+                m[1].into(),
+                m[2].split_whitespace().map(str::to_string).collect(),
+            )
+        })
+        .collect()
+}
+
+#[derive(Default)]
+struct Controls {
+    ids: BTreeMap<String, usize>,
+    labels: BTreeMap<String, usize>,
+}
+fn inspect(page: &str) -> Result<Controls> {
+    ensure(
+        !page.is_empty() && page.len() <= 128 * 1024,
+        "HTML_ENTRY_REQUIRED",
+    )?;
+    static EXEMPT: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"(?i)\sxmlns\s*=\s*(?:"http://www\.w3\.org/2000/svg"|'http://www\.w3\.org/2000/svg')"#).unwrap()
+    });
+    static BLOCKED: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)(?:https?|wss?|file|ftp)://|@import\b|\b(?:location|window\.open|fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|RTCPeerConnection|Worker|serviceWorker|localStorage|sessionStorage|indexedDB|eval)\b").unwrap()
+    });
+    ensure(!BLOCKED.is_match(&EXEMPT.replace_all(page, " ")), UNSAFE)?;
+    let mut emitter = DefaultEmitter::<()>::default();
+    emitter.naively_switch_states(true);
+    let mut controls = Controls::default();
+    let (mut html, mut script) = (false, false);
+    for token in Tokenizer::new_with_emitter(page, emitter) {
+        let Token::StartTag(tag) = token.map_err(|_| UNSAFE)? else {
+            continue;
+        };
+        let name = std::str::from_utf8(&tag.name.0).map_err(|_| UNSAFE)?;
+        match name {
+            "html" => html = true,
+            "script" => script = true,
+            "iframe" | "object" | "embed" | "base" | "link" | "frame" | "portal" => {
+                return Err(UNSAFE);
+            }
+            _ => {}
+        }
+        for (k, v) in tag.attributes {
+            let key = std::str::from_utf8(&k.0).map_err(|_| UNSAFE)?;
+            let value = String::from_utf8(v.value.0).map_err(|_| UNSAFE)?;
+            match key {
+                "id" => *controls.ids.entry(value).or_default() += 1,
+                "data-pm" => *controls.labels.entry(value).or_default() += 1,
+                "http-equiv" if name == "meta" => ensure(
+                    value.eq_ignore_ascii_case("content-security-policy"),
+                    UNSAFE,
+                )?,
+                "src" if name == "script" => return Err(UNSAFE),
+                "src" | "href" | "action" | "srcset" | "formaction" | "xlink:href" => {
+                    let url = value.trim().to_ascii_lowercase();
+                    ensure(
+                        url.starts_with('#')
+                            || url.starts_with("data:image/")
+                            || url.starts_with("blob:"),
+                        UNSAFE,
+                    )?;
+                }
+                _ => {}
+            }
+        }
+    }
+    ensure(html && script, "HTML_ENTRY_REQUIRED")?;
+    Ok(controls)
+}
+pub(super) fn scenarios(files: &Value, pages: &records::Records, expected: &Set) -> Result<()> {
+    static ANCHOR: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^#[A-Za-z][A-Za-z0-9_-]*$").unwrap());
+    let controls = inspect(text(&files["prototype.html"])?)?;
+    let routes = routes(text(&files["map.md"])?);
+    let scenarios: Set = routes.iter().map(|(k, _)| k.clone()).collect();
+    ensure(
+        !routes.is_empty() && routes.len() == expected.len() && &scenarios == expected,
+        "MAP_NEEDS_ONE_PATH_PER_SCENARIO",
+    )?;
+    let mut anchors = BTreeSet::new();
+    for row in pages.values() {
+        ensure(
+            matches!(row[2].as_str(), Some("页面" | "弹窗" | "抽屉")),
+            "PAGE_TYPE",
+        )?;
+        let anchor = text(&row[5])?;
+        ensure(
+            ANCHOR.is_match(anchor)
+                && anchors.insert(anchor)
+                && controls.ids.get(&anchor[1..]) == Some(&1),
+            "INVALID_ANCHOR",
+        )?;
+    }
+    for (_, steps) in routes {
+        ensure(
+            (1..=16).contains(&steps.len())
+                && steps.iter().all(|k| controls.labels.get(k) == Some(&1)),
+            "CHECK_CONTROLS",
+        )?;
+    }
+    Ok(())
+}
+pub fn actions(files: &Value) -> Result<Vec<String>> {
+    exact(files, &["prototype.html", "map.md", "controls.md"]).map_err(|_| "AMBIGUOUS_ENTRY")?;
+    let controls = inspect(text(&files["prototype.html"])?)?;
+    let routes = routes(text(&files["map.md"])?);
+    if routes.is_empty() {
+        let steps: Vec<_> = controls
+            .labels
+            .keys()
+            .filter(|k| {
+                k.strip_prefix("step-")
+                    .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+            })
+            .cloned()
+            .collect();
+        ensure(
+            (2..=8).contains(&steps.len())
+                && steps
+                    .iter()
+                    .enumerate()
+                    .all(|(i, s)| s == &format!("step-{}", i + 1)),
+            "PROTOTYPE_NEEDS_STEP_1_AND_STEP_2",
+        )?;
+        return Ok(steps);
+    }
+    Ok(routes
+        .into_iter()
+        .flat_map(|(key, path)| path.into_iter().map(move |s| format!("{key}:{s}")))
+        .collect())
+}
+pub fn interaction(ctx: &Value) -> Result<()> {
+    let actual = &ctx["interaction"];
+    ensure(ctx["preview_profile"] == "click-path-v1", BAD)?;
+    let mut names = vec![
+        "digest",
+        "plan",
+        "before",
+        "after",
+        "screenshot",
+        "trace",
+        "clicks",
+        "external_requests",
+    ];
+    if let Some(flag) = actual.get("fixture_only") {
+        ensure(flag == false, BAD)?;
+        names.push("fixture_only");
+    }
+    exact(actual, &names).map_err(|_| BAD)?;
+    for field in ["screenshot", "trace"] {
+        ensure(
+            actual[field].as_str().is_some_and(|s| {
+                s.len() == 64
+                    && s.bytes()
+                        .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+            }),
+            BAD,
+        )?;
+    }
+    ensure(
+        actual["screenshot"] != actual["trace"]
+            && actual["digest"] == digest(&ctx["candidate"]).map_err(|_| BAD)?
+            && actual["plan"] == digest(&ctx["plan"]).map_err(|_| BAD)?,
+        BAD,
+    )?;
+    ensure(
+        actual["external_requests"].as_u64().ok_or(BAD)? == 0,
+        FAILED,
+    )?;
+    let expected = actions(&ctx["candidate"]["files"])?;
+    let clicks = actual["clicks"]
+        .as_array()
+        .filter(|a| !a.is_empty() && a.len() <= expected.len())
+        .ok_or(BAD)?;
+    ensure(
+        actual["before"] == clicks[0]["before"]
+            && actual["after"] == clicks[clicks.len() - 1]["after"],
+        BAD,
+    )?;
+    for (i, row) in clicks.iter().enumerate() {
+        exact(row, &["step", "label", "before", "after"]).map_err(|_| BAD)?;
+        ensure(row["step"] == expected[i] && row["label"].is_string(), BAD)?;
+        for side in [&row["before"], &row["after"]] {
+            exact(side, &["text", "selected"]).map_err(|_| BAD)?;
+            ensure(side["text"].is_string() && side["selected"].is_array(), BAD)?;
+        }
+        if i > 0
+            && expected[i].contains(':')
+            && expected[i].split(':').next() != expected[i - 1].split(':').next()
+        {
+            ensure(row["before"] == clicks[0]["before"], FAILED)?;
+        }
+        ensure(
+            text(&row["label"]).is_ok()
+                && row["before"] != row["after"]
+                && (text(&row["after"]["text"]).is_ok() || row["after"]["selected"] != json!([])),
+            FAILED,
+        )?;
+    }
+    ensure(expected.len() == clicks.len(), FAILED)
+}
