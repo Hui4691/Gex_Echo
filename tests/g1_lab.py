@@ -190,7 +190,7 @@ for i, field in enumerate(("current", "feasibility"), 1):
         id=f"A{i}", base="T1", claim=claim, source="row1", quote=claim,
         kind="verified", step="核实需求出处", expected="有明确依据", actual="本人原文确认",
     ))
-if sys.argv[1:] in (["four"], ["recover-four"], ["cutover2"], ["cutover3"], ["archive4"], ["scope-retry"]):
+if sys.argv[1:] in (["four"], ["recover-four"], ["cutover2"], ["cutover3"], ["archive4"], ["scope-retry"], ["disk2"], ["disk3"], ["disk4"]):
     import pi_four
 
     tools, reqs, wire = False, [], []
@@ -205,7 +205,7 @@ if sys.argv[1:] in (["four"], ["recover-four"], ["cutover2"], ["cutover3"], ["ar
         gate=int(sys.argv[1][-1])
         pi_four.legacy_fixture(Path(tmpdir.name),answers)
         answers=answers[(gate-1)*2:(gate-1)*2+2]
-        pi_four.run(Path(tmpdir.name),reqs,True,gate)
+        pi_four.run(Path(tmpdir.name),reqs,True,gate,disk=sys.argv[1].startswith("disk"))
     else:
         pi_four.run(Path(tmpdir.name), reqs, recovery)
     server.shutdown()

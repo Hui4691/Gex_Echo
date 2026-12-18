@@ -7,6 +7,6 @@ publish = false
 
 [dependencies]
 gex-core.workspace = true
-rusqlite = { workspace = true, features = ["backup"] }
+rusqlite = { workspace = true, features = ["backup", "serialize"] }
 serde_json.workspace = true
 getrandom.workspace = true

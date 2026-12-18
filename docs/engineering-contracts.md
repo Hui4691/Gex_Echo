@@ -172,3 +172,9 @@ The literal-v2 investigation cursor binds the ordered, trimmed ASCII-folded quer
 每项引用冻结计划中的检查 ID 或用 additional 标注新反例。引文须逐字来自 entry/原文键、answer/序号、已签前关 G数字/规则号 的 behavior、task/键、project/键 或已披露的 constraint/ID。未批准上游、计划、候选和搜索摘录都不能代替授权。语义仍由 R2 判断。没有依据的推测应说明不适用，关键缺口走 NEEDS_INPUT，两个可行方向沿用 ARBITRATION。
 
 宿主整组校验后生成唯一的反馈正文和逐项复验记录，保存来源和引文指纹。任何一项伪造都不能消耗 W 的返修次数，也不算通过。独立和看板入口给出暂停原因，仅由明确重试恢复原 R2。工具暂存仍可在原有纠错限额内补交。旧任务的字符串合同与程序自身的预检、盲复述冲突分开处理。运行 cargo build --locked -p gex-cli --example pi_workflow 后，用 python3 -B tests/g1_lab.py scope-retry 在隔离目录验证误退、重试、合法返修和逐项复验。需已安装 Pi、Rust、Ego，模型服务采用本机合成回执。
+
+### 旧单副本的跨进程恢复
+
+仅测试 offline/review 下的合成历史。使用现有 rusqlite 的 backup 与 serialize 功能，不增加运行服务。主管进程独立保管回执摘要，临时目录内仅保存独占写入的 SQLite 镜像和配套清单。再次启动时核对回执摘要、镜像字节、配置和路由，先只读解码，再恢复到新内存库。旧代次的任务、签封及两端路由按项校验，只在该连接重建临时映射。普通文件检查继续拒绝缺映射的迁移后副本。
+
+在构建 pi_workflow 后分别执行 python3 -B tests/g1_lab.py disk2、disk3、disk4。前两例在迁移前、迁移后、重新验收后三次结束进程，核对已签材料摘要不变、旧回复失效、原稿未重写、重复恢复不多生成代次。第三例验证归档包原始哈希、逐字节重建和截断拒绝。错误的清单摘要、错路由和截断镜像都须在模型请求前拒绝。该测试不提供正式库写入口，服务上线仍需正式密钥保管与部署授权。

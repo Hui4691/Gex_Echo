@@ -1,6 +1,8 @@
 //! Exercise a reviewer cutover on an isolated copy only. Historical receipts and
 //! approved seals remain untouched. A new generation invalidates pending replies.
 use super::*;
+mod checkpoint;
+const RETIRED: &str = "CREATE TEMP TABLE retired_review(task TEXT NOT NULL,gen INTEGER NOT NULL,seal TEXT NOT NULL,old_route TEXT NOT NULL,new_route TEXT NOT NULL,PRIMARY KEY(task,gen))";
 impl Workflow {
     pub fn recovery_lab(&self) -> Checked<Self> {
         ensure(
@@ -49,7 +51,7 @@ impl Workflow {
             routes,
             "cutover-test",
         )?;
-        next.db.execute_batch("CREATE TEMP TABLE retired_review(task TEXT NOT NULL,gen INTEGER NOT NULL,seal TEXT NOT NULL,old_route TEXT NOT NULL,new_route TEXT NOT NULL,PRIMARY KEY(task,gen))")?;
+        next.db.execute_batch(RETIRED)?;
         next.db.execute(
             "INSERT INTO temp.retired_review SELECT task,gen,seal,?,? FROM attempt",
             params![self.fingerprint, target.fingerprint],

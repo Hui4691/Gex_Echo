@@ -1,5 +1,8 @@
 //! Disposable integration fixture only. No live routes, task paths or user input.
 #[cfg(target_os = "linux")]
+#[path = "pi_workflow/checkpoint.rs"]
+mod checkpoint;
+#[cfg(target_os = "linux")]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     use gex_engine::Engine;
     use gex_knowledge::catalog::policy_versions;
@@ -55,6 +58,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let profile =
         json!({"scope":"offline/review","actors":["local"],"skills":policy_versions("v1")?});
+    let disk = env::var("TEST_DISK_STEP").ok();
+    if let Some(label) = disk.as_deref()
+        && label != "save"
+    {
+        return checkpoint::resume(
+            label,
+            legacy.ok_or("FIXTURE_ONLY")?,
+            profile,
+            origin,
+            routes,
+            &cancel,
+        );
+    }
     let flow = Workflow::open(
         rusqlite::Connection::open_in_memory()?,
         profile,
@@ -119,6 +135,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 && legacy.is_none_or(|v| v == gate)
                 && ((gate == 2 && expected == "HUMAN") || (gate == 3 && expected == "REVIEW"))
             {
+                if disk.is_some() && legacy.is_some() {
+                    return checkpoint::save("old", &flow, &st);
+                }
                 let generation = st["generation"].as_i64().ok_or("GEN")?;
                 let copy = if legacy.is_some() {
                     assert!(
@@ -191,6 +210,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if recovery {
         let closed = flow.status("local", task)?;
         if legacy.is_some() {
+            if disk.is_some() {
+                return checkpoint::save("old", &flow, &closed);
+            }
             assert!(
                 matches!(flow.cutover_lab(task,closed["generation"].as_i64().ok_or("GEN")?,routes,now()?),Err(e) if e.code()=="ARCHIVE_ONLY")
             );

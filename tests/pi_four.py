@@ -72,7 +72,7 @@ def scoped_reviews(root, answers):
     return answers[:3] + [invalid, revision, answers[2], answers[3]]
 
 
-def run(root, requests, recovery=False, legacy=None, scoped=False):
+def run(root, requests, recovery=False, legacy=None, scoped=False, disk=False):
     env = dict(HOME=str(root), PATH=f"{root}/bin:/usr/bin:/bin",
                TEST_PI=os.path.realpath(shutil.which("pi")))
     if scoped:
@@ -84,8 +84,26 @@ def run(root, requests, recovery=False, legacy=None, scoped=False):
     (root / "bin/ego-browser").symlink_to(shutil.which("ego-browser"))
     (root / "bin/node").symlink_to(shutil.which("node"))
     binary = Path(os.environ["CARGO_TARGET_DIR"]) / "debug/examples/pi_workflow"
+    if disk:
+        assert legacy
+        env["TEST_DISK_STEP"]="save"
     p = subprocess.run([binary], cwd=root, env=env, capture_output=True,
                        text=True, timeout=160)
+    if disk:
+        snapshots={}
+        for label in (["old"] if legacy==4 else ["old","new","reviewed"]):
+            assert p.returncode==0,(p.stdout,p.stderr)
+            line,=[v for v in p.stdout.splitlines() if v.startswith("pin "+label+" ")]
+            env.update(TEST_DISK_STEP=label, TEST_DISK_PIN=line.split()[-1])
+            for suffix in (".sqlite",".json"):
+                filename=root/(label+suffix)
+                snapshots[filename]=hashlib.sha256(filename.read_bytes()).digest()
+            if label=="old":
+                bad=subprocess.run([binary],cwd=root,env=dict(env,TEST_DISK_PIN="wrong"),capture_output=True,timeout=30)
+                assert bad.returncode and b"WRONG_PIN" in bad.stderr and not requests
+            p=subprocess.run([binary],cwd=root,env=env,capture_output=True,text=True,timeout=90)
+            assert all(hashlib.sha256(f.read_bytes()).digest()==h for f,h in snapshots.items())
+            print("disk restart",label,"immutable snapshots",len(snapshots),flush=True)
     print(p.stdout, p.stderr, len(requests), flush=True)
     if scoped:
         assert p.returncode == 0 and "scoped revision verified" in p.stdout
