@@ -106,7 +106,7 @@ fn save(path: &Path, task: &str, rev: i64, lines: &[String]) -> Result<()> {
     }
     replace_checked(path, &old, full.as_bytes())
 }
-fn gate_name(v2: bool, gate: u64) -> Result<&'static str> {
+pub(crate) fn gate_name(v2: bool, gate: u64) -> Result<&'static str> {
     match (gate, v2) {
         (1, _) => Ok("需求分析"),
         (2, true) => Ok("产品设计"),
@@ -117,10 +117,22 @@ fn gate_name(v2: bool, gate: u64) -> Result<&'static str> {
         _ => Err("INVALID_GATE"),
     }
 }
-fn approvals(st: &Value, lines: &mut Vec<String>) -> Result<()> {
+pub(crate) fn approvals(
+    st: &Value,
+    lines: &mut Vec<String>,
+    escape: fn(&str) -> String,
+    reply: &str,
+) -> Result<()> {
     let mut reuse = None;
     for (key, value) in st["changes"].as_object().ok_or("MISSING_CONTENT")? {
         let row = &st["reuse"][key];
+        static QUALIFIED: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(r"^G[1-4]\.[a-zA-Z0-9-]+$").unwrap());
+        let label = if QUALIFIED.is_match(key) {
+            key.clone()
+        } else {
+            escape(key)
+        };
         let mut decision = escape(txt(value)?);
         if let Some(n) = row["current"][0].as_i64().filter(|v| *v > 0) {
             decision = format!(
@@ -130,9 +142,9 @@ fn approvals(st: &Value, lines: &mut Vec<String>) -> Result<()> {
             );
         }
         if !row["business_key"].is_null() && reuse.is_none() {
-            reuse = Some(escape(key))
+            reuse = Some(label.clone())
         }
-        lines.push(format!("- {}　{decision}", escape(key)));
+        lines.push(format!("- {label}　{decision}"));
     }
     if matches!(st["disposition"].as_str(), Some("stop" | "defer")) {
         let label = if st["disposition"] == "stop" {
@@ -140,10 +152,10 @@ fn approvals(st: &Value, lines: &mut Vec<String>) -> Result<()> {
         } else {
             "暂缓"
         };
-        lines.push(format!("建议{label}。回复「通过」认可此结论，或「退回：修改意见」。也可明确回复「暂缓：恢复条件」或「终止：原因」。"));
+        lines.push(format!("建议{label}。{reply}「通过」认可此结论，或「退回：修改意见」。也可明确回复「暂缓：恢复条件」或「终止：原因」。"));
         return Ok(());
     }
-    let mut action = "请核对文件，回复「通过」或「退回：修改意见」。".to_owned();
+    let mut action = format!("请核对文件，{reply}「通过」或「退回：修改意见」。");
     if st["disposition"] == "proceed" {
         action.push_str("也可回复「暂缓：恢复条件」或「终止：原因」。");
     }
@@ -277,7 +289,7 @@ pub fn present(p: &Project, flow: &Workflow, st: &mut Value) -> Result<()> {
         format!("{stage} · V{}{revision} · {heading}", st["generation"]),
     ];
     if v2 && state == "HUMAN" {
-        approvals(st, &mut lines)?;
+        approvals(st, &mut lines, escape, "回复")?;
     }
     if v2 && state == "DEFERRED" {
         lines.push("条件满足后回复「恢复：具体变化」，重新分析。".into());

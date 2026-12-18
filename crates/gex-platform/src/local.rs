@@ -75,8 +75,17 @@ fn private_open(path: &Path, exclusive: bool) -> Result<File> {
 pub fn lock_project(home: &Path) -> Result<File> {
     owned(home, true)?;
     owned(&home.join("project.json"), false)?;
-    let lock = private_open(&home.join("watch.lock"), false)?;
+    let lock = try_lock(&home.join("watch.lock"))?;
+    prepare_db(home)?;
+    Ok(lock)
+}
+pub fn try_lock(path: &Path) -> Result<File> {
+    let lock = private_open(path, false)?;
     lock.try_lock().map_err(|_| "PROJECT_BUSY")?;
+    Ok(lock)
+}
+pub fn prepare_db(home: &Path) -> Result<()> {
+    owned(home, true)?;
     let db = home.join("board.sqlite");
     check_path(&db)?;
     let exists = db.try_exists().map_err(|_| "UNSAFE_PATH")?;
@@ -97,8 +106,7 @@ pub fn lock_project(home: &Path) -> Result<File> {
     if !exists {
         private_open(&db, true)?;
     }
-    owned(&db, false)?;
-    Ok(lock)
+    owned(&db, false)
 }
 
 pub fn owner() -> Result<u32> {

@@ -4,7 +4,6 @@ mod documents;
 mod gate;
 mod onboarding;
 mod proposals;
-use chrono::{DateTime, SecondsFormat, Utc};
 use gex_core::sha256;
 use gex_platform::{
     Result, check_path, create_once, decode, directory, local::document_lock, read_regular,
@@ -17,8 +16,8 @@ use std::{
     fs::{self, File},
     path::{Component, Path, PathBuf},
     sync::LazyLock,
-    time::SystemTime,
 };
+use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 static RULES: LazyLock<Value> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../../../mcp/rules.json")).expect("project contracts")
@@ -47,7 +46,14 @@ const MAX: usize = 262144;
 const BAD: &str = "BAD_PROJECT";
 const PATH: &str = "UNSAFE_PATH";
 fn now() -> String {
-    DateTime::<Utc>::from(SystemTime::now()).to_rfc3339_opts(SecondsFormat::Secs, false)
+    let utc = OffsetDateTime::now_utc();
+    format!(
+        "{}T{:02}:{:02}:{:02}+00:00",
+        utc.date(),
+        utc.hour(),
+        utc.minute(),
+        utc.second()
+    )
 }
 fn check(ok: bool, code: &'static str) -> Result<()> {
     if ok { Ok(()) } else { Err(code) }

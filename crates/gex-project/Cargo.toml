@@ -10,5 +10,5 @@ gex-core.workspace=true
 gex-platform.workspace=true
 serde_json.workspace=true
 regex.workspace=true
-chrono={version="0.4",default-features=false,features=["std"]}
+time.workspace = true
 similar="3.3"

@@ -20,10 +20,19 @@ fn revision(c: &Value) -> Result<String> {
             .as_bytes(),
     ))
 }
-fn stamp(fmt: &str) -> String {
-    DateTime::<Utc>::from(SystemTime::now())
-        .format(fmt)
-        .to_string()
+fn stamp(with_time: bool) -> String {
+    let now = OffsetDateTime::now_utc();
+    let date = now.date().to_string().replace('-', "");
+    if with_time {
+        format!(
+            "{date}T{:02}{:02}{:02}Z",
+            now.hour(),
+            now.minute(),
+            now.second()
+        )
+    } else {
+        date
+    }
 }
 fn signoff(body: &str, q: &str) -> Result<Value> {
     let state = gate::parse(body)?;
@@ -223,7 +232,7 @@ impl Projects {
         let digest = revision(&c)?;
         c["id"] = json!(format!(
             "EVO-{}-{n:04}-{}",
-            stamp("%Y%m%d"),
+            stamp(false),
             digest[..8].to_uppercase()
         ));
         c["revision"] = json!(digest);

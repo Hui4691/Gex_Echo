@@ -46,11 +46,7 @@ impl Ledger {
         mut record: Value,
     ) -> Result<Value> {
         let rows = self.data["changes"].as_array_mut().ok_or(CORRUPT)?;
-        record["id"] = json!(format!(
-            "CHG-{:04}-{}",
-            rows.len() + 1,
-            stamp("%Y%m%dT%H%M%SZ")
-        ));
+        record["id"] = json!(format!("CHG-{:04}-{}", rows.len() + 1, stamp(true)));
         record["approved_at"] = json!(now());
         record["before_revision"] = json!(sha256(before));
         record["after_revision"] = json!(sha256(after));

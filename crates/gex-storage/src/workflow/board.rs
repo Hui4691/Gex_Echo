@@ -85,13 +85,7 @@ impl Workflow {
                 "INSERT INTO board_link(card,task,pane,original) VALUES(?,?,?,?)",
                 params![card.id, task, card.pane, card.title],
             )?;
-            for (key, data) in card.media {
-                ensure(sha256(data) == *key, "MEDIA_UNAVAILABLE")?;
-                self.db.execute(
-                    "INSERT OR IGNORE INTO media_store VALUES(?,?)",
-                    params![key, data],
-                )?;
-            }
+            self.add_media(card.media)?;
             Ok(result)
         })
     }
@@ -203,13 +197,18 @@ impl Workflow {
             let status = self.status_inner(task)?;
             ensure(status["rev"] == rev, "STALE")?;
             let state = text(&status["state"])?;
-            let notify = Phase::for_state(state).is_none();
-            let settled = matches!(state, "CANCELLED" | "TRIAL_ENDED" | "CLOSED");
+            let local = card.starts_with("local_");
+            ensure(
+                local || card.starts_with("mc_") || card.starts_with("c_"),
+                "WRONG_CHANNEL",
+            )?;
+            let notify = local && Phase::for_state(state).is_none();
+            let settled = local && matches!(state, "CANCELLED" | "TRIAL_ENDED" | "CLOSED");
             let n = self.db.execute(
                 "UPDATE board_link SET output=?, rendered=?,
                  notified=CASE WHEN ? THEN ? ELSE notified END, settled=?
-                 WHERE task=? AND card=? AND pane=card",
-                params![folder, rev, notify, rev, settled, task, card],
+                 WHERE task=? AND card=? AND (NOT ? OR pane=card)",
+                params![folder, rev, notify, rev, settled, task, card, local],
             )?;
             ensure(n == 1, "WRONG_CARD")?;
             publish().map_err(Failure)

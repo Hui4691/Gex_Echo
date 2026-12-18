@@ -1,8 +1,8 @@
 use super::*;
 use crate::catalog::{hash, specialties};
-use chrono::{DateTime, SecondsFormat, Utc};
 use std::path::Component;
 use std::time::SystemTime;
+use time::OffsetDateTime;
 const LIMIT: usize = 2 * 1024 * 1024;
 
 pub fn version(library: &Value) -> Result<String> {
@@ -20,15 +20,21 @@ pub fn timestamp(time: SystemTime) -> String {
     // The existing index records stat's floating point seconds, rounded to microseconds.
     let whole = seconds.floor();
     let micros = ((seconds - whole) * 1e6).round_ties_even() as i64;
-    let utc = DateTime::<Utc>::from_timestamp_micros(whole as i64 * 1_000_000 + micros)
-        .unwrap_or_else(|| time.into());
-    utc.to_rfc3339_opts(
-        if utc.timestamp_subsec_micros() == 0 {
-            SecondsFormat::Secs
-        } else {
-            SecondsFormat::Micros
-        },
-        false,
+    let utc = OffsetDateTime::from_unix_timestamp_nanos(
+        (whole as i128 * 1_000_000 + i128::from(micros)) * 1000,
+    )
+    .unwrap_or_else(|_| time.into());
+    let fraction = if utc.microsecond() == 0 {
+        String::new()
+    } else {
+        format!(".{:06}", utc.microsecond())
+    };
+    format!(
+        "{}T{:02}:{:02}:{:02}{fraction}+00:00",
+        utc.date(),
+        utc.hour(),
+        utc.minute(),
+        utc.second()
     )
 }
 

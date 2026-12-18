@@ -143,9 +143,12 @@ fn approve(old: &Value, info: &mut Value, at: &str, body: &str, q: &str) -> Resu
     if cool > 0
         && let Some(ts) = old["last_submitted_at"].as_str()
     {
-        let current = DateTime::parse_from_rfc3339(at).map_err(|_| INVALID)?;
-        let started = DateTime::parse_from_rfc3339(ts).map_err(|_| INVALID)?;
-        check((current - started).num_seconds() >= cool, "REVIEW_COOLDOWN")?;
+        let current = OffsetDateTime::parse(at, &Rfc3339).map_err(|_| INVALID)?;
+        let started = OffsetDateTime::parse(ts, &Rfc3339).map_err(|_| INVALID)?;
+        check(
+            (current - started).whole_seconds() >= cool,
+            "REVIEW_COOLDOWN",
+        )?;
     }
     check(valid_quote(q) && body.contains(q), QUOTE)?;
     let hash = sha256(q.as_bytes());

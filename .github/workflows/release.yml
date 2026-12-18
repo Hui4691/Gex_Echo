@@ -1,0 +1,67 @@
+name: Rust release
+on:
+  push:
+    branches: ['release/v0.0.2']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_BUILD_JOBS: '3'
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+      CARGO_PROFILE_RELEASE_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/v0.0.2
+          persist-credentials: false
+      - name: Build the tagged Linux binary
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal
+          export RUSTUP_TOOLCHAIN=stable
+          export RUSTFLAGS="--remap-path-prefix=$GITHUB_WORKSPACE=/build --remap-path-prefix=$HOME=/builder"
+          cargo fetch --locked --target x86_64-unknown-linux-gnu
+          cargo build --locked --release -p gex-cli
+          test "$(target/release/gex-rs --version)" = 'gex-rs 0.0.2'
+          python3 scripts/package-rust target/release/gex-rs dist
+          python3 -B tests/release_smoke.py dist/gex-echo-community-v0.0.2-rust-linux-x86_64.tar.gz
+          cd dist
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rust-linux
+          path: dist/
+          if-no-files-found: error
+          retention-days: 3
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: rust-linux
+      - name: Publish the verified files
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha256sum -c SHA256SUMS
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          **Rust 版 · Linux x86_64**
+
+          下载 `gex-echo-community-v0.0.2-rust-linux-x86_64.tar.gz` 与 `SHA256SUMS`。解压后按 `INSTALL.md` 操作，运行 `bin/gex-rs --version`。无需 Python。下方自动生成的 Source code 为源码。
+
+          支持四关工作流、已批稿复用、交付校验、两类 MCP 和看板接入。模型与外部渠道使用隔离样例回归，实际使用时需配置客户端。请在独立目录试用，切换已有项目先停写并备份。包内附依赖许可和文件摘要，初始记忆为空。
+
+          **Rust edition · Linux x86_64** — Download the Linux archive, verify the checksum and follow INSTALL.md. No Python runtime is required. Configure model and board clients separately. Back up existing projects before switching.
+          NOTES
+          if gh release view v0.0.2 &>/dev/null; then exit 0; fi
+          gh release create v0.0.2 --verify-tag --latest --title 'Gex Echo v0.0.2 · Rust' \
+            --notes-file "$RUNNER_TEMP/notes.md" gex-echo-community-v0.0.2-rust-linux-x86_64.tar.gz SHA256SUMS

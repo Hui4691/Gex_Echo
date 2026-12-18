@@ -21,7 +21,7 @@ use std::{
 
 const MAX_SOURCE: usize = 128 * 1024;
 
-#[derive(Args)]
+#[derive(Args, Default)]
 pub struct New {
     title: String,
     #[arg(long, conflicts_with = "file")]
@@ -38,16 +38,21 @@ pub struct New {
     revision: bool,
 }
 
-fn brief(name: &str, request: &New) -> Result<(String, Value), String> {
+pub(crate) fn plain_title(title: &str) -> Result<String, String> {
     static PREFIX: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"^(?:第[1-4]关 · (?:需求分析|产品设计|页面与交互设计|页面结构|交互原型|交付) · [^|\n]{1,24} · V[0-9]+ \| )+").unwrap()
     });
-    static LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new("(?i)https?://").unwrap());
-    static ONLY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^https?://\S+$").unwrap());
-    let title = PREFIX.replace(&request.title, "").trim().to_string();
+    let title = PREFIX.replace(title, "").trim().to_string();
     if title.is_empty() || title.contains('\0') {
         return Err("CHANNEL_TITLE".into());
     }
+    Ok(title)
+}
+
+fn brief(name: &str, request: &New) -> Result<(String, Value), String> {
+    static LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new("(?i)https?://").unwrap());
+    static ONLY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^https?://\S+$").unwrap());
+    let title = plain_title(&request.title)?;
     let raw = if let Some(file) = &request.file {
         let data = read_regular(
             &std::path::absolute(file).map_err(|_| "UNSAFE_PATH")?,
@@ -117,16 +122,7 @@ impl Local {
             ["local"],
             null
         ]))?;
-        let profile =
-            json!({"scope":project.scope(),"actors":["local"],"skills":policy_versions("v1")?});
-        let routes = gex_runtime::default_routes();
-        let db = Connection::open_with_flags(
-            dir.join("board.sqlite"),
-            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
-        )
-        .map_err(|_| "INVALID_SNAPSHOT")?;
-        let flow = Workflow::open(db, profile, routes, &boot()?).map_err(|e| e.code())?;
-        flow.bind_board(&binding).map_err(|e| e.code())?;
+        let flow = open_flow(&dir, &project.scope(), &binding)?;
         Ok(Self {
             project,
             flow,
@@ -136,28 +132,7 @@ impl Local {
     fn snapshot(&self, request: &New) -> Result<(String, Value), String> {
         let p = &self.project;
         let (title, mut source) = brief(&p.name, request)?;
-        if p.workflow == "v2" {
-            let previous = self.flow.previous_library().map_err(|e| e.code())?;
-            source["library"] = snapshot(
-                &p.root,
-                &p.scope(),
-                &request.implementation,
-                request.frame_trial,
-                previous.as_ref(),
-            )?;
-            source["workflow"] = json!("v2");
-            source["method_versions"] = policy_versions("v2")?;
-            source["preferences"] = json!(preferences()?);
-            source["review_count"] = json!(p.reviews);
-            source["revision"] = json!(request.revision);
-            source["trial_g2"] = json!(request.trial_g2);
-        } else if request.frame_trial
-            || request.trial_g2
-            || request.revision
-            || !request.implementation.is_empty()
-        {
-            return Err("V2_REQUIRED".into());
-        }
+        freeze(p, &self.flow, &p.scope(), &mut source, request)?;
         Ok((title, source))
     }
     pub fn create(&self, request: New) -> Result<Value, String> {
@@ -195,50 +170,104 @@ impl Local {
             return Err("WRONG_CHANNEL".into());
         }
         let mut st = self.flow.card_status(cid, cid).map_err(|e| e.code())?;
-        let state = st["state"].as_str().ok_or("INVALID_STATE")?.to_owned();
-        if matches!(state.as_str(), "HUMAN" | "CLOSED") {
-            st["feedback"] = Value::Null;
-        } else if matches!(state.as_str(), "PLAN" | "REVIEW")
-            && let Some(reason) = st["feedback"].as_str()
-        {
-            st["feedback"] = json!(format!("上一版退回原因（本版已通过预检）　{reason}"));
-        }
+        feedback(&mut st)?;
         progress::present(&self.project, &self.flow, &mut st)?;
-        let mut data = json!({});
-        for k in [
-            "state",
-            "gate",
-            "generation",
-            "rev",
-            "report",
-            "changes",
-            "question",
-            "detail",
-            "decision_checks",
-            "card",
-            "title",
-            "folder",
-            "feedback",
-            "workflow",
-            "disposition",
-            "review_count",
-            "review_gates",
-            "risk",
-            "revision",
-            "reuse",
-            "memory_history",
-            "trial_g2",
-            "delivery_rev",
-            "summary",
-            "file_hashes",
-            "files",
-            "self_check",
-            "included",
-        ] {
-            if let Some(value) = st.get(k) {
-                data[k] = value.clone();
-            }
-        }
-        Ok(data)
+        Ok(describe(&st))
     }
+}
+
+pub(crate) fn open_flow(dir: &Path, scope: &str, binding: &str) -> Result<Workflow, String> {
+    let profile = json!({"scope":scope,"actors":["local"],"skills":policy_versions("v1")?});
+    let routes = gex_runtime::default_routes();
+    let db = Connection::open_with_flags(
+        dir.join("board.sqlite"),
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )
+    .map_err(|_| "INVALID_SNAPSHOT")?;
+    let flow = Workflow::open(db, profile, routes, &boot()?).map_err(|e| e.code())?;
+    flow.bind_board(binding).map_err(|e| e.code())?;
+    Ok(flow)
+}
+
+pub(crate) fn freeze(
+    p: &Project,
+    flow: &Workflow,
+    scope: &str,
+    source: &mut Value,
+    request: &New,
+) -> Result<(), String> {
+    if p.workflow == "v2" {
+        let previous = flow.previous_library().map_err(|e| e.code())?;
+        source["library"] = snapshot(
+            &p.root,
+            scope,
+            &request.implementation,
+            request.frame_trial,
+            previous.as_ref(),
+        )?;
+        source["workflow"] = json!("v2");
+        source["method_versions"] = policy_versions("v2")?;
+        source["preferences"] = json!(preferences()?);
+        source["review_count"] = json!(p.reviews);
+        source["revision"] = json!(request.revision);
+        source["trial_g2"] = json!(request.trial_g2);
+    } else if request.frame_trial
+        || request.trial_g2
+        || request.revision
+        || !request.implementation.is_empty()
+    {
+        return Err("V2_REQUIRED".into());
+    }
+    Ok(())
+}
+
+pub(crate) fn feedback(st: &mut Value) -> Result<(), String> {
+    let state = st["state"].as_str().ok_or("INVALID_STATE")?.to_owned();
+    if matches!(state.as_str(), "HUMAN" | "CLOSED") {
+        st["feedback"] = Value::Null;
+    } else if matches!(state.as_str(), "PLAN" | "REVIEW")
+        && let Some(reason) = st["feedback"].as_str()
+    {
+        st["feedback"] = json!(format!("上一版退回原因（本版已通过预检）　{reason}"));
+    }
+    Ok(())
+}
+
+pub(crate) fn describe(st: &Value) -> Value {
+    let mut data = json!({});
+    for k in [
+        "state",
+        "gate",
+        "generation",
+        "rev",
+        "report",
+        "changes",
+        "question",
+        "detail",
+        "decision_checks",
+        "card",
+        "title",
+        "folder",
+        "feedback",
+        "workflow",
+        "disposition",
+        "review_count",
+        "review_gates",
+        "risk",
+        "revision",
+        "reuse",
+        "memory_history",
+        "trial_g2",
+        "delivery_rev",
+        "summary",
+        "file_hashes",
+        "files",
+        "self_check",
+        "included",
+    ] {
+        if let Some(value) = st.get(k) {
+            data[k] = value.clone();
+        }
+    }
+    data
 }

@@ -5,6 +5,7 @@ mod attempts;
 mod board;
 pub use board::Card;
 mod changes;
+mod channel;
 mod decisions;
 mod execution;
 pub mod history;

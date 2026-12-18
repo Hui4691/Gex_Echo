@@ -23,6 +23,21 @@ fn check(condition: bool) -> Result<()> {
     if condition { Ok(()) } else { Err(BLOCKED) }
 }
 
+/// Run an installed transport client with the same OS process boundaries as a model client.
+pub fn transport(
+    cmd: &mut Command,
+    payload: &[u8],
+    timeout: u64,
+    cancel: &AtomicBool,
+) -> Result<Vec<u8>> {
+    process::invoke(
+        cmd,
+        payload,
+        Instant::now() + Duration::from_secs(timeout),
+        cancel,
+    )
+}
+
 pub fn default_routes() -> Value {
     json!({"worker":{"binary":"","harness":"codex"},"reviewer":{"binary":"","harness":"claude-code"}})
 }

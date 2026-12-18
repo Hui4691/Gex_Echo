@@ -14,6 +14,16 @@ impl Project {
         format!("project/{}", self.key)
     }
     fn from_config(root: &Path, cfg: &Value) -> Result<Self> {
+        if cfg["channels"] != json!({"local":{}})
+            || cfg.get("id").is_some()
+            || cfg.get("multica").is_some()
+        {
+            return Err("LOCAL_ONLY");
+        }
+        Self::from_settings(root, cfg)
+    }
+
+    pub fn from_settings(root: &Path, cfg: &Value) -> Result<Self> {
         let p = &cfg["project"];
         let name = p["name"].as_str().ok_or("BAD_PROJECT_NAME")?;
         if name.trim().is_empty() || name.chars().count() > 80 || name.chars().any(char::is_control)
@@ -43,12 +53,6 @@ impl Project {
         }
         let output = root.join(output);
         check_path(&output).map_err(|_| "BAD_OUTPUT")?;
-        if cfg["channels"] != json!({"local":{}})
-            || cfg.get("id").is_some()
-            || cfg.get("multica").is_some()
-        {
-            return Err("LOCAL_ONLY");
-        }
         let workflow = cfg
             .get("workflow")
             .map_or(Some("v1"), Value::as_str)

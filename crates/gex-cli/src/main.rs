@@ -1,4 +1,5 @@
-//! Independent alpha launcher. No lookup or fallback to the Python installation.
+//! Independent Rust launcher. No lookup or fallback to the Python installation.
+mod board;
 mod evaluate;
 mod evolution;
 mod local;
@@ -29,6 +30,8 @@ enum MemoryKind {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// 查看和处理已绑定的 Multica 或 Alma 看板
+    Board(board::Options),
     /// 启动本机 MCP 标准输入输出服务
     Mcp {
         #[command(subcommand)]
@@ -124,6 +127,7 @@ fn run(cli: Cli) -> Result<(), String> {
     let root = std::path::absolute(cli.project.unwrap_or_else(|| PathBuf::from(".")))
         .map_err(|_| "BAD_PROJECT_ROOT")?;
     match cli.command {
+        Command::Board(options) => board::run(options)?,
         Command::Mcp { mode } => mcp::serve(&root, mode.unwrap_or(mcp::Mode::Project))?,
         Command::Evaluate { action } => println!("{:#}", evaluate::run(action)?),
         Command::Evolution { config, action } => {
@@ -236,7 +240,14 @@ fn run(cli: Cli) -> Result<(), String> {
 }
 
 fn main() -> ExitCode {
-    match run(Cli::parse()) {
+    let result = if std::env::var_os("MULTICA_TOKEN").is_some()
+        && std::path::Path::new(".multica/daemon_task_context.json").is_file()
+    {
+        board::from_daemon()
+    } else {
+        run(Cli::parse())
+    };
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(code) => {
             eprintln!("{code}");
