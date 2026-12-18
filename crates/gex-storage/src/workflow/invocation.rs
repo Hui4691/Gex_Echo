@@ -281,6 +281,8 @@ impl Workflow {
                 if label.trim().is_empty() || step["before"] == step["after"] {
                     let what = if label.trim().is_empty() {
                         "未找到唯一可见且有名称的可用控件"
+                    } else if text(&step["step"])?.contains('@') {
+                        "操作未改变可见内容或控件值，请核对控件类型、输入样本和反馈"
                     } else {
                         "点击后无可见文本或选中状态变化"
                     };

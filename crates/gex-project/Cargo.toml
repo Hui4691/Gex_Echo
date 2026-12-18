@@ -12,3 +12,6 @@ serde_json.workspace=true
 regex.workspace=true
 time.workspace = true
 similar="3.3"
+
+[dev-dependencies]
+tempfile="3"

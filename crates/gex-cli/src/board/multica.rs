@@ -107,20 +107,34 @@ impl Multica {
     }
     pub fn check(&self) -> Result<()> {
         let p = self.call(&["project", "get", &self.id])?;
-        ensure(
-            p["id"] == self.id
-                && p["workspace_id"] == self.workspace
-                && p["visibility"] == "private"
-                && p["creator_id"] == self.owner
-                && absent(&p, &["archived_at", "workflow_id"]),
-            "MULTICA_PROJECT",
-        )?;
+        self.check_project(&p)?;
         ensure(
             self.call(&["user", "profile", "get"])?["id"] == self.owner,
             "MULTICA_OWNER",
         )
     }
-    fn eligible(&self, row: &Value) -> bool {
+    pub(super) fn check_project(&self, p: &Value) -> Result<()> {
+        ensure(
+            p["id"] == self.id
+                && p["workspace_id"] == self.workspace
+                && p["visibility"] == "private"
+                && p["creator_id"] == self.owner
+                && absent(p, &["archived_at", "workflow_id"]),
+            "MULTICA_PROJECT",
+        )
+    }
+
+    // Only server-supplied issue fields establish provenance. Comments still
+    // require a direct member author, even for a delegated issue.
+    pub(super) fn scope(&self, row: &Value) -> Result<()> {
+        ensure(
+            row["workspace_id"] == self.workspace,
+            "工作区与绑定的工作区不符。",
+        )?;
+        ensure(
+            row["project_id"] == self.id || (self.agent.is_some() && row["project_id"].is_null()),
+            "所属项目与绑定的私有项目不符。",
+        )?;
         let assign = match &self.agent {
             Some(agent) => row["assignee_type"] == "agent" && row["assignee_id"] == *agent,
             None => {
@@ -128,25 +142,58 @@ impl Multica {
                     || (row["assignee_type"] == "member" && row["assignee_id"] == self.owner)
             }
         };
-        assign
-            && row["workspace_id"] == self.workspace
-            && (row["project_id"] == self.id
-                || (self.agent.is_some() && row["project_id"].is_null()))
-            && row["creator_type"] == "member"
-            && row["creator_id"] == self.owner
-            && absent(
-                row,
-                &[
-                    "parent_issue_id",
-                    "blocked_count",
-                    "blocked_by",
-                    "duplicate_of",
-                    "archived_at",
-                    "deleted_at",
-                    "stage",
-                    "source_task_id",
-                ],
-            )
+        ensure(assign, "任务负责人不匹配，请指派给绑定的负责人。")?;
+        let requester = &row["requester_id"];
+        match row["creator_type"].as_str() {
+            Some("member") => {
+                ensure(
+                    row["creator_id"] == self.owner,
+                    "创建成员与绑定的本人不符。",
+                )?;
+                ensure(
+                    requester.is_null() || requester == &self.owner,
+                    "请求人与创建人不符。",
+                )?;
+            }
+            Some("agent") => {
+                ensure(uuid(&row["creator_id"]).is_ok(), "代建智能体身份缺失。")?;
+                ensure(
+                    requester == &self.owner,
+                    "智能体代建须由平台确认请求人为绑定的本人。",
+                )?;
+            }
+            _ => return Err("无法核实任务创建人类型。".into()),
+        }
+        ensure(
+            absent(row, &["blocked_count", "blocked_by"]),
+            "请先解除任务依赖。",
+        )?;
+        ensure(
+            absent(row, &["parent_issue_id", "stage", "source_task_id"]),
+            "仅支持独立需求，暂不接子任务或分阶段派生任务。",
+        )?;
+        ensure(
+            absent(row, &["duplicate_of", "archived_at", "deleted_at"]),
+            "重复、归档或已删除的任务不能接单。",
+        )
+    }
+    pub(super) fn startable(&self, row: &Value) -> Result<()> {
+        self.scope(row)?;
+        ensure(
+            row["status"] == "todo" || (self.agent.is_some() && row["status"] == "in_progress"),
+            "请把任务设为待办后重新指派。",
+        )
+    }
+    pub(super) fn inspect_issue(&self, key: &str) -> Result<Value> {
+        ensure(token(key) && !key.starts_with('-'), "MULTICA_ID")?;
+        self.check()?;
+        let row = self.call(&["issue", "get", key])?;
+        let id = uuid(&row["id"])?;
+        ensure(id == key || row["identifier"] == key, "WRONG_ISSUE")?;
+        self.startable(&row)?;
+        Ok(
+            json!({"eligible":true,"identifier":row["identifier"],"status":row["status"],"creator_type":row["creator_type"],"owner_verified":true}),
+        )
     }
     pub fn accepts(&self, id: &str) -> bool {
         self.routes.get(id) == self.project.as_ref()
@@ -176,7 +223,7 @@ impl Multica {
             for row in items {
                 let id = uuid(&row["id"])?;
                 ensure(seen.insert(id.to_owned()), "MULTICA_PAGING")?;
-                if self.eligible(row)
+                if self.scope(row).is_ok()
                     && !matches!(
                         row["status"].as_str(),
                         Some("backlog" | "done" | "cancelled")
@@ -198,13 +245,13 @@ impl Multica {
         valid_uuid(id)?;
         ensure(self.accepts(id), "PROJECT_CHANGED")?;
         let row = self.call(&["issue", "get", id])?;
-        ensure(row["id"] == id && self.eligible(&row), "MULTICA_SCOPE")?;
+        ensure(row["id"] == id && self.scope(&row).is_ok(), "MULTICA_SCOPE")?;
         let items = array(&row["attachments"])?
             .iter()
             .filter(|x| x["comment_id"].is_null())
             .collect::<Vec<_>>();
         Ok(
-            json!({"id":cid,"issue_id":id,"workspace_id":self.workspace,"creator_id":self.owner,"title":row["title"],
+            json!({"id":cid,"issue_id":id,"workspace_id":self.workspace,"creator_id":row["creator_id"],"intake_owner":self.owner,"title":row["title"],
             "body":row["description"],"attachments":items,"status":row["status"],"chat":{"paneId":format!("multica:{id}"),"status":"idle"}}),
         )
     }

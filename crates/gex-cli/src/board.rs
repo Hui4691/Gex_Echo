@@ -119,6 +119,10 @@ enum Action {
         #[arg(long)]
         key: Option<String>,
     },
+    /// 只读核验 Multica 卡片能否接单，不创建任务
+    CheckIssue {
+        issue: String,
+    },
     /// 查询当前 Alma 对话绑定的卡片
     Status,
     Reply(Response),
@@ -291,6 +295,10 @@ pub fn run(options: Options) -> Result<()> {
                     std::thread::sleep(Duration::from_millis(100));
                 }
             }
+        }
+        Action::CheckIssue { issue } => {
+            let mc = Multica::new(&cfg.channels["multica"], cfg.base.join("inbox"), stop)?;
+            println!("{}", mc.inspect_issue(&issue)?);
         }
         Action::Native => native::execute(&cfg, &stop)?,
         action => println!("{:#}", cfg.open(None, stop)?.direct(action)?),

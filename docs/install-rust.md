@@ -2,7 +2,7 @@
 
 ## 安装与试用
 
-从 [v0.0.4](https://github.com/Hui4691/Gex_Echo/releases/tag/v0.0.4) 下载对应平台的 ZIP 和 `SHA256SUMS`。在下载目录校验后解压，保留整个安装目录。
+从 [v0.0.5](https://github.com/Hui4691/Gex_Echo/releases/tag/v0.0.5) 下载对应平台的 ZIP 和 `SHA256SUMS`。在下载目录校验后解压，保留整个安装目录。
 
 | 平台 / Platform | 文件名结尾 / ZIP suffix |
 | --- | --- |
@@ -19,7 +19,7 @@ case "$(uname -s)-$(uname -m)" in
   Linux-x86_64) target=x86_64-unknown-linux-gnu ;;
   Linux-aarch64) target=aarch64-unknown-linux-gnu ;;
 esac
-pkg="gex-echo-community-v0.0.4-rust-$target"
+pkg="gex-echo-community-v0.0.5-rust-$target"
 if [ "$(uname -s)" = Darwin ]; then
   grep -F "  $pkg.zip" SHA256SUMS | shasum -a 256 -c -
 else
@@ -33,7 +33,7 @@ export PATH="$GEX_ROOT/bin:$PATH"
 **Windows x64** 在 PowerShell 执行。
 
 ```powershell
-$pkg = 'gex-echo-community-v0.0.4-rust-x86_64-pc-windows-msvc'
+$pkg = 'gex-echo-community-v0.0.5-rust-x86_64-pc-windows-msvc'
 $hash = (Get-FileHash -Algorithm SHA256 "$pkg.zip").Hash
 if ((Get-Content SHA256SUMS) -notcontains "$hash  $pkg.zip") { throw 'Checksum mismatch' }
 Expand-Archive -LiteralPath "$pkg.zip" -DestinationPath .
@@ -65,7 +65,7 @@ gex-rs status
 
 ## Install and try it
 
-Download the [v0.0.4 ZIP](https://github.com/Hui4691/Gex_Echo/releases/tag/v0.0.4) for your platform from the table above and the shared `SHA256SUMS` file. Run the macOS/Linux or Windows block in your download directory to verify the ZIP, extract it and add its bin folder to PATH for this session. Keep the folder intact. Check the installation with `gex-rs --version` and `gex-rs doctor`. The booking demo above needs no Python or model account.
+Download the [v0.0.5 ZIP](https://github.com/Hui4691/Gex_Echo/releases/tag/v0.0.5) for your platform from the table above and the shared `SHA256SUMS` file. Run the macOS/Linux or Windows block in your download directory to verify the ZIP, extract it and add its bin folder to PATH for this session. Keep the folder intact. Check the installation with `gex-rs --version` and `gex-rs doctor`. The booking demo above needs no Python or model account.
 
 For real work, configure Codex CLI and Claude Code before running `gex-rs run`. Selected context is sent to the configured model providers. Interactive checks also need Ego Browser. Use `gex-rs --help` for commands and `gex-rs board --help` for optional board integration. Only enable a board watcher after authorizing the external client to read requests and post notices.
 

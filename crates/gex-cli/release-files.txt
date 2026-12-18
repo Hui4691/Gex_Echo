@@ -6,6 +6,7 @@ docs/install-rust.md
 gex_echo/skills/pm-prd/LICENSE
 gex_echo/skills/pm-prd/NOTICE
 mcp/workspaces.example.json
+mcp/workflow-v2.json
 skills/acceptance-design/SKILL.md
 skills/design-review/SKILL.md
 skills/experience-distillation/SKILL.md
@@ -15,6 +16,7 @@ skills/gex-init-project-memory/SKILL.md
 skills/interaction-design/SKILL.md
 skills/operation-guide/SKILL.md
 skills/prd-writing/SKILL.md
+skills/prd-writing/references/pages.md
 skills/product-architecture/SKILL.md
 skills/product-investigation/SKILL.md
 skills/project-onboarding/SKILL.md

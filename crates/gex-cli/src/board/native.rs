@@ -1,6 +1,7 @@
 //! The task process alone inherits the daemon token. Only allow local, scoped
 //! delivery messages on a per-issue socket under the owner's private inbox.
 use super::*;
+mod quick;
 use std::io::{BufRead, BufReader, Read, Write};
 #[cfg(unix)]
 use std::os::unix::{
@@ -272,7 +273,7 @@ fn serve(_: &config::Config, _: &str, _: &str, _: &AtomicBool) -> Result<String>
 }
 fn task(cfg: &config::Config, stop: &AtomicBool) -> Result<String> {
     let mut input = std::io::stdin().lock();
-    loop {
+    let frame = loop {
         let msg = read(&mut input)?;
         if msg["type"] == "control_request" {
             write(
@@ -281,9 +282,9 @@ fn task(cfg: &config::Config, stop: &AtomicBool) -> Result<String> {
             )?;
         }
         if msg["type"] == "user" {
-            break;
+            break msg;
         }
-    }
+    };
     let spec = &cfg.channels["multica"];
     let agent = uuid(&spec["agent"])?;
     let path = std::env::current_dir()
@@ -298,30 +299,19 @@ fn task(cfg: &config::Config, stop: &AtomicBool) -> Result<String> {
             && std::env::var_os("MULTICA_TOKEN").is_some_and(|s| !s.is_empty()),
         "WRONG_RUN",
     )?;
-    if absent(&marker, &["issue_id"]) {
-        return Ok("请在 Gex Echo 新建待办，并将负责人设为「Gex Echo」。".into());
+    let channel = Multica::new(
+        spec,
+        cfg.base.join("inbox"),
+        Arc::new(AtomicBool::new(false)),
+    )?;
+    if marker["issue_id"].is_null() || marker["issue_id"] == "" {
+        return quick::create(&channel, agent, &marker, &frame, stop);
     }
     let id = uuid(&marker["issue_id"])?;
     let info = cli(&["issue", "get", id], "", stop)?;
-    ensure(
-        info["id"] == id && info["workspace_id"] == spec["workspace"],
-        "WRONG_ISSUE",
-    )?;
-    if info["assignee_type"] != "agent" || info["assignee_id"] != agent {
-        return Ok("请将任务负责人设为「Gex Echo」以启动四关。".into());
-    }
-    if info["creator_type"] != "member"
-        || info["creator_id"] != uuid(&spec["owner"])?
-        || !(info["project_id"].is_null() || info["project_id"] == spec["project"])
-    {
-        return Ok("本智能体只处理本人创建的需求。请使用绑定的私有项目或不选项目。".into());
-    }
-    if matches!(
-        info["status"].as_str(),
-        Some("done" | "cancelled" | "backlog")
-    ) || !absent(&info, &["blocked_count"])
-    {
-        return Ok("请把可启动的需求设为待办，并先解除任务依赖。".into());
+    ensure(info["id"] == id, "WRONG_ISSUE")?;
+    if let Err(why) = channel.startable(&info) {
+        return Ok(why);
     }
     serve(cfg, id, agent, stop)
 }
@@ -330,6 +320,9 @@ pub fn execute(cfg: &config::Config, stop: &AtomicBool) -> Result<()> {
     let result = task(cfg, stop);
     let msg = match &result {
         Ok(msg) => msg.clone(),
+        Err(e) if std::env::var_os("MULTICA_QUICK_CREATE_TASK_ID").is_some() => {
+            format!("快速建单未确认（{e}）。请先核对看板，避免重复建单。")
+        }
         Err(e) => format!("四关服务连接异常（{e}）。请检查服务并在原任务重试。"),
     };
     notice(&msg)?;

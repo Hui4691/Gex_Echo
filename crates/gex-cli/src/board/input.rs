@@ -54,7 +54,7 @@ fn multica_refs(card: &Value, items: &[Value]) -> Result<()> {
         ensure(
             item["issue_id"] == card["issue_id"]
                 && item["workspace_id"] == card["workspace_id"]
-                && item["uploader_id"] == card["creator_id"]
+                && item["uploader_id"] == card["intake_owner"]
                 && item["uploader_type"] == "member"
                 && absent(
                     item,

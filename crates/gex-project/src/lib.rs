@@ -183,6 +183,7 @@ fn relative(base: &Path, p: &Path) -> Result<String> {
         .replace('\\', "/"))
 }
 pub struct Projects {
+    pub workflow_v2: bool,
     root: PathBuf,
     here: PathBuf,
 }
@@ -202,7 +203,16 @@ impl Projects {
                 || here.join("workspaces.example.json").is_file(),
             "MISSING_PROJECT_REGISTRY",
         )?;
+        // Older installations have only the registry. Their saved gates and
+        // stdio contract must continue to describe the original deliverables.
+        let workflow_v2 = if let Some(bytes) = old(&here.join("workflow-v2.json"))? {
+            check(decode(&bytes)? == json!({"workflow":"v2"}), BAD)?;
+            true
+        } else {
+            false
+        };
         Ok(Self {
+            workflow_v2,
             root: root.into(),
             here,
         })

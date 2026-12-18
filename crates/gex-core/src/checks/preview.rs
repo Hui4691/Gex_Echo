@@ -7,7 +7,7 @@ const FAILED: &str = "INTERACTION_FAILED";
 const UNSAFE: &str = "OFFLINE_HTML_ONLY";
 
 static PATH: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?m)^ *(S[1-9]\d*) *[:：] *([a-z0-9 -]+) *$").unwrap());
+    LazyLock::new(|| Regex::new(r"(?m)^ *(S[1-9]\d*) *[:：] *([a-z0-9@ -]+) *$").unwrap());
 fn routes(map: &str) -> Vec<(String, Vec<String>)> {
     PATH.captures_iter(map)
         .map(|m| {
@@ -17,6 +17,25 @@ fn routes(map: &str) -> Vec<(String, Vec<String>)> {
             )
         })
         .collect()
+}
+
+fn check_steps(steps: &[String], controls: &Controls) -> Result<()> {
+    ensure((1..=16).contains(&steps.len()), "CHECK_CONTROLS")?;
+    for step in steps {
+        let name = if let Some((verb, target)) = step.split_once('@') {
+            ensure(
+                matches!(verb, "fill" | "enter" | "escape" | "hover" | "file")
+                    && !target.contains('@')
+                    && !target.is_empty(),
+                "CHECK_CONTROLS",
+            )?;
+            target
+        } else {
+            step
+        };
+        ensure(controls.labels.get(name) == Some(&1), "CHECK_CONTROLS")?;
+    }
+    Ok(())
 }
 
 #[derive(Default)]
@@ -130,11 +149,7 @@ pub(super) fn scenarios(files: &Value, pages: &records::Records, expected: &Set)
         )?;
     }
     for (_, steps) in routes {
-        ensure(
-            (1..=16).contains(&steps.len())
-                && steps.iter().all(|k| controls.labels.get(k) == Some(&1)),
-            "CHECK_CONTROLS",
-        )?;
+        check_steps(&steps, &controls)?;
     }
     Ok(())
 }
@@ -161,6 +176,9 @@ pub fn actions(files: &Value) -> Result<Vec<String>> {
             "PROTOTYPE_NEEDS_STEP_1_AND_STEP_2",
         )?;
         return Ok(steps);
+    }
+    for (_, steps) in &routes {
+        check_steps(steps, &controls)?;
     }
     Ok(routes
         .into_iter()
@@ -241,6 +259,22 @@ pub fn interaction(ctx: &Value) -> Result<()> {
 #[cfg(test)]
 mod offline_tests {
     use super::*;
+    #[test]
+    fn bounded_offline_actions() {
+        let mut files = json!({"prototype.html":"<html><input data-pm='q'><script></script></html>","map.md":"S1: fill@q enter@q escape@q hover@q file@q","controls.md":"q"});
+        assert_eq!(actions(&files).unwrap().len(), 5);
+        for bad in [
+            "S1: file@q@q",
+            "S1: script@q",
+            "S1: fill@missing",
+            "S1: open@q",
+            "S1: @q",
+        ] {
+            files["map.md"] = json!(bad);
+            assert!(actions(&files).is_err());
+        }
+    }
+
     #[test]
     fn location_is_allowed_as_a_label_only() {
         assert!(

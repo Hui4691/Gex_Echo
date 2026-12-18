@@ -87,7 +87,7 @@ Rust 存储模块已实现建单、W 起草、R1 独立制定验收计划、R2 �
 
 ### 看板与打包
 
-`gex-rs board [--config <文件>] watch` 持续处理本人配置的项目。加 `--once` 执行一步。Multica 使用独立安装的[官方客户端](https://github.com/multica-ai/multica)，从当前通知读取本人回复。绑定工作区、私有项目、创建人、未编辑的评论、附件和任务版本。材料发生变化时须明确更新，重新走第一关。原生指派模式通过本机套接字转交通知，任务令牌留在发起进程。Alma 使用已绑定的卡片对话，`board status` 和 `board reply` 核对会话与代次。拖动看板只影响展示。
+`gex-rs board [--config <文件>] watch` 持续处理本人配置的项目。加 `--once` 执行一步。Multica 使用独立安装的[官方客户端](https://github.com/multica-ai/multica)，从当前通知读取本人回复。核对工作区、私有项目、本人创建或代建请求人、负责人、未编辑的评论、附件和任务版本。通过智能体快速建单时由平台确认本人发起。可用 `gex-rs board check-issue <任务标识>` 只读核验。[接单与技能披露约定](engineering-contracts.md)材料发生变化时须明确更新，重新走第一关。原生指派模式通过本机套接字转交通知，任务令牌留在发起进程。Alma 使用已绑定的卡片对话，`board status` 和 `board reply` 核对会话与代次。拖动看板只影响展示。
 
 [看板测试](https://github.com/Hui4691/Gex_Echo/blob/v0.0.2/tests/test_rust_board.py)使用独立的模拟客户端，覆盖两种看板、原生任务套接字、分项目路由、1／2／4 次确认、退回、重试和附件校验。发布前按[安装说明](install-rust.md)试用。发行包从指定提交提取通用资源，附依赖许可与校验清单。
 

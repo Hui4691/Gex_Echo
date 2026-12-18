@@ -32,6 +32,7 @@ pub(super) fn parse(raw: &str) -> Result<Value> {
         let approvals = &v["approved_gates"];
         let count = if status == DONE { gate } else { gate - 1 };
         let valid = v["version"] == 1
+            && (v.get("workflow").is_none() || v["workflow"] == "v2")
             && map(approvals)?.len() == count as usize
             && (1..=count).all(|n| {
                 let row = &approvals[n.to_string()];
@@ -106,6 +107,34 @@ pub(super) fn summary(v: &Value) -> Result<Value> {
         "next_gate":next,"legacy_inferred":v["legacy_inferred"]==true,
         "hard_stop_rule":RULES["instructions"][format!("{t}/{gate}/{status}")]}),
     )
+}
+// Never reinterpret the approvals of an unversioned, in-flight task.
+pub(super) fn workflow(state: &Value, installed: bool) -> Result<Value> {
+    let mut out = summary(state)?;
+    let modern = if state.is_null() {
+        installed
+    } else {
+        state["workflow"] == "v2"
+    };
+    if modern {
+        check(installed, "WORKFLOW_V2_REQUIRED")?;
+        fn labels(v: &mut Value) {
+            match v {
+                Value::String(s) => {
+                    *s = s
+                        .replace("页面设计与结构骨架", "产品机制与业务场景")
+                        .replace("功能地图与可交互原型", "页面结构、功能地图与交互验证")
+                }
+                Value::Object(m) => m.values_mut().for_each(labels),
+                _ => {}
+            }
+        }
+        labels(&mut out);
+        out["workflow"] = json!("v2");
+    } else if installed {
+        out["workflow"] = json!("legacy");
+    }
+    Ok(out)
 }
 pub(super) fn signed_line(line: &str) -> bool {
     ![
@@ -314,8 +343,11 @@ impl Projects {
             .map(parse)
             .transpose()?
             .unwrap_or_default();
-        let state = advance(&prev, args, clean, &now())?;
-        let result = summary(&state)?;
+        let mut state = advance(&prev, args, clean, &now())?;
+        if (prev.is_null() && self.workflow_v2) || prev["workflow"] == "v2" {
+            state["workflow"] = json!("v2");
+        }
+        let result = workflow(&state, self.workflow_v2)?;
         let stop = state["status"] == PENDING;
         let final_text = format!("{clean}\n\n<!-- pm-gate-state: {state} -->\n");
         check(final_text.len() <= MAX, "BAD_MARKDOWN")?;
@@ -324,5 +356,29 @@ impl Projects {
             json!({"saved":true,"id":key,"revision":sha256(final_text.as_bytes()),"path":path,
             "hard_stop":stop,"must_stop_now":stop,"workflow_gate":result,"next_instruction":result["hard_stop_rule"]}),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn older_approvals_are_not_relabelled() {
+        let mut s = json!({"track":"full","gate":2,"status":"待拍板","approved_gates":{"1":{}}});
+        let old = workflow(&s, true).unwrap();
+        assert_eq!(old["current_gate_name"], "页面设计与结构骨架");
+        assert_eq!(old["workflow"], "legacy");
+        s["workflow"] = json!("v2");
+        let new = workflow(&s, true).unwrap();
+        assert_eq!(new["current_gate_name"], "产品机制与业务场景");
+        assert_eq!(new["approved_gates"], old["approved_gates"]);
+        assert_eq!(new["next_gate"]["name"], "页面结构、功能地图与交互验证");
+        assert!(
+            new["hard_stop_rule"]
+                .as_str()
+                .unwrap()
+                .contains("产品机制与业务场景")
+        );
+        assert!(workflow(&s, false).is_err());
     }
 }

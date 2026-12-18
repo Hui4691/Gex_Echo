@@ -95,10 +95,6 @@ impl Projects {
         let mut names = array(cfg.get("global_skills").unwrap_or(&cfg["library_names"]))?.to_vec();
         if let Some(spec) = spec {
             names.extend_from_slice(array(&spec["ui_plugin"]["skills"])?);
-        } else {
-            for spec in map(&cfg["projects"])?.values() {
-                names.extend_from_slice(array(&spec["ui_plugin"]["skills"])?);
-            }
         }
         for item in names {
             let name = string(&item)?;
@@ -128,6 +124,26 @@ impl Projects {
         let mut refs = BTreeMap::new();
         collect(root, &root.join("references"), false, &mut refs)?;
         let key = string(&args["reference"])?;
+        if let Some(batch) = args.get("references") {
+            let names = array(batch)?;
+            if !names.is_empty() {
+                check(
+                    self.workflow_v2 && key.is_empty() && names.len() <= 8,
+                    "BAD_REQUEST",
+                )?;
+                let mut documents = BTreeMap::new();
+                let mut bytes = 0;
+                for name in names {
+                    let id = string(name)?;
+                    check(!documents.contains_key(id), "DUPLICATE_REFERENCE")?;
+                    let body = contents(refs.get(id).ok_or("UNKNOWN_REFERENCE")?)?;
+                    bytes += body.len();
+                    check(bytes <= MAX, "REFERENCE_BUDGET")?;
+                    documents.insert(id, body);
+                }
+                return Ok(json!({"documents":documents}));
+            }
+        }
         let mut result = doc(if key.is_empty() {
             &path
         } else {
@@ -248,11 +264,53 @@ impl Projects {
         let raw = data.as_deref().map(utf8).transpose()?;
         let state = raw.map(gate::parse).transpose()?.unwrap_or_default();
         result["task"] = json!({"id":key,"path":path,"revision":rev(data.as_deref()),"checkpoint":raw,
-            "workflow_gate":gate::summary(&state)?});
+            "workflow_gate":gate::workflow(&state,self.workflow_v2)?});
         if data.is_none() {
             result["new_task_template"] = doc(&self.root.join("templates/进度与决策.template.md"))?;
             result["existing_tasks"] = json!(known);
         }
         Ok(result)
+    }
+}
+
+#[cfg(test)]
+mod skill_tests {
+    use super::*;
+    #[test]
+    fn registered_only_and_bounded_batch() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        for dir in ["mcp", "skills", "library/only/references", "project"] {
+            fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        fs::write(root.join("mcp/workflow-v2.json"), r#"{"workflow":"v2"}"#).unwrap();
+        let cfg = json!({"workflow_skills":"../skills","magpie_skills":"../library","global_skills":[],
+            "projects":{"A":{"root":"../project","demands":"work","ui_plugin":{"skills":["only"]}},"B":{"root":"../project","demands":"work","ui_plugin":{"skills":[]}}}});
+        fs::write(root.join("mcp/workspaces.json"), cfg.to_string()).unwrap();
+        for file in ["SKILL.md", "references/a.md", "references/b.md"] {
+            fs::write(root.join("library/only").join(file), file).unwrap();
+        }
+        let app = Projects::open(root).unwrap();
+        let mut args = json!({"name":"only","project":"","reference":"","references":["references/a.md","references/b.md"]});
+        for p in ["", "B"] {
+            args["project"] = json!(p);
+            assert_eq!(app.skill(&args).unwrap_err(), "UNKNOWN_SKILL");
+        }
+        args["project"] = json!("A");
+        assert_eq!(
+            app.skill(&args).unwrap()["documents"]
+                .as_object()
+                .unwrap()
+                .len(),
+            2
+        );
+        for list in [
+            json!(["../SKILL.md"]),
+            json!(["references/a.md", "references/a.md"]),
+            json!(vec!["a"; 9]),
+        ] {
+            args["references"] = list;
+            assert!(app.skill(&args).is_err());
+        }
     }
 }

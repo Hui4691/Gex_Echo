@@ -6,6 +6,36 @@ static CONTRACTS: LazyLock<Value> = LazyLock::new(|| {
         .expect("bundled model contracts")
 });
 
+// The historical export stays available for v1 compatibility tests.
+static V2: LazyLock<Value> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../gex_echo/skills/v2.json"))
+        .expect("v2 role instructions")
+});
+
+fn instructions(gate: u8, phase: &str, workflow: &str) -> Result<String> {
+    if workflow != "v2" {
+        return Ok(text(&CONTRACTS[format!("{workflow}/{gate}{phase}")])?.to_owned());
+    }
+    let key = if phase == "R1" && gate > 1 {
+        "plan".to_owned()
+    } else {
+        format!("{gate}{phase}")
+    };
+    let mut body = text(&V2["common"])?.to_owned();
+    if gate > 1 {
+        body.push_str(text(&V2["reopen"])?);
+    }
+    body.push_str(text(&V2[if gate == 1 { "goal" } else { "scope" }])?);
+    if gate >= 3 {
+        body.push_str(text(&V2["later"])?);
+    }
+    if gate > 1 || phase != "R2" {
+        body.push_str(text(&V2[phase])?);
+    }
+    body.push_str(text(&V2[key])?);
+    Ok(body)
+}
+
 pub(super) fn project(inputs: &Value) -> Result<(Value, String)> {
     let source = &inputs["source"];
     let view = &inputs["view"];
@@ -21,7 +51,7 @@ pub(super) fn project(inputs: &Value) -> Result<(Value, String)> {
         .iter()
         .map(|item| catalog.read(text(&item["id"])?, text(&item["version"])?))
         .collect::<Result<Vec<_>>>()?;
-    let mut contract = text(&CONTRACTS[format!("{workflow}/{gate}{phase}")])?.to_owned();
+    let mut contract = instructions(gate, phase, workflow)?;
     let prior = inputs["prior"].as_array().ok_or("BAD_CHAIN")?;
     if prior.len() + 1 != usize::from(gate) {
         return Err("BAD_CHAIN");
@@ -80,7 +110,11 @@ pub(super) fn project(inputs: &Value) -> Result<(Value, String)> {
         }
     }
     if gate == 3 {
-        contract.push_str(text(&CONTRACTS[format!("{workflow}/preview/{phase}")])?);
+        if workflow == "v2" {
+            contract.push_str(text(&V2[format!("preview/{phase}")])?);
+        } else {
+            contract.push_str(text(&CONTRACTS[format!("{workflow}/preview/{phase}")])?);
+        }
         ctx["preview_profile"] = json!("click-path-v1");
     }
     if phase == "W" {
@@ -172,5 +206,50 @@ mod disclosure_tests {
         let view = scope.render();
         assert_eq!(view["scope_context"]["scope.md"], "frozen scope");
         assert!(!view["directory"].to_string().contains("G1/scope.md"));
+    }
+}
+
+#[cfg(test)]
+mod role_tests {
+    use super::*;
+    #[test]
+    fn only_reviewer_can_revise_and_plan_examples_parse() {
+        for gate in 1..=4 {
+            for phase in ["W", "R1", "R2"] {
+                let prompt = instructions(gate, phase, "v2").unwrap();
+                assert_eq!(prompt.contains("REVISE"), phase == "R2");
+                assert!(
+                    prompt.len()
+                        < CONTRACTS[format!("v2/{gate}{phase}")]
+                            .as_str()
+                            .unwrap()
+                            .len()
+                );
+                let ctx = json!({"phase":phase,"gate":gate,"workflow":"v2","entries":{"原文条目编号":"需求"}});
+                assert_eq!(
+                    crate::output::check(&ctx, json!({"verdict":"REVISE","reason":"遗漏"})).is_ok(),
+                    phase == "R2"
+                );
+                if phase == "R1" {
+                    let example = prompt
+                        .rsplit_once("返回 ")
+                        .unwrap()
+                        .1
+                        .trim_end_matches('。');
+                    let mut plan: Value = serde_json::from_str(example).unwrap();
+                    crate::output::check(&ctx, plan.clone()).unwrap();
+                    if gate == 1 {
+                        plan["plan"][0]
+                            .as_object_mut()
+                            .unwrap()
+                            .remove("counterexample");
+                        assert_eq!(
+                            crate::output::check(&ctx, plan).unwrap_err(),
+                            "MISSING_GOAL_CHECK"
+                        );
+                    }
+                }
+            }
+        }
     }
 }

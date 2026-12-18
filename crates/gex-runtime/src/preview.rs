@@ -188,3 +188,42 @@ pub fn capture(ctx: &Value, version: &Value, cancel: &AtomicBool) -> Result<Capt
     };
     build().map_err(|e| if e == "INTERRUPTED" { e } else { INVALID })
 }
+
+#[cfg(test)]
+mod extended_tests {
+    use super::*;
+    #[test]
+    fn offline_forms() {
+        if env::var("PM_VERIFY_BROWSER").as_deref() != Ok("1") {
+            return;
+        }
+        let html = r#"<html><body><input aria-label="Query" data-pm="q" data-pm-value="实际输入">
+            <button data-pm="tip">Tip</button><input type="file" data-pm="upload" aria-label="Upload">
+            <output>start</output>
+            <script>
+            const out=document.querySelector('output'),q=document.querySelector('input')
+            q.onkeydown=e=>out.innerText=e.key+q.value
+            document.querySelector('button').onmouseenter=()=>out.innerText='Help'
+            document.querySelector('[type=file]').onchange=async e=>{const f=e.target.files[0];const image=await createImageBitmap(f);out.innerText=f.name+' '+image.width}
+            </script></body></html>"#;
+        let mut ctx = json!({"gate":3,"phase":"R2","plan":[],"preview_profile":"click-path-v1","candidate":{"files":{"prototype.html":html,"controls.md":"fields","map.md":"S1: fill@q enter@q escape@q hover@tip file@upload\nS2: fill@q"}}});
+        let capture = capture(&ctx, &json!(*VERSION), &AtomicBool::new(false)).unwrap();
+        ctx["interaction"] = capture.actual;
+        let rows = &ctx["interaction"]["clicks"];
+        for (i, needle) in [
+            (1, "Enter实际输入"),
+            (2, "Escape实际输入"),
+            (3, "Help"),
+            (4, "sample.png 32"),
+        ] {
+            assert!(
+                rows[i]["after"]["text"]
+                    .as_str()
+                    .is_some_and(|s| s.contains(needle)),
+                "{rows}"
+            );
+        }
+        assert_eq!(rows[0]["before"], rows[5]["before"]);
+        preview::interaction(&ctx).unwrap();
+    }
+}

@@ -106,9 +106,11 @@ impl ServerHandler for Server {
 }
 
 pub fn serve(root: &Path, mode: Mode) -> Result<(), String> {
+    let mut workflow_v2 = false;
     let (kind, dispatch): (&str, Arc<Dispatch>) = match mode {
         Mode::Project => {
             let registry = gex_project::Projects::open(root)?;
+            workflow_v2 = registry.workflow_v2;
             (
                 "project",
                 Arc::new(move |name, args| registry.call(name, args).map_err(String::from)),
@@ -121,7 +123,28 @@ pub fn serve(root: &Path, mode: Mode) -> Result<(), String> {
     };
     let contracts: Value = serde_json::from_str(include_str!("../../../mcp/contracts.json"))
         .map_err(|_| "INVALID_SCHEMA")?;
-    let spec = &contracts[kind];
+    let mut spec = contracts[kind].clone();
+    if workflow_v2 {
+        spec["instructions"] = json!(
+            "接单或继续先 open_work，按 workflow_gate 的版本、通道与关卡执行。新项目先 read_skill project-onboarding，init_project 先探测、经本人确认再提交。新 full 单依次分析目标、设计机制与业务场景、验证页面结构和交互、交付 PRD。fast 两关。旧单沿用原定义，禁止按编号移用批准。每次只推进当前关，save_progress 待拍板后立即停审，不得代签。按场景 read_skill，涉及界面时再读标准和项目插件。签发后才可提演进，合入和回滚须另获本人批准。"
+        );
+        for tool in spec["tools"].as_array_mut().ok_or("INVALID_SCHEMA")? {
+            match tool["name"].as_str() {
+                Some("save_progress") => {
+                    tool["description"] = json!(
+                        "按 workflow_gate 原子保存断点。待拍板返回 hard_stop=True 后立即停审。取得本人真实批准原话后携 approval_quote 推进，禁止代签或跳关。"
+                    )
+                }
+                Some("read_skill") => {
+                    tool["description"] = json!(
+                        "按名读取入口。项目专用技能须传 project。按返回路径用 reference 读一份，已确定多份用 references 合并读取，同版内容在当前上下文已可用时复用。"
+                    );
+                    tool["inputSchema"]["properties"]["references"] = json!({"type":"array","items":{"type":"string"},"maxItems":8,"uniqueItems":true,"default":[]});
+                }
+                _ => {}
+            }
+        }
+    }
     let info:ServerConfig=serde_json::from_value(json!({"protocolVersion":"2025-11-25","serverInfo":{"name":spec["name"],"version":env!("CARGO_PKG_VERSION")},
          "capabilities":{"tools":{"listChanged":false}},"instructions":spec["instructions"]})).map_err(|_|"INVALID_SCHEMA")?;
     let tools = serde_json::from_value(spec["tools"].clone()).map_err(|_| "INVALID_SCHEMA")?;

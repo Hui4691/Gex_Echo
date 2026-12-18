@@ -32,7 +32,7 @@ async function reset() {
   })
   contextId = world.executionContextId
 }
-function measure(selector) {
+function measure(selector, extended) {
   if (window.origin !== 'null' || navigator.onLine || document.querySelector('iframe'))
     throw Error('unexpected document')
   const visible = el => el.checkVisibility({opacityProperty:true, visibilityProperty:true}) &&
@@ -47,27 +47,67 @@ function measure(selector) {
   const el = nodes[0]
   const label = nodes.length===1 && visible(el) && !el.disabled ?
     (el.innerText || el.getAttribute('aria-label') || el.title || el.value || '').trim().slice(0,100) : ''
-  return {state: {text,selected}, label}
+  const value=el?.getAttribute('data-pm-value') ?? ''
+  if (extended) {
+    const active=document.activeElement
+    const focus=active?.getAttribute('data-pm')
+    if (focus) selected.push(['focus',focus.slice(0,100)])
+    for (const node of document.querySelectorAll('input[data-pm],textarea[data-pm]')) {
+      if (selected.length>=48) break
+      if (!visible(node) || !node.value || node.type==='password') continue
+      selected.push(['field',node.dataset.pm.slice(0,100),node.type==='file' ?
+        node.files[0]?.name : node.value.slice(0,128)])
+    }
+  }
+  return {state: {text,selected}, label, value:value.slice(0,129), type:el?.type}
 }
 async function inspect(selector) {
   if (await page.url()!==shell) throw Error('unexpected navigation')
   const {result, exceptionDetails} = await page.cdp('Runtime.evaluate', {
-    contextId, expression:'('+measure.toString()+')('+JSON.stringify(selector)+')', returnByValue:true
+    contextId, expression:'('+measure.toString()+')('+JSON.stringify(selector)+','+extended+')', returnByValue:true
   })
   if (exceptionDetails) throw Error('observation failed')
   return result.value
 }
+const extended = actions.some(s=>s.includes('@'))
+async function perform(action,selector,sample,scenario) {
+  const opt={label:'验证场景 '+scenario}
+  switch(action) {
+    case 'fill':
+      if (!['text','search','email','tel','url','textarea','number'].includes(sample.type) ||
+          !sample.value || sample.value.length>128) return false
+      await page.fill(selector,sample.value)
+      break
+    case 'enter': case 'escape':
+      await page.press(selector,action==='enter'?'Enter':'Escape')
+      break
+    case 'hover': await page.hover(selector); break
+    case 'file': {
+      if(sample.type!=='file') return false
+      // Only the host creates the synthetic image. No path comes from HTML.
+      const file=dir+'/sample.png'
+      await fs.writeFile(file,Buffer.from('iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAiUlEQVR4nLXNuQ2AMBAEQPdBU8R0Sw20Q0AA4jHne3elyaft60zVpmWjB9TjCnjHE5COT8A4+gB+CAH2kAPgMQxQhxZADiOoH3ZQPFxB5fAG6SMQ5I5YkDjCQfTIBKEjGfiPfOA8SoHnqAbmAQj0AxMoBywYHchAPMDB/8AH3UEJ3gcruA9icB4Hs3q2qwHymvgAAAAASUVORK5CYII=','base64'))
+      await page.setInputFiles(selector,[file])
+      break
+    }
+    default: await page.click(selector,opt)
+  }
+  return true
+}
+function effect(state) {
+  return JSON.stringify([state.text,state.selected.filter(row=>row[0]!=='focus')])
+}
 const clicks=[]
 let scenario
 for (const step of actions) {
-  const match = /^(?:(S[1-9]\d*):([a-z0-9-]+)|(step-[1-8]))$/.exec(step)
+  const match = /^(?:(S[1-9]\d*):(?:(fill|enter|escape|hover|file)@)?([a-z0-9-]+)|(step-[1-8]))$/.exec(step)
   if (!match) throw Error('invalid step')
   const key = match[1] ?? 'main'
   if (scenario !== key) {
     await reset()
     scenario = key
   }
-  const selector = '[data-pm="'+(match[2] ?? match[3])+'"]'
+  const selector = '[data-pm="'+(match[3] ?? match[4])+'"]'
   let sample
   for (let i=0;i<20;i++){
     sample = await inspect(selector)
@@ -76,12 +116,12 @@ for (const step of actions) {
   }
   const {label, state:before}=sample
   let after=before
-  if (label) {
-    await page.click(selector, {label:'验证场景 '+scenario})
+  if (label && await perform(match[2],selector,sample,scenario)) {
     for (let i=0;i<20;i++){
       await page.waitForTimeout(120)
       after=(await inspect(selector)).state
-      if(JSON.stringify(before)!==JSON.stringify(after)) break
+      if(effect(before)!==effect(after)) break
+      after=before
     }
   }
   clicks.push({step,label,before,after})
