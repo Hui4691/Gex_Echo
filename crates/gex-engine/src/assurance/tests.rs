@@ -159,3 +159,19 @@ fn grouped_reference_is_bound_to_approved_source_and_keeps_exact_coverage() {
         assert_eq!(expand_refs(&ctx, &mut bad), Err("BAD_UPSTREAM"));
     }
 }
+
+#[test]
+fn independent_test_is_not_a_new_business_commitment() {
+    let rule = json!({"id":"B1","source":"row1","behavior":"first only","test":"overlap"});
+    let mut prior = vec![];
+    for gate in 1..=4 {
+        let input = json!({"gate":gate,"phase":"R2","source":{"workflow":"v2","product_version":version(),"entries":{"row1":"booking"}},"prior":prior,"approved":vec![true;gate-1]});
+        let (ctx, _) = projection::project(&input).unwrap();
+        let contract = text(&ctx["contract"]).unwrap();
+        assert!(!contract.contains("{scope_note}"));
+        assert_eq!(contract.contains(ANALYSIS), gate == 1);
+        assert_eq!(contract.contains(BOUNDARY), gate > 1);
+        assert!(contract.contains("additional_checks"));
+        prior.push(json!({"files":{"scope.md":"goal"},"rules":[rule]}));
+    }
+}

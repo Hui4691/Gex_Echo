@@ -1,0 +1,1 @@
+第一关先填 A1、A2 两项，claim 分别直接填字符串 "analysis.current" 和 "analysis.feasibility"，宿主自动引用 analysis 中的对应原句。

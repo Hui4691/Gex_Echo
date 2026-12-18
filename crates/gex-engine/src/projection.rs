@@ -221,9 +221,20 @@ pub(super) fn project(inputs: &Value) -> Result<(Value, String)> {
                 contract.push_str(assurance::RESULT);
             }
         }
+        let review;
         let phase_note = match phase {
             "R1" => assurance::PLAN,
-            "R2" => assurance::REVIEW,
+            "R2" => {
+                review = assurance::REVIEW.replace(
+                    "{scope_note}",
+                    if gate == 1 {
+                        assurance::ANALYSIS
+                    } else {
+                        assurance::BOUNDARY
+                    },
+                );
+                &review
+            }
             "W" => assurance::WORK,
             _ => return Err("INVALID_SCOPE"),
         };

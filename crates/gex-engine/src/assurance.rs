@@ -6,6 +6,8 @@ use std::collections::BTreeSet;
 
 pub const ROUTE: &str = include_str!("../../../gex_echo/skills/review-route.txt");
 pub const PLAN: &str = include_str!("../../../gex_echo/skills/review-plan.txt");
+pub const ANALYSIS: &str = include_str!("../../../gex_echo/skills/review-analysis.txt");
+pub const BOUNDARY: &str = include_str!("../../../gex_echo/skills/review-boundary.txt");
 pub const REVIEW: &str = include_str!("../../../gex_echo/skills/review-review.txt");
 pub const WORK: &str = include_str!("../../../gex_echo/skills/review-work.txt");
 pub const MEASURE: &str = include_str!("../../../gex_echo/skills/review-measure.txt");
@@ -19,6 +21,8 @@ pub fn version() -> String {
             product_version(),
             PLAN.into(),
             REVIEW.into(),
+            ANALYSIS.into(),
+            BOUNDARY.into(),
             WORK.into(),
             MEASURE.into(),
             RESULT.into(),
