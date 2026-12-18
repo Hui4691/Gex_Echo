@@ -97,6 +97,54 @@ async function perform(action,selector,sample,scenario) {
 function effect(state) {
   return JSON.stringify([state.text,state.selected.filter(row=>row[0]!=='focus')])
 }
+// Only bounded counts and indexes leave the isolated observation world.
+// Hidden controls and offscreen vertical content are not evidence of clipping.
+function geometry() {
+  if (window.origin!=='null'||navigator.onLine||document.querySelector('iframe')) throw Error('unexpected document')
+  const width=document.documentElement.clientWidth
+  const controls=document.querySelectorAll('[data-pm]')
+  const labels=document.querySelectorAll('svg text')
+  const clips=[], covered=[], boxes=[]
+  let overlaps=0, broken=0
+  function rect(el) {
+    if (!el.checkVisibility({opacityProperty:true,visibilityProperty:true})) return
+    const r=el.getBoundingClientRect()
+    if (r.width>0 && r.height>0) return r
+  }
+  for(let i=0;i<Math.min(controls.length,128);i++){
+    const el=controls[i], r=rect(el)
+    if(!r) continue
+    if(r.left< -1 || r.right>width+1 ||
+       (['hidden','clip'].includes(getComputedStyle(el).overflowX) && el.scrollWidth>el.clientWidth+1))
+      clips.push(i)
+    const x=r.left+r.width/2, y=r.top+r.height/2
+    if(!el.disabled && x>=0 && x<width && y>=0 && y<innerHeight &&
+       !el.contains(document.elementFromPoint(x,y))) covered.push(i)
+  }
+  for(let i=0;i<Math.min(labels.length,128);i++){
+    const r=rect(labels[i])
+    if(!r) continue
+    for(const b of boxes) if(Math.min(b.right,r.right)-Math.max(b.left,r.left)>1 &&
+        Math.min(b.bottom,r.bottom)-Math.max(b.top,r.top)>1) overlaps++
+    boxes.push(r)
+  }
+  const links=document.querySelectorAll('a[href^="#"]')
+  for(let i=0;i<Math.min(links.length,128);i++){
+    const key=links[i].getAttribute('href').slice(1)
+    if(key && !document.getElementById(key)) broken++
+  }
+  return {width,overflow:Math.max(0,document.documentElement.scrollWidth-width),
+    clips:clips.slice(0,6),covered:covered.slice(0,6),overlaps,broken,
+    partial:[controls,labels,links].some(x=>x.length>128)||clips.length>6||covered.length>6}
+}
+const layout={}
+async function recordGeometry(stage) {
+  if (await page.url()!==shell) throw Error('unexpected navigation')
+  const {result,exceptionDetails}=await page.cdp('Runtime.evaluate',{
+    contextId, expression:'('+geometry.toString()+')()',returnByValue:true})
+  if(exceptionDetails||!result.value?.width) throw Error('layout failed')
+  layout[stage]=result.value
+}
 const clicks=[]
 let scenario
 for (const step of actions) {
@@ -105,6 +153,7 @@ for (const step of actions) {
   const key = match[1] ?? 'main'
   if (scenario !== key) {
     await reset()
+    if (!scenario) await recordGeometry("initial")
     scenario = key
   }
   const selector = '[data-pm="'+(match[3] ?? match[4])+'"]'
@@ -128,10 +177,18 @@ for (const step of actions) {
   if(!label || JSON.stringify(before)===JSON.stringify(after)) break
 }
 await page.screenshot({path:dir+'/screen.png'})
+await recordGeometry('terminal')
+try {
+  await page.cdp('Emulation.setDeviceMetricsOverride',{width:768,height:960,deviceScaleFactor:1,mobile:false})
+  await reset()
+  await recordGeometry('narrow')
+} finally {
+  await page.cdp('Emulation.clearDeviceMetricsOverride')
+}
 if (await page.url()!==shell) throw Error('unexpected navigation')
 const raw = await page.trace({limit:500,redact:true})
 if (raw.schema!=='ego-browser.trace.v1'||raw.count!==raw.shown) throw Error('incomplete trace')
 const network = raw.items.filter(e=>e.method==='Network.requestWillBeSent' && e.url!==shell &&
     !/^(about:blank$|about:srcdoc$|data:image\/|blob:null\/)/.test(e.url)).map(e=>e.requestId)
-await fs.writeFile(dir+'/report',JSON.stringify({space:task.spaceId,binding,clicks,network}))
+await fs.writeFile(dir+'/report',JSON.stringify({space:task.spaceId,binding,clicks,network,layout}))
 console.log({space:task.spaceId,observed:clicks.length,network:network.length})

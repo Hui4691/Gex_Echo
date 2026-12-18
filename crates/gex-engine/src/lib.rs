@@ -72,7 +72,7 @@ impl Engine<'_> {
                 media::remap(&mut payload, &numbers)?;
             }
             if let Some(v) = capture {
-                payload["prototype_screenshot"] = json!({"image":images.len(),"sha256":v.actual["screenshot"],"description":"同版演示页主路径点击后的截图。逐步操作只按轨迹判断。"});
+                payload["prototype_screenshot"] = json!({"image":images.len(),"sha256":v.actual["screenshot"],"layout":v.layout,"description":"同版末步截图。按轨迹判断操作。layout 是首屏、末步和窄屏初始页的几何提示。clips、covered 为 data-pm 元素序号（从0起），overlaps 为 SVG 文字相交数，broken 为缺失锚点数。结合任务判断影响。"});
             }
             let prompt = encode(&payload, Encoding::Prompt).map_err(|_| "INVALID_JSON")?;
             let binding = hash(&json!([

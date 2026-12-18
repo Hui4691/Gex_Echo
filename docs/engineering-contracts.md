@@ -144,3 +144,7 @@ A fixed-plan control pins fixed_plan=true in the lab manifest before task creati
 ### Cross-task rehearsal
 
 workflow::portfolio consumes host-verified projections for experiments only. Separate approval pins the parent and split proposal. Missing coverage requests local analysis, contradictory scope returns to the parent, and missing active decisions, cycles or orphans stop the split. Before G3, freeze an independent risk set for each dependency. Reconcile eight boundary fields or cite the exact shared conversion and trigger. A failed repeat invalidates the earlier mechanism. The final review must address the same risks again on the current packages and include the full user journey. Every dependency is rechecked before aggregating the goal. A simulation is never a signature, a board task or authorization to close.
+
+### Layout observations
+
+Capture the default first screen and terminal state, save the original screenshot, then reload in the same isolated test tab at 768 CSS pixels. Restore device metrics even on failure. Record horizontal overflow, control clipping or center occlusion, intersecting SVG text rectangles and missing local targets. Bound each scan to 128 nodes and return up to six indexes per control warning with an explicit partial flag. The hashed trace contains the observations. R2 receives counts and indexes with one terminal image. A geometric warning is a lead, never proof of acceptance or failure.

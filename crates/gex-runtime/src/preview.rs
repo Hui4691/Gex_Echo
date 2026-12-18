@@ -30,6 +30,7 @@ pub struct Capture {
     pub actual: Value,
     pub files: Value,
     pub screen: Vec<u8>,
+    pub layout: Value,
     pub proof: Value,
 }
 
@@ -179,7 +180,12 @@ pub fn capture(ctx: &Value, version: &Value, cancel: &AtomicBool) -> Result<Capt
         let files = json!({"trace":STANDARD.encode(bytes),"screenshot":STANDARD.encode(&screen)});
         let proof = json!({"binding":version,"version":version,"capture":hash(&files)?,
             "trace":actual["trace"],"observation":hash(&actual)?});
+        let layout = &record["layout"];
+        for stage in ["initial", "terminal", "narrow"] {
+            check(layout[stage]["width"].as_u64().is_some_and(|v| v > 0))?;
+        }
         Ok(Capture {
+            layout: layout.clone(),
             actual,
             files,
             screen,
@@ -197,7 +203,9 @@ mod extended_tests {
         if env::var("PM_VERIFY_BROWSER").as_deref() != Ok("1") {
             return;
         }
-        let html = r#"<html><body><input aria-label="Query" data-pm="q" data-pm-value="实际输入">
+        let html = r##"<html><body><style>@media(max-width:780px){body{min-width:1100px}}</style>
+            <svg width="160" height="32"><text x="0" y="20">Location</text><text x="2" y="20">Label</text></svg>
+            <a href="#gone">broken</a><input aria-label="Query" data-pm="q" data-pm-value="实际输入">
             <button data-pm="tip">Tip</button><input type="file" data-pm="upload" aria-label="Upload">
             <output>start</output>
             <script>
@@ -205,9 +213,22 @@ mod extended_tests {
             q.onkeydown=e=>out.innerText=e.key+q.value
             document.querySelector('button').onmouseenter=()=>out.innerText='Help'
             document.querySelector('[type=file]').onchange=async e=>{const f=e.target.files[0];const image=await createImageBitmap(f);out.innerText=f.name+' '+image.width}
-            </script></body></html>"#;
+            </script></body></html>"##;
         let mut ctx = json!({"gate":3,"phase":"R2","plan":[],"preview_profile":"click-path-v1","candidate":{"files":{"prototype.html":html,"controls.md":"fields","map.md":"S1: fill@q enter@q escape@q hover@tip file@upload\nS2: fill@q"}}});
         let capture = capture(&ctx, &json!(*VERSION), &AtomicBool::new(false)).unwrap();
+        for stage in ["initial", "terminal", "narrow"] {
+            assert_eq!(capture.layout[stage]["overlaps"], 1);
+            assert_eq!(capture.layout[stage]["broken"], 1);
+        }
+        assert!(capture.layout["narrow"]["width"].as_u64().unwrap() <= 768);
+        assert!(capture.layout["narrow"]["overflow"].as_u64().unwrap() > 250);
+        let trace: Value = serde_json::from_slice(
+            &STANDARD
+                .decode(capture.files["trace"].as_str().unwrap())
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(trace["layout"], capture.layout);
         ctx["interaction"] = capture.actual;
         let rows = &ctx["interaction"]["clicks"];
         for (i, needle) in [
