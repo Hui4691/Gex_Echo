@@ -63,7 +63,7 @@ impl Trial<'_> {
                 let response = self
                     .route
                     .run(phase, &prompt, &binding, self.cancel, None)?;
-                let p = response.evidence;
+                let mut p = response.evidence;
                 if p["phase"] != phase
                     || p["binding"] != binding
                     || p["prompt_sha256"] != sha256(prompt.as_bytes())
@@ -71,7 +71,7 @@ impl Trial<'_> {
                 {
                     return Err("RUN_MISMATCH");
                 }
-                (decode(response.text.as_bytes())?, p)
+                (response::parse(&response.text, &mut p)?, p)
             };
             proof["fixture_only"] = json!(true);
             proof["meter"]["prompt_bytes"] = json!(prompt.len());

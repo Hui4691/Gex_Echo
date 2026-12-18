@@ -6,6 +6,7 @@ pub use assurance::version as review_version;
 mod media;
 mod output;
 mod projection;
+mod response;
 #[cfg(target_os = "linux")]
 pub mod trial;
 
@@ -104,7 +105,7 @@ impl Engine<'_> {
                 return Err("RUN_MISMATCH");
             }
             proof["elapsed_ms"] = json!(start.elapsed().as_millis() as u64);
-            let mut answer = decode(response.text.as_bytes())?;
+            let mut answer = response::parse(&response.text, &mut proof)?;
             proof["meter"]["action"] = json!(answer["verdict"].as_str().unwrap_or("UNKNOWN"));
             proof["meter"]["images"] = json!(selected.len());
             proof["meter"]["image_bytes"] = json!(selected.iter().map(|b| b.len()).sum::<usize>());
