@@ -95,3 +95,15 @@ fn analysis_pointer_resolves_only_to_an_anchored_candidate_sentence() {
     a["analysis"]["feasibility"] = json!("文档未提到这句话");
     assert_eq!(audit(&ctx, &a, cited), Err("EVIDENCE_MISMATCH"));
 }
+
+#[test]
+fn distinct_claims_cannot_share_a_check_id() {
+    let (ctx, mut a, doc) = example();
+    let cited = std::slice::from_ref(&doc);
+    let mut item = a["additional_checks"][0].clone();
+    item["claim"] = json!("analysis.feasibility");
+    a["additional_checks"].as_array_mut().unwrap().push(item);
+    assert_eq!(audit(&ctx, &a, cited), Err("UNKNOWN_CHECK"));
+    a["additional_checks"][1]["id"] = json!("A2");
+    assert!(audit(&ctx, &a, cited).is_ok());
+}
