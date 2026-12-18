@@ -214,6 +214,9 @@ pub(super) fn project(inputs: &Value) -> Result<(Value, String)> {
         }
         if let Some(rows) = inputs.get("invariants") {
             ctx["invariants"] = rows.clone();
+            if gate == 3 && phase == "W" && ctx.get("exercise").is_none() {
+                contract.push_str(assurance::VISIBLE);
+            }
             if phase == "R2" {
                 contract.push_str(assurance::RESULT);
             }

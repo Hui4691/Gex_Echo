@@ -9,6 +9,7 @@ pub const PLAN: &str = include_str!("../../../gex_echo/skills/review-plan.txt");
 pub const REVIEW: &str = include_str!("../../../gex_echo/skills/review-review.txt");
 pub const WORK: &str = include_str!("../../../gex_echo/skills/review-work.txt");
 pub const MEASURE: &str = include_str!("../../../gex_echo/skills/review-measure.txt");
+pub const VISIBLE: &str = include_str!("../../../gex_echo/skills/review-visible.txt");
 pub const RESULT: &str = include_str!("../../../gex_echo/skills/review-result.txt");
 pub const HANDOFF: &str = include_str!("../../../gex_echo/skills/review-handoff.txt");
 pub const CHOICE: &str = include_str!("../../../gex_echo/skills/review-choice.txt");
@@ -21,6 +22,7 @@ pub fn version() -> String {
             WORK.into(),
             MEASURE.into(),
             RESULT.into(),
+            VISIBLE.into(),
             HANDOFF.into(),
             CHOICE.into(),
             ROUTE.into(),

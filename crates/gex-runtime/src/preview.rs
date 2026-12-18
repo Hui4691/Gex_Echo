@@ -163,8 +163,7 @@ pub fn capture(ctx: &Value, version: &Value, cancel: &AtomicBool) -> Result<Capt
         getrandom::fill(&mut random).map_err(|_| INVALID)?;
         let binding = json!({"operation":"preview.verify@1","version":version,
             "candidate":hash(&ctx["candidate"])?,"plan":hash(&ctx["plan"])?,"challenge":sha256(&random)});
-        let input =
-            json!({"html":text(&files["prototype.html"])?,"actions":actions,"binding":binding});
+        let input = json!({"html":text(&files["prototype.html"])?,"actions":actions,"binding":binding,"measures":ctx["invariants"]});
         let (record, screen) = run(&input, cancel)?;
         protocol::manifest(&[&screen], false)?;
         let bytes = wire(&record)?;
@@ -174,9 +173,12 @@ pub fn capture(ctx: &Value, version: &Value, cancel: &AtomicBool) -> Result<Capt
             .as_array()
             .filter(|v| !v.is_empty())
             .ok_or(INVALID)?;
-        let actual = json!({"digest":binding["candidate"],"plan":binding["plan"],"screenshot":sha256(&screen),
+        let mut actual = json!({"digest":binding["candidate"],"plan":binding["plan"],"screenshot":sha256(&screen),
              "trace":sha256(bytes.as_bytes()),"external_requests":network.len(),"clicks":clicks,
              "before":clicks[0]["before"],"after":clicks[clicks.len()-1]["after"]});
+        if ctx.get("invariants").is_some() {
+            actual["observed"] = record["observed"].clone();
+        }
         let files = json!({"trace":STANDARD.encode(bytes),"screenshot":STANDARD.encode(&screen)});
         let proof = json!({"binding":version,"version":version,"capture":hash(&files)?,
             "trace":actual["trace"],"observation":hash(&actual)?});
@@ -246,5 +248,51 @@ mod extended_tests {
         }
         assert_eq!(rows[0]["before"], rows[5]["before"]);
         preview::interaction(&ctx).unwrap();
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn replay_detects_double_booking_despite_conflict_message() {
+    if env::var("PM_VERIFY_BROWSER").as_deref() != Ok("1") {
+        return;
+    }
+    for (count, shown, ok) in [(1, "", true), (2, "", false), (1, "hidden", false)] {
+        let html = format!(
+            r#"<html><body><button data-pm="open">选择</button><button data-pm="confirm">确认</button>
+        <output>选择时段</output>有效预约 <span data-pm-result="I1" {shown}>0</span>
+        <script>const out=document.querySelector('output'),orders=['A'];
+        document.querySelector('[data-pm=open]').onclick=()=>out.innerText='确认申请';
+        document.querySelector('[data-pm=confirm]').onclick=()=>{{
+          if ({count}===2) orders.push('B');
+          document.querySelector('span').innerText=String(orders.length);
+          out.innerText='时段冲突，请改选';
+        }}</script></body></html>"#
+        );
+        let mut ctx = json!({"gate":3,"phase":"R2","plan":[],"preview_profile":"click-path-v1",
+            "invariants":{"I1":{"case":"S1","expected":1}},
+            "candidate":{"files":{"prototype.html":html,"controls.md":"booking","map.md":"S1: open confirm"}}});
+        let result = capture(&ctx, &json!(*VERSION), &AtomicBool::new(false)).unwrap();
+        ctx["interaction"] = result.actual;
+        assert!(
+            ctx["interaction"]["after"]["text"]
+                .as_str()
+                .unwrap()
+                .contains("时段冲突")
+        );
+        let expected = if ok {
+            Ok(())
+        } else {
+            Err("INTERACTION_FAILED")
+        };
+        assert_eq!(preview::interaction(&ctx), expected);
+        assert_eq!(
+            ctx["interaction"]["observed"][0][1],
+            if shown.is_empty() {
+                json!(count.to_string())
+            } else {
+                Value::Null
+            }
+        );
     }
 }

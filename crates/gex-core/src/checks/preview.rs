@@ -202,6 +202,9 @@ pub fn interaction(ctx: &Value) -> Result<()> {
         ensure(flag == false, BAD)?;
         names.push("fixture_only");
     }
+    if ctx.get("invariants").is_some() {
+        names.push("observed")
+    }
     exact(actual, &names).map_err(|_| BAD)?;
     for field in ["screenshot", "trace"] {
         ensure(
@@ -253,7 +256,46 @@ pub fn interaction(ctx: &Value) -> Result<()> {
             FAILED,
         )?;
     }
-    ensure(expected.len() == clicks.len(), FAILED)
+    ensure(expected.len() == clicks.len(), FAILED)?;
+    if outcome_gap(ctx)?.is_some() {
+        return Err(FAILED);
+    }
+    Ok(())
+}
+
+/// Only visible terminal output for the pinned scenario can witness a count.
+/// Missing evidence must not be treated as zero or as a matching result.
+pub fn outcome_gap(ctx: &Value) -> Result<Option<String>> {
+    let Some(rows) = ctx.get("invariants") else {
+        return Ok(None);
+    };
+    let known = rows.as_object().ok_or(BAD)?;
+    let observed = ctx["interaction"]["observed"].as_array().ok_or(BAD)?;
+    let mut indexed = BTreeMap::new();
+    for item in observed {
+        let pair = item.as_array().filter(|a| a.len() == 2).ok_or(BAD)?;
+        let id = ident(&pair[0]).map_err(|_| BAD)?;
+        ensure(known.contains_key(id), BAD)?;
+        if indexed.insert(id, &pair[1]).is_some() {
+            return Ok(Some(format!("{id} 的终态重复，无法确认唯一结果")));
+        }
+    }
+    for (id, row) in known {
+        let expected = match &row["expected"] {
+            Value::String(v) => v.clone(),
+            n if n.is_u64() => n.to_string(),
+            _ => return Err(BAD),
+        };
+        let value = indexed.get(id.as_str()).and_then(|v| v.as_str());
+        if value != Some(expected.as_str()) {
+            return Ok(Some(format!(
+                "{} 的 {id} 预期 {expected}，实测 {}。请核对该场景末步可见的 data-pm-result",
+                text(&row["case"])?,
+                value.unwrap_or("缺少唯一可见值")
+            )));
+        }
+    }
+    Ok(None)
 }
 
 #[cfg(test)]

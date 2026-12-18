@@ -4,7 +4,7 @@ if (active && active.ownership !== 'agent') throw Error('space is not agent owne
 const task = await taskSpace(active?.id ?? '产品原型主路径验证')
 const page = task.page('p1')
 const fs = await import('node:fs/promises')
-const { html, actions, binding } = JSON.parse(await fs.readFile(dir+'/input.json', 'utf8'))
+const { html, actions, binding, measures } = JSON.parse(await fs.readFile(dir+'/input.json', 'utf8'))
 const shell = 'data:text/html;charset=utf-8,%3Ctitle%3EPM%20preview%3C%2Ftitle%3E%3Cbody%3E%3C%2Fbody%3E'
 if (await page.url() === 'about:blank') await page.goto(shell)
 if (await page.url() !== shell) throw Error('unexpected test container')
@@ -145,6 +145,20 @@ async function recordGeometry(stage) {
   if(exceptionDetails||!result.value?.width) throw Error('layout failed')
   layout[stage]=result.value
 }
+// Read visible outcome text, never the expected value or a hidden data attribute.
+function outcomes(keys){
+  const nodes=Array.from(document.querySelectorAll('[data-pm-result]'))
+  return keys.map(id=>{
+    const group=nodes.filter(el=>el.dataset.pmResult===id)
+    if(group.length!==1) return [id,null]
+    const el=group[0],r=el.getBoundingClientRect()
+    if(!el.checkVisibility({opacityProperty:true,visibilityProperty:true})||
+       !r.width||!r.height||typeof el.innerText!=='string') return [id,null]
+    const value=el.innerText.trim()
+    return [id,value.length>0 && value.length<=240 ? value : null]
+  })
+}
+const observed=[]
 const clicks=[]
 let scenario
 for (const step of actions) {
@@ -174,6 +188,15 @@ for (const step of actions) {
     }
   }
   clicks.push({step,label,before,after})
+  if(measures && !actions[clicks.length]?.startsWith(key+':')){
+    const ids=Object.keys(measures).filter(id=>measures[id].case===key)
+    if(ids.length) {
+      const {result,exceptionDetails}=await page.cdp('Runtime.evaluate',{
+        contextId,expression:'('+outcomes.toString()+')('+JSON.stringify(ids)+')',returnByValue:true})
+      if(exceptionDetails) throw Error('outcome failed')
+      observed.push(...result.value)
+    }
+  }
   if(!label || JSON.stringify(before)===JSON.stringify(after)) break
 }
 await page.screenshot({path:dir+'/screen.png'})
@@ -190,5 +213,5 @@ const raw = await page.trace({limit:500,redact:true})
 if (raw.schema!=='ego-browser.trace.v1'||raw.count!==raw.shown) throw Error('incomplete trace')
 const network = raw.items.filter(e=>e.method==='Network.requestWillBeSent' && e.url!==shell &&
     !/^(about:blank$|about:srcdoc$|data:image\/|blob:null\/)/.test(e.url)).map(e=>e.requestId)
-await fs.writeFile(dir+'/report',JSON.stringify({space:task.spaceId,binding,clicks,network,layout}))
+await fs.writeFile(dir+'/report',JSON.stringify({space:task.spaceId,binding,clicks,network,layout,observed}))
 console.log({space:task.spaceId,observed:clicks.length,network:network.length})

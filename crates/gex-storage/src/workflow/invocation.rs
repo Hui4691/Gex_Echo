@@ -330,6 +330,9 @@ impl Workflow {
                     break;
                 }
             }
+            if let Ok(Some(gap)) = gex_core::checks::preview::outcome_gap(&copy) {
+                reason.push_str(&format!("。{gap}"));
+            }
             if actual["external_requests"] != 0 {
                 reason.push_str("。原型尝试发出外部请求");
             }
