@@ -7,11 +7,22 @@ use std::collections::BTreeSet;
 pub const PLAN: &str = include_str!("../../../gex_echo/skills/review-plan.txt");
 pub const REVIEW: &str = include_str!("../../../gex_echo/skills/review-review.txt");
 pub const WORK: &str = include_str!("../../../gex_echo/skills/review-work.txt");
+pub const MEASURE: &str = include_str!("../../../gex_echo/skills/review-measure.txt");
+pub const RESULT: &str = include_str!("../../../gex_echo/skills/review-result.txt");
+pub const HANDOFF: &str = include_str!("../../../gex_echo/skills/review-handoff.txt");
 pub fn version() -> String {
     sha256(
-        [product_version(), PLAN.into(), REVIEW.into(), WORK.into()]
-            .concat()
-            .as_bytes(),
+        [
+            product_version(),
+            PLAN.into(),
+            REVIEW.into(),
+            WORK.into(),
+            MEASURE.into(),
+            RESULT.into(),
+            HANDOFF.into(),
+        ]
+        .concat()
+        .as_bytes(),
     )
 }
 

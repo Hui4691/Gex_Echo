@@ -1,5 +1,6 @@
 //! Each Scope is created by a trusted host for one validated lease. The client
 //! may request items from the current directory, never a new path, role or source.
+mod handoff;
 mod index;
 pub mod investigation;
 mod lookup;
@@ -83,6 +84,7 @@ pub struct Scope {
     trace: Vec<Value>,
     metrics: Value,
     awaiting: bool,
+    compare_handoff: bool,
     max_turns: usize,
     research: Option<lookup::Research>,
     originals: Vec<Value>,
@@ -188,6 +190,9 @@ impl Scope {
                 }
             }
         }
+        if let Some(rows) = ctx.get("invariants") {
+            base["invariants"] = rows.clone();
+        }
         let pin = hash(&base)?;
         base["media"] = Value::Array(
             ctx["media"]
@@ -220,6 +225,7 @@ impl Scope {
             trace: vec![],
             metrics: json!({}),
             awaiting,
+            compare_handoff: awaiting && ctx["assured"] == true,
             max_turns: 1 + EXPANSIONS,
             research: None,
             originals: vec![],
@@ -343,6 +349,9 @@ impl Scope {
         let count = self.base["restatement"]["open_questions"]
             .as_array()
             .map_or(0, Vec::len);
+        if self.compare_handoff && answer["verdict"] == "PASS" {
+            handoff::verify(&self.base, answer, &mut self.metrics)?;
+        }
         if count == 0 || answer["verdict"] != "PASS" {
             return Ok(());
         }

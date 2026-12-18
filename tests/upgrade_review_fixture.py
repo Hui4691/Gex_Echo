@@ -21,6 +21,8 @@ if request.get("contract") and "files" not in request and text.startswith("{"):
         if key.endswith("R1") and request.get("prior_rules") and "covers" in request["contract"]:
             r["plan"][0]["covers"]=["G%d/%s"%(n,rule["id"]) for n,rules in enumerate(request["prior_rules"],1) for rule in rules]
         if key.endswith("R2") and "additional_checks" in request["contract"]:
+            if key=="4R2":
+                r["handoff_checks"]={row["id"]:dict(quote=request["restatement"]["behavior"],status="match",reason="已核对规则") for row in request["candidate"]["rules"]}
             if key=="1R2":
                 r["analysis"]={k:conditions(v) for k,v in r["analysis"].items()}
                 for obs in r["observations"]:

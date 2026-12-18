@@ -88,6 +88,15 @@ fn worker(ctx: &Value, mut answer: Value, mut keys: Vec<&str>) -> Result<(Value,
             }
         }
     }
+    if ctx["assured"] == true
+        && ctx["gate"] == 2
+        && let Some(rows) = answer.get("invariants").cloned()
+    {
+        keys.push("invariants");
+        if let Some(reason) = invariants::attach(&mut answer["candidate"], &rows)? {
+            return Ok((json!({"verdict":"REVISE","reason":reason}), vec![]));
+        }
+    }
     keys.extend(["candidate", "changes", "report"]);
     exact(&answer, &keys)?;
     text(&answer["report"])?;
@@ -133,6 +142,15 @@ fn reviewer(ctx: &Value, mut answer: Value, mut keys: Vec<&str>) -> Result<(Valu
     }
     if ctx["assured"] == true && answer.get("additional_checks").is_some() {
         keys.push("additional_checks");
+    }
+    if let Some(rows) = ctx.get("invariants") {
+        keys.push("measured");
+        if let Some(reason) = invariants::compare(rows, &answer["measured"])? {
+            return Ok((
+                json!({"verdict":"REVISE","reason":reason,"findings":[reason]}),
+                vec![],
+            ));
+        }
     }
     keys.extend(["observations", "decision_checks"]);
     let analysis = ctx["workflow"] == "v2" && ctx["gate"] == 1;

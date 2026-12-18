@@ -83,6 +83,7 @@ impl Workflow {
         let phase = text(&issued["lease"]["phase"])?;
         let mut prior = vec![];
         let mut excerpts = vec![];
+        let mut measures = None;
         let mut approved = vec![];
         for a in self.chain(task)? {
             if a.gate >= head.gate {
@@ -90,6 +91,9 @@ impl Workflow {
             }
             prior.push(object(&self.db, text(&a.body["W"]["candidate"])?)?);
             approved.push(a.packet.is_some());
+            if a.gate == 2 {
+                measures = a.body["W"].get("invariants").cloned();
+            }
             // Only the same phase of an approved ancestor can nominate
             // locations. Never copy its text, rationale or other model output.
             if source["library"].get("research").is_some()
@@ -116,6 +120,12 @@ impl Workflow {
         }
         let mut ctx = json!({"source":source,"view":issued["view"],"gate":head.gate,"phase":phase,
             "prior":prior,"approved":approved,"decisions":self.decisions_for(task,&head)?});
+        if head.gate == 2 && phase == "R2" {
+            measures = head.body["W"].get("invariants").cloned();
+        }
+        if let Some(rows) = measures {
+            ctx["invariants"] = rows;
+        }
         if !excerpts.is_empty() {
             ctx["prior_excerpts"] = json!(excerpts);
         }

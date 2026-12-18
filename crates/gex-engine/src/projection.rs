@@ -182,6 +182,18 @@ pub(super) fn project(inputs: &Value) -> Result<(Value, String)> {
     }
     if assured {
         ctx["assured"] = json!(true);
+        if gate == 2 && phase == "W" {
+            contract.push_str(assurance::MEASURE);
+        }
+        if gate == 4 && phase == "R2" {
+            contract.push_str(assurance::HANDOFF);
+        }
+        if let Some(rows) = inputs.get("invariants") {
+            ctx["invariants"] = rows.clone();
+            if phase == "R2" {
+                contract.push_str(assurance::RESULT);
+            }
+        }
         contract.push_str(match phase {
             "R1" => assurance::PLAN,
             "R2" => assurance::REVIEW,

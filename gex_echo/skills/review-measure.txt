@@ -1,0 +1,1 @@
+G2 对可直接比较的数量、枚举，PASS 顶层加 invariants，例如 {"I1":{"rule":"B1","case":"S1","object":"预约","scope":"同一时段","condition":"再次提交","at":"提交后","state":"有效","expected":1,"result":1}}。expected 源自规则，result 源自场景。无可比项省略，语义规则用原文。

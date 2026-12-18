@@ -1,0 +1,1 @@
+逐项独立检验 invariants 的实际结果，PASS 顶层加 measured，按同一键逐项填 {"value":1,"basis":"实际证据与位置"}。不能核实须指出缺口，勿照抄预期。

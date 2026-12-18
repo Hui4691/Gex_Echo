@@ -1,0 +1,1 @@
+对照已锁定的 restatement.behavior 和全部正式规则。即使 open_questions 为空也要在 PASS 顶层附 handoff_checks，以规则 ID 为键，每项填 {"quote":"复述中的原句","status":"match","reason":"与规则一致的理由"}。反向或漏述给 conflict，含义待定给 unknown，禁止自行补写复述。

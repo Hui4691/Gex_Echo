@@ -33,12 +33,18 @@ fn clients(root: &Path) -> PathBuf {
     for index in [3, 5, 8] {
         review[index]["additional_checks"] = json!([]);
     }
+    review[8]["handoff_checks"] =
+        json!({"B1":{"quote":review[7]["behavior"],"status":"match","reason":"首单保留"}});
+    for n in [3, 5, 8] {
+        review[n]["measured"] = json!({"I1":{"value":1,"basis":"S1 保留首单"}});
+    }
     let checks=["current","feasibility"].iter().enumerate().map(|(i,k)| {
         let claim=&review[1]["analysis"][*k];
         json!({"id":format!("A{i}"),"base":"T1","claim":claim,"source":"row1","quote":claim,
         "kind":"verified","step":"核对需求原文","expected":"用户有说明","actual":"原文明确描述此条件"})
     }).collect::<Vec<_>>();
     review[1]["additional_checks"] = json!(checks);
+    data["codex"][1]["invariants"] = json!({"I1":{"rule":"B1","case":"S1","object":"预约","scope":"同一时段","condition":"已有预约","at":"提交后","state":"有效","expected":1,"result":1}});
     for name in ["codex", "claude"] {
         fs::write(responses.join(name), "0").unwrap();
         for (index, row) in data[name].as_array().unwrap().iter().enumerate() {

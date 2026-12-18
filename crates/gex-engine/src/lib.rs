@@ -1,6 +1,7 @@
 //! Trusted invocation host. The model receives the role projection only.
 //! Evidence, revisions and receipts are constructed by this process.
 mod assurance;
+mod invariants;
 pub use assurance::version as review_version;
 mod media;
 mod output;
