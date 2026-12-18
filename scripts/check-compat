@@ -31,7 +31,7 @@ expected = """        from hashlib import sha256
                                            (roles / "product.json").read_bytes()).hexdigest()
 """
 expected += """        source["product_version"] = sha256(source["product_version"].encode() +
-            b"".join((roles / f"review-{k}.txt").read_bytes() for k in ("plan","review","analysis","boundary","work","measure","result","visible","handoff","choice","route"))).hexdigest()
+            b"".join((roles / f"review-{k}.txt").read_bytes() for k in ("plan","review","revision","analysis","boundary","work","measure","result","visible","handoff","choice","route"))).hexdigest()
 """
 path.write_text(text.replace(key, expected + key))
 PY
