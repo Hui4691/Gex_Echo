@@ -208,3 +208,56 @@ fn competing_connections_use_the_same_expected_head() {
         1
     );
 }
+
+#[test]
+fn parent_change_reaches_only_dependent_children_and_joint_checks() {
+    let mut db = fixture();
+    let first = db
+        .simulate(&schedule("root", None, &[(1, Some(1))]))
+        .unwrap();
+    db.db.execute_batch("INSERT INTO deployment VALUES(1,1,'test','fixture','routes');
+        INSERT INTO task SELECT 'production',origin,version,policy,paused,config,created FROM task WHERE id='book';
+        INSERT INTO task SELECT 'lesson',origin,version,policy,paused,config,created FROM task WHERE id='book';
+        INSERT INTO task SELECT 'unrelated',origin,version,policy,paused,config,created FROM task WHERE id='book';
+        INSERT INTO attempt SELECT id,1,2,'APPROVED',0,1,1,'{}','seal',id,1 FROM task WHERE id!='book';").unwrap();
+    let root = db.node("book", 1, "decision", "D1", "v1").unwrap();
+    let prod = db
+        .node("production", 1, "decision", "version", "v1")
+        .unwrap();
+    let lesson = db.node("lesson", 1, "case", "new", "v1").unwrap();
+    let joint = db.node("book", 2, "handoff", "consume", "v1").unwrap();
+    let other = db.node("unrelated", 1, "case", "export", "v1").unwrap();
+    db.link(&root, &prod, "inherits", first).unwrap();
+    db.link(&prod, &lesson, "requires", first).unwrap();
+    db.link(&lesson, &joint, "handoff", first).unwrap();
+    assert_eq!(
+        db.link(&joint, &root, "requires", first),
+        Err(Failure("CYCLE"))
+    );
+    let affected = db.affected(&root, first).unwrap();
+    assert_eq!(affected.len(), 3);
+    for task in ["production", "lesson", "book"] {
+        assert_eq!(affected[task], 2);
+    }
+    assert!(!affected.contains_key("unrelated"));
+    assert!(db.affected(&other, first).unwrap().is_empty());
+    let legacy = std::collections::BTreeMap::from([("lesson".into(), 1)]);
+    assert_eq!(db.notify_shadow(&root, first, &legacy), Ok(3));
+    assert_eq!(db.notify_shadow(&root, first, &legacy), Ok(0));
+    let later = db
+        .simulate(&schedule("revision", Some(first), &[(1, Some(2))]))
+        .unwrap();
+    db.end(&prod, &lesson, first, later).unwrap();
+    assert_eq!(db.affected(&root, later).unwrap().len(), 1);
+    assert_eq!(db.affected(&root, first).unwrap(), affected);
+    assert_eq!(
+        db.db
+            .query_row(
+                "SELECT count(*) FROM attempt WHERE valid=1 AND packet='unrelated'",
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+        1
+    );
+}
