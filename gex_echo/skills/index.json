@@ -1,0 +1,71 @@
+{
+  "format": "pm-skills@1",
+  "entries": {
+    "pm-check-interaction": {
+      "version": "12d02d57c73f60266054021e62f7a6147fed2a2e9c65ac435f605e67dc7223ae",
+      "title": "pm-check-interaction",
+      "sources": []
+    },
+    "pm-check-prd": {
+      "version": "4517df3b815935f9b4764bda24ee1b35ae0bf3cb01a29058aa976493691dbc35",
+      "title": "pm-check-prd",
+      "sources": []
+    },
+    "pm-check-scope": {
+      "version": "9e35552a1afbb5ccdc84b941393d6f675d3d14164d2fa8238664b45e5a491428",
+      "title": "pm-check-scope",
+      "sources": []
+    },
+    "pm-check-structure": {
+      "version": "0eae796a11ae235948a70db809ad6f9559a30ee340b3763c0f2209f2d35d672f",
+      "title": "pm-check-structure",
+      "sources": []
+    },
+    "pm-delivery": {
+      "version": "be5be1d162c1097086841f3f2d4af41223afbde3ea998342c9dbd94f51587809",
+      "title": "pm-delivery",
+      "sources": []
+    },
+    "pm-diagram": {
+      "version": "78c3dbf8a7f9f91bcf330b12f50ed670a03be6ff3ac9d4706b71f2b3c17623f8",
+      "title": "pm-diagram",
+      "sources": []
+    },
+    "pm-handoff": {
+      "version": "c22c64be88d0fc5dce803bb8f7e19e9dae2b4da8c9613f1c52ff86045cb43a98",
+      "title": "pm-handoff",
+      "sources": []
+    },
+    "pm-interaction": {
+      "version": "32f17cd2608db2d44e0bfc876413a8caeac0fec208a8131992f1119ff506c414",
+      "title": "pm-interaction",
+      "sources": []
+    },
+    "pm-prd": {
+      "version": "a3d99383284198a6b3a45d30bcf2451c542b14f4d11264a2b0f6a85508f78013",
+      "title": "pm-prd",
+      "sources": []
+    },
+    "pm-review-plan": {
+      "version": "092650f6fe8df19bbb7c7db42e07c0facf838b4701d1f52891e22f56f6139955",
+      "title": "pm-review-plan",
+      "sources": []
+    },
+    "pm-review-replay": {
+      "version": "75778349ac484ff4b9b1cc820606343f164f5fefd745895ddc43e61e41a7ab23",
+      "title": "pm-review-replay",
+      "sources": []
+    },
+    "pm-scope": {
+      "version": "0c8cec8f7a78d130ca048a715374c32c1a6761c6819612f177b3fa9af506f2a7",
+      "title": "pm-scope",
+      "sources": []
+    },
+    "pm-structure": {
+      "version": "b9327e0f4eaf4c7ed40dc9501739d850316983e7c4c8398fec6b93fcfbb9ff46",
+      "title": "pm-structure",
+      "sources": []
+    }
+  },
+  "sources": {}
+}

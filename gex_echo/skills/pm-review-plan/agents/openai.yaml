@@ -1,0 +1,3 @@
+interface:
+  display_name: "独立制定检查计划"
+  short_description: "验收端第一步以本关证据制定可判定的用例，交给服务锁定检查计划。"

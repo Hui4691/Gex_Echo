@@ -1,0 +1,3 @@
+interface:
+  display_name: "检查交互和副作用"
+  short_description: "在交互验收中，确认关键路径可复现，并核对目标对象、操作回程和持久化结果。"

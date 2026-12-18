@@ -1,0 +1,3 @@
+interface:
+  display_name: "核对范围与事实"
+  short_description: "在需求分析验收中，复原用户任务并核对不同材料能证明的事实与分歧。"

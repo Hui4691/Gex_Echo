@@ -1,0 +1,3 @@
+interface:
+  display_name: "事实交接与记忆提议"
+  short_description: "工作端交审时记录本关事实、依赖、问题和可选的跨需求复用建议。"

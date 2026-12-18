@@ -1,0 +1,3 @@
+interface:
+  display_name: "验收用例与操作指南"
+  short_description: "第四关工作端编写可重放的验收用例、用户指南与可核实的交付清单。"

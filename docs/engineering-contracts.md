@@ -1,0 +1,29 @@
+# 工作流与数据约定
+
+## 从用户操作定位实现
+
+| 操作 | 维护入口 | 必须保持的行为 |
+| --- | --- | --- |
+| 发起需求 | [board.py](../gex_echo/board.py)、[service.py](../gex_echo/service.py) | 任务绑定输入版本。后续更新不能悄悄替换已确认依据。 |
+| 生成与核对 | [engine.py](../gex_echo/engine.py)、[disclosure.py](../gex_echo/disclosure.py)、[checks.py](../gex_echo/checks.py) | W 起草，R1 独立制定检查计划，R2 结合原文与候选稿验收。关卡编号不决定模型身份。 |
+| 真人决策 | [local.py](../gex_echo/local.py)、[multica.py](../gex_echo/multica.py)、[replies.py](../gex_echo/replies.py) | 先校验来源、操作者和当前版本。回复按完整指令解析。看板直接回复当前通知，另发更正评论须带匹配的 `V… R…`。 |
+| 重审与交付 | [flow.py](../gex_echo/flow.py)、[assembly.py](../gex_echo/assembly.py)、[delivery.py](../gex_echo/delivery.py) | 重审从最早受影响关开始。合成时复用有效版本，已失效的稿件、旧决定和候选记忆不能混入正式交付。 |
+
+## 四关与真人审阅
+
+需求分析 → 产品设计 → 交互验证 → 规格交付。v2 的 1、2、4 次审阅分别在 G4、G2/G4、逐关停下。风险可以增加审阅次数。`BUNDLED` 是等待合并审阅的草稿，`HUMAN` 等待本人决定，二者都不能当作已签认。
+
+- G1 的 W 和 R2 在 `PASS` 时分别提交本期整体 `disposition`。R2 看正文，不接收 W 的选择。合法值为 `proceed`（实施）、`defer`（暂缓）、`stop`（不做）。缺失、越界或冲突进入返修，两次返修仍未解决转 `ARBITRATION`。
+- 暂缓和不做都停在 G1 等本人确认。“通过”确认的是通知中展示的建议。暂缓后可用“恢复：条件变化”重新分析。否定句、后续批次及局部功能描述不能代替整单决定。
+- `NEEDS_INPUT` 等待补充。只有提问已指定 `reopen_gate` 并提示重审时，普通答复才从指定关重新确认。主动纠正上游决定用“更正G1：具体变化”，编号取最早受影响关，不得指定未来关。
+
+## 版本与存储
+
+字段以 [schema.sql](../gex_echo/schema.sql) 和 [flow.sql](../gex_echo/flow.sql) 为准。变更时检查 [流程测试](../gex_echo/tests/test_flow.py) 和 [看板回复测试](../gex_echo/tests/test_mc_reply.py)。
+
+| 对外字段或标识 | 来源与约束 |
+| --- | --- |
+| `task_id`、`generation` | 对应 `attempt.task`、`attempt.gen`。同一任务只允许一个当前版本，每关至多一个有效版本。 |
+| `rev` | 对外取事件 `event.seq`，与内部 `attempt.rev` 分开。旧通知不得决定新版本。 |
+| `request_id`、`nonce` | 校验请求重放、挑战有效期与绑定内容。同一决定不能产生两次副作用。 |
+| `memory.version` | 跨需求复用只接受本人选定的条目。撤销保留历史，读取时核对有效性。 |

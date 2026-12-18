@@ -1,0 +1,16 @@
+[Unit]
+Description=Gex Echo · project workflow
+
+[Service]
+Type=simple
+WorkingDirectory=%h/src/gex-echo-community
+ExecStart=/usr/bin/python3 -B -m gex_echo.board watch
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin
+UMask=0077
+SuccessExitStatus=143
+Restart=on-failure
+RestartSec=15
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target

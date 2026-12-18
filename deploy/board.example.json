@@ -1,0 +1,20 @@
+{
+  "workflow": "v2",
+  "review_count": 4,
+  "project": {
+    "key": "example",
+    "name": "示例项目",
+    "root": "/absolute/path/to/project",
+    "output": "deliveries"
+  },
+  "channels": {
+    "multica": {
+      "instance": "cloud",
+      "profile": "my-profile",
+      "workspace": "WORKSPACE_UUID",
+      "owner": "OWNER_UUID",
+      "project": "PROJECT_UUID",
+      "agent": "AGENT_UUID"
+    }
+  }
+}

@@ -1,0 +1,3 @@
+interface:
+  display_name: "反查 PRD 与交付"
+  short_description: "在终稿验收中，按页面和已批决定双向核对 PRD、图、原型与验收用例。"

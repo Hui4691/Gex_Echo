@@ -1,0 +1,3 @@
+interface:
+  display_name: "页面归属与业务动作"
+  short_description: "第二关工作端明确角色、对象、操作、状态变化、权限与失败恢复。"

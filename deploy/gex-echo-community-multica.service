@@ -1,0 +1,19 @@
+[Unit]
+Description=Gex Echo · Multica runtime
+After=network-online.target
+
+[Service]
+Type=simple
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=MULTICA_WARM_POOL=0
+Environment=MULTICA_SERVER_URL=https://api.multica.ai
+Environment=MULTICA_APP_URL=https://multica.ai
+EnvironmentFile=%h/.config/gex-echo-community/multica.env
+ExecStart=%h/.local/bin/multica --profile ${MULTICA_PROFILE} --server-url ${MULTICA_SERVER_URL} daemon start --foreground --device-name "Gex Echo Linux" --max-concurrent-tasks 2 --no-auto-update --no-auto-reload
+WorkingDirectory=%h
+UMask=0077
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

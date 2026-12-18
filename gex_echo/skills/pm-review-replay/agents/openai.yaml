@@ -1,0 +1,3 @@
+interface:
+  display_name: "复验与报告"
+  short_description: "验收端第二步按已锁计划复验同版交付，记录可重现的反例、通过依据与缺证。"

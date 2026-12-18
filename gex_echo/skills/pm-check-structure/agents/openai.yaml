@@ -1,0 +1,3 @@
+interface:
+  display_name: "检查方案与状态"
+  short_description: "在方案验收中，检查角色、页面、对象和状态变化，寻找会导致不同结果的条件。"

@@ -1,0 +1,97 @@
+// Fixture-free UI smoke checks. This script is trusted. Prototype HTML is data only.
+const active = (await listTaskSpaces()).find(s => s.name === '产品原型主路径验证')
+if (active && active.ownership !== 'agent') throw Error('space is not agent owned')
+const task = await taskSpace(active?.id ?? '产品原型主路径验证')
+const page = task.page('p1')
+const fs = await import('node:fs/promises')
+const { html, actions, binding } = JSON.parse(await fs.readFile(dir+'/input.json', 'utf8'))
+const shell = 'data:text/html;charset=utf-8,%3Ctitle%3EPM%20preview%3C%2Ftitle%3E%3Cbody%3E%3C%2Fbody%3E'
+if (await page.url() === 'about:blank') await page.goto(shell)
+if (await page.url() !== shell) throw Error('unexpected test container')
+await page.cdp('Network.enable')
+await page.cdp('Network.setBlockedURLs', {urls:['http://*','https://*','ws://*','wss://*','file://*']})
+await page.cdp('Network.emulateNetworkConditions', {
+  offline:true, latency:0, downloadThroughput:-1, uploadThroughput:-1
+})
+await page.trace({limit:500, redact:true})
+const policy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'"
+let contextId
+async function reset() {
+  // A fresh document also resets top-level let bindings, listeners and timers.
+  if (contextId !== undefined) {
+    await page.goto('about:blank')
+    await page.goto(shell)
+  }
+  const {frameTree} = await page.cdp('Page.getFrameTree')
+  const frameId = frameTree.frame.id
+  await page.cdp('Page.setDocumentContent', {
+    frameId, html:'<!doctype html><meta http-equiv="Content-Security-Policy" content="'+policy+'">'+html
+  })
+  const world = await page.cdp('Page.createIsolatedWorld', {
+    frameId, worldName:'pm-board-observer'
+  })
+  contextId = world.executionContextId
+}
+function measure(selector) {
+  if (window.origin !== 'null' || navigator.onLine || document.querySelector('iframe'))
+    throw Error('unexpected document')
+  const visible = el => el.checkVisibility({opacityProperty:true, visibilityProperty:true}) &&
+    el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0
+  const text = document.body.innerText.trim().replace(/\s+/g,' ').slice(0, 4096)
+  const selected = Array.from(document.querySelectorAll(
+    'select,input:checked,[aria-pressed=true],[aria-selected=true],[aria-expanded=true]'
+  )).filter(visible).map(el =>
+    [el.tagName,el.id,el.getAttribute('aria-label'),el.value,el.innerText?.trim().slice(0,60)]
+  ).slice(0,32)
+  const nodes = [...document.querySelectorAll(selector)]
+  const el = nodes[0]
+  const label = nodes.length===1 && visible(el) && !el.disabled ?
+    (el.innerText || el.getAttribute('aria-label') || el.title || el.value || '').trim().slice(0,100) : ''
+  return {state: {text,selected}, label}
+}
+async function inspect(selector) {
+  if (await page.url()!==shell) throw Error('unexpected navigation')
+  const {result, exceptionDetails} = await page.cdp('Runtime.evaluate', {
+    contextId, expression:'('+measure.toString()+')('+JSON.stringify(selector)+')', returnByValue:true
+  })
+  if (exceptionDetails) throw Error('observation failed')
+  return result.value
+}
+const clicks=[]
+let scenario
+for (const step of actions) {
+  const match = /^(?:(S[1-9]\d*):([a-z0-9-]+)|(step-[1-8]))$/.exec(step)
+  if (!match) throw Error('invalid step')
+  const key = match[1] ?? 'main'
+  if (scenario !== key) {
+    await reset()
+    scenario = key
+  }
+  const selector = '[data-pm="'+(match[2] ?? match[3])+'"]'
+  let sample
+  for (let i=0;i<20;i++){
+    sample = await inspect(selector)
+    if(sample.label) break
+    await page.waitForTimeout(100)
+  }
+  const {label, state:before}=sample
+  let after=before
+  if (label) {
+    await page.click(selector, {label:'验证场景 '+scenario})
+    for (let i=0;i<20;i++){
+      await page.waitForTimeout(120)
+      after=(await inspect(selector)).state
+      if(JSON.stringify(before)!==JSON.stringify(after)) break
+    }
+  }
+  clicks.push({step,label,before,after})
+  if(!label || JSON.stringify(before)===JSON.stringify(after)) break
+}
+await page.screenshot({path:dir+'/screen.png'})
+if (await page.url()!==shell) throw Error('unexpected navigation')
+const raw = await page.trace({limit:500,redact:true})
+if (raw.schema!=='ego-browser.trace.v1'||raw.count!==raw.shown) throw Error('incomplete trace')
+const network = raw.items.filter(e=>e.method==='Network.requestWillBeSent' && e.url!==shell &&
+    !/^(about:blank$|about:srcdoc$|data:image\/|blob:null\/)/.test(e.url)).map(e=>e.requestId)
+await fs.writeFile(dir+'/report',JSON.stringify({space:task.spaceId,binding,clicks,network}))
+console.log({space:task.spaceId,observed:clicks.length,network:network.length})

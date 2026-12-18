@@ -1,0 +1,3 @@
+interface:
+  display_name: "流程图与功能架构图"
+  short_description: "第四关工作端按已经确认的操作和归属制图，同步核对可视稿与可编辑源图。"
