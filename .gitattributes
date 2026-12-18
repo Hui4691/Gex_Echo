@@ -1,0 +1,6 @@
+# Sources and bundled instructions participate in byte-level receipt checks.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.zip binary
+*.gz binary
