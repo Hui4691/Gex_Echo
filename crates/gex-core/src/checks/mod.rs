@@ -235,7 +235,9 @@ pub fn plan(items: &Value, ctx: &Value) -> Result<Value> {
         if ctx["assured"] == true && item.get("covers").is_some() {
             keys.push("covers");
         }
-        if ctx["gate"] == 1 && i == 0 {
+        if ctx["gate"] == 1
+            && (i == 0 || ctx["assured"] == true && item.get("counterexample").is_some())
+        {
             let case = text(&item["counterexample"])
                 .map_err(|_| "MISSING_GOAL_CHECK")?
                 .trim();
@@ -277,4 +279,23 @@ mod brief_tests {
         assert!(brief(&draft("# 目标")).is_err());
         assert!(brief(&draft("说明\n[B1] 重复规则")).is_err());
     }
+}
+
+#[cfg(test)]
+#[test]
+fn first_counterexample_required_and_every_additional_one_checked() {
+    let mut cases = json!([{"id":"T1","source":"row1","step":"交接","expected":"看到遗漏","counterexample":"换班后无清单"},
+    {"id":"T2","source":"row1","step":"停用","expected":"排除停用","counterexample":"误列停用设备"}]);
+    let mut ctx = json!({"entries":{"row1":"查漏"},"gate":1});
+    assert_eq!(plan(&cases, &ctx), Err("BAD_FORMAT"));
+    ctx["assured"] = json!(true);
+    plan(&cases, &ctx).unwrap();
+    for bad in [json!(""), json!("停用"), json!("排除停用"), json!({})] {
+        cases[1]["counterexample"] = bad;
+        assert_eq!(plan(&cases, &ctx), Err("MISSING_GOAL_CHECK"));
+    }
+    cases[1].as_object_mut().unwrap().remove("counterexample");
+    plan(&cases, &ctx).unwrap();
+    cases[0].as_object_mut().unwrap().remove("counterexample");
+    assert_eq!(plan(&cases, &ctx), Err("MISSING_GOAL_CHECK"));
 }

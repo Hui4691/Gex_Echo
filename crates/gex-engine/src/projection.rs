@@ -185,6 +185,12 @@ pub(super) fn project(inputs: &Value) -> Result<(Value, String)> {
         if gate == 1 && phase != "W" {
             contract = contract.replace("全局限定可单独一行写「适用范围：…」，正文只写一次。", "");
         }
+        if gate == 1 && phase == "R1" {
+            contract = contract.replace(
+                "仅首项另加 counterexample 字符串写反例。",
+                "首项必写 counterexample 反例，其余项按需提供。",
+            );
+        }
         if gate == 2 && phase == "W" {
             contract.push_str(assurance::MEASURE);
         }
