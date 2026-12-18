@@ -1,0 +1,133 @@
+use crate::{Result, check_path};
+use std::{
+    fs::{self, File, OpenOptions},
+    path::Path,
+    time::SystemTime,
+};
+
+pub fn now() -> Result<i64> {
+    SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .map_err(|_| "CLOCK_ERROR")
+}
+
+pub fn boot() -> Result<String> {
+    #[cfg(target_os = "linux")]
+    {
+        let id = fs::read_to_string("/proc/sys/kernel/random/boot_id")
+            .map_err(|_| "BOOT_ID_UNAVAILABLE")?;
+        Ok(id.trim().into())
+    }
+    #[cfg(not(target_os = "linux"))]
+    Err("BOOT_ID_UNAVAILABLE")
+}
+
+pub fn owned(path: &Path, directory: bool) -> Result<()> {
+    check_path(path)?;
+    let meta = path.symlink_metadata().map_err(|_| "UNSAFE_PATH")?;
+    if !(if directory {
+        meta.is_dir()
+    } else {
+        meta.is_file()
+    }) {
+        return Err("UNSAFE_PATH");
+    }
+    #[cfg(unix)]
+    {
+        use rustix::process::{geteuid, getuid};
+        use std::os::unix::fs::MetadataExt;
+        if getuid() != geteuid()
+            || meta.uid() != getuid().as_raw()
+            // Legacy clients use the process umask for files inside a 0700 project.
+            // The containing directory must be private, and no hard links are allowed.
+            || (directory && meta.mode() & 0o077 != 0)
+            || (!directory && meta.nlink() != 1)
+        {
+            return Err("FORBIDDEN");
+        }
+    }
+    Ok(())
+}
+
+fn private_open(path: &Path, exclusive: bool) -> Result<File> {
+    check_path(path)?;
+    if path.exists() {
+        owned(path, false)?;
+    }
+    let mut options = OpenOptions::new();
+    options.write(true).create(true).create_new(exclusive);
+    #[cfg(unix)]
+    {
+        use rustix::fs::OFlags;
+        use std::os::unix::fs::OpenOptionsExt;
+        options
+            .mode(0o600)
+            .custom_flags((OFlags::NOFOLLOW | OFlags::NONBLOCK).bits() as i32);
+    }
+    let file = options.open(path).map_err(|_| "UNSAFE_PATH")?;
+    owned(path, false)?;
+    Ok(file)
+}
+
+/// Held by the host until after SQLite closes. Compatible with the original
+/// local launcher, including its nonblocking lock and existing ledgers.
+pub fn lock_project(home: &Path) -> Result<File> {
+    owned(home, true)?;
+    owned(&home.join("project.json"), false)?;
+    let lock = try_lock(&home.join("watch.lock"))?;
+    prepare_db(home)?;
+    Ok(lock)
+}
+pub fn try_lock(path: &Path) -> Result<File> {
+    let lock = private_open(path, false)?;
+    lock.try_lock().map_err(|_| "PROJECT_BUSY")?;
+    Ok(lock)
+}
+pub fn prepare_db(home: &Path) -> Result<()> {
+    owned(home, true)?;
+    let db = home.join("board.sqlite");
+    check_path(&db)?;
+    let exists = db.try_exists().map_err(|_| "UNSAFE_PATH")?;
+    for name in [
+        "board.sqlite-shm",
+        "board.sqlite-wal",
+        "board.sqlite-journal",
+    ] {
+        let path = home.join(name);
+        check_path(&path)?;
+        if path.try_exists().map_err(|_| "UNSAFE_PATH")? {
+            if !exists {
+                return Err("INVALID_SNAPSHOT");
+            }
+            owned(&path, false)?;
+        }
+    }
+    if !exists {
+        private_open(&db, true)?;
+    }
+    owned(&db, false)
+}
+
+pub fn owner() -> Result<u32> {
+    #[cfg(unix)]
+    if rustix::process::getuid() == rustix::process::geteuid() {
+        return Ok(rustix::process::getuid().as_raw());
+    }
+    Err("FORBIDDEN")
+}
+
+/// FileLock-compatible exclusive lock for the project's existing lock files.
+pub fn document_lock(path: &Path) -> Result<File> {
+    let lock = private_open(path, false)?;
+    let start = std::time::Instant::now();
+    loop {
+        match lock.try_lock() {
+            Ok(()) => return Ok(lock),
+            Err(std::fs::TryLockError::WouldBlock) if start.elapsed().as_secs() < 8 => {
+                std::thread::sleep(std::time::Duration::from_millis(30))
+            }
+            _ => return Err("DOCUMENT_BUSY"),
+        }
+    }
+}

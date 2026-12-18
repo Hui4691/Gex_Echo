@@ -1,0 +1,15 @@
+[package]
+name = "gex-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+gex-core.workspace = true
+gex-platform.workspace = true
+serde_json.workspace = true
+gex-storage.workspace = true
+gex-delivery.workspace = true
+gex-runtime.workspace = true
+gex-knowledge.workspace = true

@@ -1,0 +1,132 @@
+{
+  "instructions": {
+    "full/1/进行中": "当前处于第 1 关（需求分析与方案落点）「进行中」。本关完成后须调用 save_progress(track='full', gate=1, status='待拍板') 并立即停下交用户审核，严禁跨关推进。",
+    "full/1/待拍板": "【硬停】第 1 关（需求分析与方案落点）已保存为「待拍板」。必须立即结束本轮执行，将本关产物与待拍板清单交给用户审核；未收到用户明确批准原话前，严禁推进到第 2 关（页面设计与结构骨架），严禁模拟确认。",
+    "full/1/已通过": "第 1 关（需求分析与方案落点）已记录用户批准。本轮可推进第 2 关（页面设计与结构骨架），完成后必须调用 save_progress(track='full', gate=2, status='待拍板') 并立即停下交用户审核。",
+    "full/1/需复核": "第 1 关（需求分析与方案落点）已标记「需复核」，该关及下游原批准状态已失效。修订完成后须重新以 gate=1, status='待拍板' 交用户复核。",
+    "full/2/进行中": "当前处于第 2 关（页面设计与结构骨架）「进行中」。本关完成后须调用 save_progress(track='full', gate=2, status='待拍板') 并立即停下交用户审核，严禁跨关推进。",
+    "full/2/待拍板": "【硬停】第 2 关（页面设计与结构骨架）已保存为「待拍板」。必须立即结束本轮执行，将本关产物与待拍板清单交给用户审核；未收到用户明确批准原话前，严禁推进到第 3 关（功能地图与可交互原型），严禁模拟确认。",
+    "full/2/已通过": "第 2 关（页面设计与结构骨架）已记录用户批准。本轮可推进第 3 关（功能地图与可交互原型），完成后必须调用 save_progress(track='full', gate=3, status='待拍板') 并立即停下交用户审核。",
+    "full/2/需复核": "第 2 关（页面设计与结构骨架）已标记「需复核」，该关及下游原批准状态已失效。修订完成后须重新以 gate=2, status='待拍板' 交用户复核。",
+    "full/3/进行中": "当前处于第 3 关（功能地图与可交互原型）「进行中」。本关完成后须调用 save_progress(track='full', gate=3, status='待拍板') 并立即停下交用户审核，严禁跨关推进。",
+    "full/3/待拍板": "【硬停】第 3 关（功能地图与可交互原型）已保存为「待拍板」。必须立即结束本轮执行，将本关产物与待拍板清单交给用户审核；未收到用户明确批准原话前，严禁推进到第 4 关（PRD 与交付包），严禁模拟确认。",
+    "full/3/已通过": "第 3 关（功能地图与可交互原型）已记录用户批准。本轮可推进第 4 关（PRD 与交付包），完成后必须调用 save_progress(track='full', gate=4, status='待拍板') 并立即停下交用户审核。",
+    "full/3/需复核": "第 3 关（功能地图与可交互原型）已标记「需复核」，该关及下游原批准状态已失效。修订完成后须重新以 gate=3, status='待拍板' 交用户复核。",
+    "full/4/进行中": "当前处于第 4 关（PRD 与交付包）「进行中」。本关完成后须调用 save_progress(track='full', gate=4, status='待拍板') 并立即停下交用户审核，严禁跨关推进。",
+    "full/4/待拍板": "【硬停】第 4 关（PRD 与交付包）已保存为「待拍板」。必须立即结束本轮执行，向用户展示全部交付物与待确认点，等待用户正式签发原话；严禁自行模拟签发。",
+    "full/4/已通过": "第 4 关（PRD 与交付包）已获用户终审签发结案。如需沉淀通用层经验，可按受控进化流程调用 propose_evolution。",
+    "full/4/需复核": "第 4 关（PRD 与交付包）已标记「需复核」，该关及下游原批准状态已失效。修订完成后须重新以 gate=4, status='待拍板' 交用户复核。",
+    "fast/1/进行中": "当前处于第 1 关（改动范围与存量页面基线确认）「进行中」。本关完成后须调用 save_progress(track='fast', gate=1, status='待拍板') 并立即停下交用户审核，严禁跨关推进。",
+    "fast/1/待拍板": "【硬停】第 1 关（改动范围与存量页面基线确认）已保存为「待拍板」。必须立即结束本轮执行，将本关产物与待拍板清单交给用户审核；未收到用户明确批准原话前，严禁推进到第 2 关（局部原型与薄 PRD 终审签发），严禁模拟确认。",
+    "fast/1/已通过": "第 1 关（改动范围与存量页面基线确认）已记录用户批准。本轮可推进第 2 关（局部原型与薄 PRD 终审签发），完成后必须调用 save_progress(track='fast', gate=2, status='待拍板') 并立即停下交用户审核。",
+    "fast/1/需复核": "第 1 关（改动范围与存量页面基线确认）已标记「需复核」，该关及下游原批准状态已失效。修订完成后须重新以 gate=1, status='待拍板' 交用户复核。",
+    "fast/2/进行中": "当前处于第 2 关（局部原型与薄 PRD 终审签发）「进行中」。本关完成后须调用 save_progress(track='fast', gate=2, status='待拍板') 并立即停下交用户审核，严禁跨关推进。",
+    "fast/2/待拍板": "【硬停】第 2 关（局部原型与薄 PRD 终审签发）已保存为「待拍板」。必须立即结束本轮执行，向用户展示全部交付物与待确认点，等待用户正式签发原话；严禁自行模拟签发。",
+    "fast/2/已通过": "第 2 关（局部原型与薄 PRD 终审签发）已获用户终审签发结案。如需沉淀通用层经验，可按受控进化流程调用 propose_evolution。",
+    "fast/2/需复核": "第 2 关（局部原型与薄 PRD 终审签发）已标记「需复核」，该关及下游原批准状态已失效。修订完成后须重新以 gate=2, status='待拍板' 交用户复核。"
+  },
+  "initial": {
+    "is_new": true,
+    "tracks": {
+      "full": {
+        "1": "需求分析与方案落点",
+        "2": "页面设计与结构骨架",
+        "3": "功能地图与可交互原型",
+        "4": "PRD 与交付包"
+      },
+      "fast": {
+        "1": "改动范围与存量页面基线确认",
+        "2": "局部原型与薄 PRD 终审签发"
+      }
+    },
+    "allowed_first_save": {
+      "gate": 1,
+      "statuses": [
+        "进行中",
+        "待拍板"
+      ]
+    },
+    "hard_stop_rule": "新需求必须先判定完整通道（4 关）或快速通道（2 关），并从第 1 关开始。第 1 关完成后调用 save_progress(track=..., gate=1, status='待拍板') 并立刻停下交用户审核；严禁在同一轮继续推进下一关或模拟用户确认。"
+  },
+  "tracks": {
+    "full": "完整通道（4 关硬停审核）",
+    "fast": "快速通道（2 关硬停审核）"
+  },
+  "aliases": {
+    "full": "full",
+    "完整": "full",
+    "完整通道": "full",
+    "fast": "fast",
+    "快速": "fast",
+    "快速通道": "fast"
+  },
+  "patterns": {
+    "ANY_STATE_COMMENT_RE": "\\n?<!--\\s*pm-gate-state:.*?-->\\s*",
+    "TRAILING_STATE_COMMENT_RE": "<!--\\s*pm-gate-state:\\s*(\\{.*?\\})\\s*-->\\s*$",
+    "FAKE_APPROVAL_RE": "模拟.{0,4}(?:确认|通过|批准|签发|审批|审核|同意|放行|跳过)|测试.{0,4}(?:模拟|自审|自动|代签|默认通过|放行)|(?:自审|自我|自行|默认|自动|假定|代为|系统|AI|模型).{0,4}(?:通过|确认|批准|签发|放行|同意|跳过)|dry[- ]?run|simulat(?:ed|ion)|auto[- ]?approv|self[- ]?approv|mock[- ]?approv",
+    "BARE_CONTINUE_RE": "^(?:请)?(?:继续|继续吧|下一步|往下走|继续执行|开始吧|开始|proceed|continue)[。！!，,.\\s]*$",
+    "WAIVER_INTENT_RE": "跳过|免审|直接(?:进|到|做|出|写)|合并(?:审|通过)|不看.{0,8}直接|skip\\s+gate|waive\\s+gate",
+    "LEGACY_SIMULATED_RE": "测试模拟|模拟审批|模拟确认|不替代正式业务签发",
+    "LEGACY_SIGNOFF_RE": "正式签发|签发结案|已确认签发|确认签发版",
+    "LEGACY_GATE1_APPROVED_RE": "第一关.{0,24}(?:已通过|已确认|已获本人确认)",
+    "TOKEN_FILE_RE": "(tokens?\\.(css|scss|less|json)|variables?\\.(css|scss|less)|theme\\.(css|scss|ts|js)|tailwind\\.config\\.\\w+|uno\\.config\\.\\w+)$",
+    "SIGNOFF_RE": "正式签发|已签发|签发结案|可以签发了|已授权先行签发|先行签发",
+    "SIGNOFF_PENDING_RE": "待.{0,8}签发|未.{0,4}签发|暂未.{0,8}签发|如.{0,12}签发|提交.{0,8}签发|交.{0,8}签发",
+    "SIGNOFF_PROVISIONAL_RE": "先行签发|先签发|授权.{0,6}签发"
+  },
+  "core": [
+    "主控工作模式规范.md",
+    "产品分析框架.md",
+    "个人产品判断准则.md"
+  ],
+  "skip": [
+    ".git",
+    ".next",
+    ".nuxt",
+    ".output",
+    ".venv",
+    "__pycache__",
+    "build",
+    "coverage",
+    "dist",
+    "node_modules",
+    "target",
+    "vendor",
+    "venv"
+  ],
+  "frontend": {
+    "vue": "Vue",
+    "nuxt": "Nuxt",
+    "react": "React",
+    "next": "Next.js",
+    "svelte": "Svelte",
+    "@angular/core": "Angular",
+    "solid-js": "Solid"
+  },
+  "ui": {
+    "element-plus": "Element Plus",
+    "element-ui": "Element UI",
+    "antd": "Ant Design",
+    "ant-design-vue": "Ant Design Vue",
+    "@arco-design/web-vue": "Arco Design Vue",
+    "@arco-design/web-react": "Arco Design React",
+    "naive-ui": "Naive UI",
+    "vuetify": "Vuetify",
+    "@radix-ui/react-dialog": "Radix / shadcn",
+    "class-variance-authority": "shadcn/ui (CVA)",
+    "@mui/material": "MUI",
+    "@chakra-ui/react": "Chakra UI",
+    "tailwindcss": "Tailwind CSS",
+    "unocss": "UnoCSS",
+    "typescript": "TypeScript"
+  },
+  "backend": {
+    "pom.xml": "Maven/Java",
+    "build.gradle": "Gradle/JVM",
+    "build.gradle.kts": "Gradle/JVM",
+    "pyproject.toml": "Python",
+    "requirements.txt": "Python",
+    "go.mod": "Go",
+    "Cargo.toml": "Rust"
+  }
+}

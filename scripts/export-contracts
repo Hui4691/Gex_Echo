@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+"""Refresh the portable model contracts while the Python reference is supported."""
+import asyncio
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT))
+from gex_echo import checks
+from gex_echo.preview import generic
+
+
+def contracts():
+    result = {}
+    for workflow in ("v1", "v2"):
+        for gate in range(1, 5):
+            for phase in ("W", "R1", "R2"):
+                body = checks.instruction(phase, gate, workflow=workflow)
+                if gate == 3:
+                    result[f"{workflow}/preview/{phase}"] = (generic.scenario_contract(phase) if workflow == "v2"
+                             else generic.contract("project/test", phase))
+                result[f"{workflow}/{gate}{phase}"] = body
+    return result
+
+
+async def mcp_contracts():
+    from gex_echo.bridge import build
+    tasks = build(None)
+    sys.path.insert(0, str(ROOT / "mcp"))
+    from server import mcp
+    return {kind: dict(name=app.name,instructions=app.instructions,
+                        tools=[tool.model_dump(by_alias=True,exclude_none=True)
+                               for tool in await app.list_tools()])
+            for kind,app in (("task",tasks),("project",mcp))}
+
+
+def project_rules():
+    import server as s
+    import gate_guard as g
+    import evolution_store as e
+    instructions={f"{track}/{gate}/{status}":g.build_gate_summary(dict(
+                     track=track,gate=gate,status=status))["hard_stop_rule"]
+                  for track, gates in g.TRACK_GATES.items() for gate in gates for status in g.VALID_STATUSES}
+    patterns={key:getattr(module,key).pattern for module in (g,s,e) for key in vars(module)
+              if key.endswith("_RE") and hasattr(getattr(module,key),"pattern")}
+    return dict(instructions=instructions,initial=g.build_gate_summary(None),tracks=g.TRACK_LABELS,
+                aliases=g.TRACK_ALIASES,patterns=patterns,core=e.CORE_TARGETS,skip=sorted(s.SKIP_SCAN_DIRS),
+                frontend=s.FRONTEND_FRAMEWORKS,ui=s.UI_LIBRARIES,backend=s.BACKEND_MANIFESTS)
+
+
+def export(dest,value):
+    output = json.dumps(value,ensure_ascii=False,indent=2) + "\n"
+    if sys.argv[1:] == ["--check"]:
+        if dest.read_text(encoding="utf-8") != output:
+            raise SystemExit("Rebuild the model contracts with scripts/export-contracts")
+    else:
+        dest.write_text(output,encoding="utf-8")
+
+if __name__ == "__main__":
+    export(ROOT / "gex_echo/skills/contracts.json", contracts())
+    export(ROOT / "mcp/contracts.json", asyncio.run(mcp_contracts()))
+    export(ROOT / "mcp/rules.json", project_rules())

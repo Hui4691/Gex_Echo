@@ -1,0 +1,4 @@
+CREATE TABLE IF NOT EXISTS mc_notice(
+ card TEXT NOT NULL REFERENCES board_link(card), rev INTEGER NOT NULL, comment TEXT UNIQUE NOT NULL,
+ signature TEXT NOT NULL, PRIMARY KEY(card,rev));
+CREATE TABLE IF NOT EXISTS mc_info(singleton INTEGER PRIMARY KEY CHECK(singleton=1), source TEXT NOT NULL);

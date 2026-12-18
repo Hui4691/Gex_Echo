@@ -1,0 +1,27 @@
+[workspace]
+members = ["crates/gex-core", "crates/gex-storage", "crates/gex-cli", "crates/gex-platform", "crates/gex-knowledge", "crates/gex-runtime", "crates/gex-delivery", "crates/gex-engine", "crates/gex-learning", "crates/gex-project"]
+resolver = "3"
+
+[workspace.package]
+version = "0.0.2"
+edition = "2024"
+license = "Apache-2.0"
+
+[workspace.dependencies]
+gex-core = { path = "crates/gex-core" }
+gex-storage = { path = "crates/gex-storage" }
+rusqlite = { version = "0.44", features = ["bundled","fallible_uint"] }
+serde_json = { version = "1", features = ["float_roundtrip", "arbitrary_precision"] }
+sha2 = "0.10"
+regex = "1"
+gex-platform = { path = "crates/gex-platform" }
+gex-knowledge = { path = "crates/gex-knowledge" }
+clap = { version = "4", features = ["derive"] }
+getrandom = "0.3"
+serde = { version = "1", features = ["derive"] }
+gex-runtime = { path = "crates/gex-runtime" }
+gex-delivery = { path = "crates/gex-delivery" }
+gex-engine = { path = "crates/gex-engine" }
+gex-learning = {path="crates/gex-learning"}
+gex-project = {path="crates/gex-project"}
+time = { version="0.3.55", features=["parsing"] }

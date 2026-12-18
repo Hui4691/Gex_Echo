@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""Release packaging only. The installed app has no Python dependency."""
+import argparse
+import gzip
+import hashlib
+import io
+import json
+import os
+import platform
+from pathlib import Path
+import re
+import subprocess
+import tarfile
+import tempfile
+import tomllib
+
+ROOT = Path(__file__).resolve().parents[1]
+TARGET = "x86_64-unknown-linux-gnu"
+ASSETS = ("LICENSE", "core", "templates", "skills", "standards", "mcp/workspaces.example.json",
+          "deploy/board.example.json", "gex_echo/skills/pm-prd/LICENSE", "gex_echo/skills/pm-prd/NOTICE",
+          "docs/install-rust.md")
+
+
+def run(*args, **opts):
+    return subprocess.check_output(args, cwd=opts.pop("cwd", ROOT), **opts)
+
+
+def licenses():
+    data = json.loads(run("cargo", "metadata", "--offline", "--locked", "--format-version", "1",
+                          "--filter-platform", TARGET))
+    licenses = {}
+    names = []
+    for crate in sorted(data["packages"], key=lambda v: (v["name"], v["version"])):
+        if not crate["source"]:
+            continue
+        name, version = crate["name"], crate["version"]
+        base = Path(crate["manifest_path"]).parent
+        terms = []
+        for item in sorted(base.iterdir()):
+            if item.name.lower().startswith(("licen", "notice", "copying", "copyright")):
+                for file in sorted(item.rglob("*")) if item.is_dir() else [item]:
+                    if file.is_file() and not file.is_symlink():
+                        text = file.read_text(encoding="utf-8").strip()
+                        terms.append(str(licenses.setdefault(text, len(licenses)+1)))
+        if not terms or not crate["license"]:
+            raise ValueError(f"Review license for {name}")
+        names.append(f'{name} {version}  {crate["license"]}  [{", ".join(terms)}]\n'
+                     f'https://crates.io/api/v1/crates/{name}/{version}/download')
+    return ("\n\n".join(names + [f"[{n}]\n{body}" for body, n in licenses.items()]) + "\n").encode()
+
+
+def assets(binary, version):
+    files = {"bin/gex-rs": binary.read_bytes(), "THIRD-PARTY.txt": licenses()}
+    for raw in run("git", "ls-tree", "-r", "-z", "--name-only", "HEAD", "--", *ASSETS).split(b"\0"):
+        if not raw:
+            continue
+        name = raw.decode()
+        if Path(name).suffix not in ("", ".md", ".json") or any(p.startswith(".") for p in Path(name).parts):
+            raise ValueError(f"Unexpected asset {name}")
+        data = run("git", "show", f"HEAD:{name}")
+        if name.startswith("skills/gex-init-"):
+            data = data.replace(b"gex memory ", b"gex-rs memory ").replace(b"scripts/gex", b"bin/gex-rs").replace(b"gex init", b"gex-rs init")
+        files["INSTALL.md" if name=="docs/install-rust.md" else name] = data
+    if json.loads(files["mcp/workspaces.example.json"])["projects"]:
+        raise ValueError("A distribution must start with an empty registry")
+    required = {"LICENSE","INSTALL.md","core/产品分析框架.md","templates/项目认知卡.template.md",
+                "skills/project-onboarding/SKILL.md","gex_echo/skills/pm-prd/NOTICE"}
+    if not required <= files.keys():
+        raise ValueError("Missing assets")
+    for path, body in files.items():
+        if (not body or b"/home/" in body or b"/Users/" in body or os.fsencode(ROOT) in body or
+            re.search(rb"-----BEGIN (?:OPENSSH |RSA )?PRIVATE KEY-----|\bgh[pousr]_[A-Za-z0-9]{32,}", body)):
+            raise ValueError(f"Review distribution content {path}")
+    manifest = dict(version=version, target=TARGET, commit=run("git","rev-parse","HEAD").decode().strip(),
+                    files={key: hashlib.sha256(data).hexdigest() for key,data in sorted(files.items())})
+    files["manifest.json"] = (json.dumps(manifest, ensure_ascii=False, indent=2)+"\n").encode()
+    return files
+
+
+def pack(path, name, files):
+    # Stable file order, empty owner fields, fixed timestamps and no links.
+    with path.open("xb") as stream, gzip.GzipFile(filename="", mode="wb", fileobj=stream, mtime=0) as zipfile:
+        with tarfile.open(mode="w|", fileobj=zipfile) as tar:
+            for key, data in sorted(files.items()):
+                item = tarfile.TarInfo(f"{name}/{key}")
+                item.mode = 0o755 if key.startswith("bin/") else 0o644
+                item.size = len(data)
+                tar.addfile(item, io.BytesIO(data))
+
+
+def verify(path, name, version):
+    with tempfile.TemporaryDirectory() as temp:
+        root=Path(temp).resolve()
+        with tarfile.open(path) as tar:
+            tar.extractall(root, filter="data")
+        install=root/name
+        manifest=json.loads((install/"manifest.json").read_bytes())
+        for key, digest in manifest["files"].items():
+            if hashlib.sha256((install/key).read_bytes()).hexdigest() != digest:
+                raise ValueError(f"Hash mismatch {key}")
+        project=root/"trial"
+        project.mkdir()
+        def cli(*args):
+            return run(install/"bin/gex-rs", *args, cwd=project, env={"HOME":str(root),"PATH":str(install/"bin")})
+        if cli("--version").decode().strip().split()[-1] != version:
+            raise ValueError("Version mismatch")
+        cli("init")
+        st=json.loads(cli("new","Booking","--body","Only one booking per room and time."))
+        if st["state"]!="WORK" or st["gate"]!=1 or json.loads(cli("status")) != st:
+            raise ValueError("First task or recovery failed")
+
+
+def main():
+    ap=argparse.ArgumentParser()
+    ap.add_argument("binary", type=Path)
+    ap.add_argument("out", type=Path)
+    args=ap.parse_args()
+    if (platform.system(),platform.machine())!=("Linux","x86_64"):
+        raise ValueError("This package target is Linux x86_64")
+    version=tomllib.loads((ROOT/"Cargo.toml").read_text())["workspace"]["package"]["version"]
+    name=f"gex-echo-community-v{version}-rust-linux-x86_64"
+    args.out.mkdir(parents=True, exist_ok=True)
+    archive=args.out/(name+".tar.gz")
+    pack(archive,name,assets(args.binary,version))
+    verify(archive,name,version)
+    digest=hashlib.sha256(archive.read_bytes()).hexdigest()
+    with (args.out/"SHA256SUMS").open("x") as out:
+        out.write(f"{digest}  {archive.name}\n")
+    print(archive)
+
+
+if __name__ == "__main__":
+    main()

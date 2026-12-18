@@ -1,0 +1,157 @@
+//! Trusted invocation host. The model receives the role projection only.
+//! Evidence, revisions and receipts are constructed by this process.
+mod output;
+mod projection;
+use gex_core::{Encoding, checks::text, digest, encode, sha256};
+use gex_knowledge::disclosure::Scope;
+use gex_platform::{Result, decode, local::now};
+use gex_runtime::{
+    Client,
+    preview::{self, Capture},
+};
+use gex_storage::workflow::{Invocation, Started, Workflow};
+use serde_json::{Value, json};
+use std::time::{Duration, Instant};
+
+fn hash(v: &Value) -> Result<String> {
+    digest(v).map_err(|_| "INVALID_JSON")
+}
+
+pub struct Engine<'a> {
+    pub flow: &'a Workflow,
+    pub client: Client<'a>,
+}
+
+impl Engine<'_> {
+    fn infer(
+        &self,
+        call: &Invocation,
+        ctx: &Value,
+        capture: Option<&Capture>,
+    ) -> Result<(Value, Value)> {
+        let phase = text(&ctx["phase"])?;
+        let mut scope = Scope::new(ctx)?;
+        let mut trail = vec![];
+        let timeout = if phase == "W" && ctx["gate"].as_u64().is_some_and(|n| n >= 3) {
+            900
+        } else {
+            300
+        };
+        let images: Vec<_> = call
+            .media
+            .iter()
+            .map(Vec::as_slice)
+            .chain(capture.map(|v| v.screen.as_slice()))
+            .collect();
+        for i in 0..scope.max_turns() {
+            self.flow
+                .renew(call.lease(), now()?, 600.max(timeout + 120))
+                .map_err(|e| e.code())?;
+            let mut payload = scope.render().clone();
+            if let Some(v) = capture {
+                payload["prototype_screenshot"] = json!({"image":images.len(),"sha256":v.actual["screenshot"],"description":"同版演示页主路径点击后的截图。逐步操作只按轨迹判断。"});
+            }
+            let prompt = encode(&payload, Encoding::Prompt).map_err(|_| "INVALID_JSON")?;
+            let binding = hash(&json!([
+                call.manifest,
+                sha256(prompt.as_bytes()),
+                i,
+                hash(&json!(trail))?
+            ]))?;
+            let selected = if scope.awaiting_restatement() {
+                &[][..]
+            } else {
+                images.as_slice()
+            };
+            let start = Instant::now();
+            let response = self.client.run(
+                phase,
+                &prompt,
+                &binding,
+                Duration::from_secs(timeout as u64),
+                selected,
+            )?;
+            let mut proof = response.evidence;
+            if proof["phase"] != phase
+                || proof["binding"] != binding
+                || proof["prompt_sha256"] != sha256(prompt.as_bytes())
+                || proof["text_sha256"] != sha256(response.text.as_bytes())
+                || proof["image_sha256"]
+                    != json!(selected.iter().map(|v| sha256(v)).collect::<Vec<_>>())
+            {
+                return Err("RUN_MISMATCH");
+            }
+            proof["elapsed_ms"] = json!(start.elapsed().as_millis() as u64);
+            let mut answer = decode(response.text.as_bytes())?;
+            if matches!(
+                answer["verdict"].as_str(),
+                Some("READ" | "FRAME" | "RESTATE")
+            ) {
+                scope.expand(&answer)?;
+                trail.push(proof);
+            } else {
+                scope.finish(&mut answer)?;
+                proof["previous"] = json!(trail);
+                proof["usage"] = scope.usage();
+                return Ok((answer, proof));
+            }
+        }
+        Err("READ_BUDGET")
+    }
+    fn execute(&self, call: &Invocation) -> Result<Value> {
+        let mut ctx = call.context.clone();
+        let capture = if let Some(version) = call.manifest.get("preview") {
+            let item = preview::capture(&ctx, version, self.client.cancel)?;
+            ctx["interaction"] = item.actual.clone();
+            match gex_core::checks::preview::interaction(&ctx) {
+                Err("INTERACTION_FAILED") => {
+                    return self
+                        .flow
+                        .return_preview(call, &item.actual, &item.files, now()?)
+                        .map_err(|e| e.code());
+                }
+                other => other?,
+            }
+            Some(item)
+        } else {
+            None
+        };
+        let (answer, mut proof) = self.infer(call, &ctx, capture.as_ref())?;
+        let (mut output, mut objects) = output::check(&ctx, answer)?;
+        if let Some(item) = capture {
+            if output["verdict"] == "PASS" {
+                output["check_evidence"]["interaction"] = item.proof["observation"].clone();
+                output["check_evidence"]["files"] = item.proof["capture"].clone();
+            }
+            proof["preview"] = item.proof;
+            objects.extend([item.files, item.actual]);
+        }
+        self.flow
+            .finish_call(call, output, proof, &objects, now()?)
+            .map_err(|e| e.code())
+    }
+    pub fn step(&self, task: &str) -> Result<Value> {
+        let started = self
+            .flow
+            .begin_call(task, now()?, &preview::VERSION, projection::project)
+            .map_err(|e| e.code())?;
+        let call = match started {
+            Started::Ready(call) => call,
+            Started::Paused(st) => return Ok(st),
+        };
+        match self.execute(&call) {
+            Ok(st) => Ok(st),
+            Err(code) => {
+                let status = self
+                    .flow
+                    .suspend(&call, code, now()?)
+                    .map_err(|e| e.code())?;
+                if code == "INTERRUPTED" {
+                    Err(code)
+                } else {
+                    Ok(status)
+                }
+            }
+        }
+    }
+}

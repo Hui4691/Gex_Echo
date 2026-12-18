@@ -26,13 +26,7 @@ from .service import Service, sha
 
 ACTOR = "local"
 END = {"CLOSED", "CANCELLED", "TRIAL_ENDED"}
-_SCHEMA = """
-CREATE TABLE IF NOT EXISTS board_link(
- card TEXT PRIMARY KEY, task TEXT UNIQUE NOT NULL REFERENCES task(id), pane TEXT NOT NULL UNIQUE,
- original TEXT NOT NULL, output TEXT, rendered INTEGER, notified INTEGER, settled INTEGER DEFAULT 0);
-CREATE TABLE IF NOT EXISTS media_store(hash TEXT PRIMARY KEY, data BLOB NOT NULL);
-CREATE TABLE IF NOT EXISTS board_info(singleton INTEGER PRIMARY KEY CHECK(singleton=1), source TEXT NOT NULL);
-"""
+_SCHEMA = Path(__file__).with_suffix(".sql").read_text(encoding="utf-8")
 
 
 class Project:

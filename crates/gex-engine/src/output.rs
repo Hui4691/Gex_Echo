@@ -1,0 +1,202 @@
+use super::*;
+use gex_core::{
+    checks::{self, compose, exact},
+    records,
+};
+use gex_delivery::validate_diagrams;
+
+fn draft(ctx: &Value, raw: &Value, changes: &mut Value) -> Result<(Value, Value)> {
+    let v2 = ctx["workflow"] == "v2";
+    let gate = ctx["gate"].as_u64().ok_or("BAD_GATE")?;
+    let content = match (v2, gate) {
+        (true, 1) => checks::brief(raw)?,
+        (true, 4) => compose::compose(&ctx["prior"], raw)?,
+        _ => raw.clone(),
+    };
+    let evidence = checks::candidate(&content, ctx)?;
+    let changes = changes.as_object_mut().ok_or("BAD_CHANGE")?;
+    for (k, v) in changes.iter() {
+        if k.trim().is_empty() || text(v).is_err() {
+            return Err("BAD_CHANGE");
+        }
+    }
+    if v2 {
+        validate_diagrams(&content["files"])?;
+        let detail = &ctx["amendment"];
+        if let Some(previous) = detail.get("previous") {
+            let old = records::index(previous, &detail["changes"])?;
+            for id in detail["preserved"].as_array().ok_or("BAD_CHANGE")? {
+                let key = text(id)?;
+                if let Some(v) = detail["changes"].get(key) {
+                    changes.entry(key).or_insert_with(|| v.clone());
+                }
+            }
+            let updated = records::index(&content, &json!(changes))?;
+            for id in detail["preserved"].as_array().ok_or("BAD_CHANGE")? {
+                let key = text(id)?;
+                if old.contains_key(key) && updated.get(key) != old.get(key) {
+                    return Err("OUTSIDE_AMENDMENT");
+                }
+            }
+        }
+    } else if gate == 3 {
+        checks::preview::actions(&content["files"])?;
+    }
+    Ok((content, evidence))
+}
+fn worker(ctx: &Value, mut answer: Value, mut keys: Vec<&str>) -> Result<(Value, Vec<Value>)> {
+    let v2 = ctx["workflow"] == "v2";
+    if v2 && ctx["gate"] == 1 {
+        if !matches!(
+            answer["disposition"].as_str(),
+            Some("proceed" | "defer" | "stop")
+        ) {
+            return Ok((
+                json!({"verdict":"REVISE","reason":"请明确本期整体建议为实施、暂缓或不做。"}),
+                vec![],
+            ));
+        }
+        keys.push("disposition");
+    }
+    if v2 && answer.get("business_keys").is_some() {
+        keys.push("business_keys");
+        if !answer["business_keys"].is_object() {
+            return Err("BAD_BUSINESS_KEYS");
+        }
+    }
+    keys.extend(["candidate", "changes", "report"]);
+    exact(&answer, &keys)?;
+    text(&answer["report"])?;
+    let mut changes = answer["changes"].clone();
+    let (content, evidence) = match draft(ctx, &answer["candidate"], &mut changes) {
+        Ok(result) => result,
+        Err("G2_SCENARIO_REQUIRED") => {
+            return Ok((
+                json!({"verdict":"NEEDS_INPUT","reopen_gate":2,"question":"新增业务规则缺少第二关验收场景。请回复「更正G2：规则及预期结果」，或说明为何沿用原规则。"}),
+                vec![],
+            ));
+        }
+        Err(code) => {
+            return Ok((
+                json!({"verdict":"REVISE","reason":format!("程序预检失败 {code}")}),
+                vec![],
+            ));
+        }
+    };
+    answer["changes"] = changes;
+    answer["candidate"] = json!(hash(&content)?);
+    answer["machine"] = json!("PASS");
+    answer["check_evidence"] = evidence;
+    Ok((answer, vec![content]))
+}
+fn reviewer(ctx: &Value, mut answer: Value, mut keys: Vec<&str>) -> Result<(Value, Vec<Value>)> {
+    if let Some(findings) = ctx["findings"].as_object() {
+        keys.push("rechecks");
+        let results = answer["rechecks"]
+            .as_object()
+            .filter(|m| m.keys().eq(findings.keys()))
+            .ok_or("BAD_FORMAT")?;
+        for result in results.values() {
+            exact(result, &["observation", "actual"])?;
+            if !ctx["plan"]
+                .as_array()
+                .is_some_and(|plan| plan.iter().any(|item| item["id"] == result["observation"]))
+            {
+                return Err("UNKNOWN_CHECK");
+            }
+            text(&result["actual"])?;
+        }
+    }
+    keys.extend(["observations", "decision_checks"]);
+    let analysis = ctx["workflow"] == "v2" && ctx["gate"] == 1;
+    if analysis {
+        let decision = &answer["disposition"];
+        if !matches!(decision.as_str(), Some("proceed" | "defer" | "stop"))
+            || decision != &ctx["disposition"]
+        {
+            return Ok((
+                json!({"verdict":"REVISE","reason":"本期整体建议未通过独立核对。请核实范围、判断依据和实施、暂缓或不做的结论。"}),
+                vec![],
+            ));
+        }
+        keys.extend(["analysis", "disposition"]);
+        checks::analysis_evidence(&ctx["candidate"]["files"], &answer["analysis"])?;
+    }
+    if !analysis || answer.get("report").is_some() {
+        keys.push("report");
+        text(&answer["report"])?;
+    }
+    exact(&answer, &keys)?;
+    let proposals = ctx["proposed_changes"].as_object().ok_or("BAD_CHANGE")?;
+    let conclusions = answer["decision_checks"]
+        .as_object()
+        .filter(|m| m.keys().eq(proposals.keys()))
+        .ok_or("UNCHECKED_DECISION")?;
+    for (key, conclusion) in conclusions {
+        if text(conclusion)?.trim() == text(&proposals[key])?.trim() {
+            return Err("UNCHECKED_DECISION");
+        }
+    }
+    let evidence = checks::review(&answer["observations"], ctx)?;
+    if answer.get("report").is_none() {
+        answer["report"] = json!(format!("独立核验通过，共 {} 项", evidence["observed"]));
+    }
+    answer["machine"] = json!("PASS");
+    answer["blockers"] = json!([]);
+    answer["check_evidence"] = evidence;
+    Ok((answer, vec![]))
+}
+
+pub(super) fn check(ctx: &Value, answer: Value) -> Result<(Value, Vec<Value>)> {
+    let phase = text(&ctx["phase"])?;
+    let v2 = ctx["workflow"] == "v2";
+    let mut keys = vec!["verdict"];
+    match answer["verdict"].as_str() {
+        Some("NEEDS_INPUT") => {
+            keys.push("question");
+            if v2 && let Some(g) = answer.get("reopen_gate") {
+                if !g
+                    .as_u64()
+                    .is_some_and(|n| n > 0 && n < ctx["gate"].as_u64().unwrap_or(0))
+                {
+                    return Err("BAD_GATE");
+                }
+                keys.push("reopen_gate");
+            }
+            exact(&answer, &keys)?;
+            text(&answer["question"])?;
+        }
+        Some("REVISE") if phase == "R2" => {
+            keys.push("reason");
+            if v2 && let Some(issues) = answer.get("findings") {
+                keys.push("findings");
+                for issue in issues
+                    .as_array()
+                    .filter(|a| !a.is_empty())
+                    .ok_or("MISSING_FINDINGS")?
+                {
+                    text(issue)?;
+                }
+            }
+            exact(&answer, &keys)?;
+            text(&answer["reason"])?;
+        }
+        Some("PASS") => {
+            if v2 && answer.get("risk").is_some() {
+                keys.push("risk");
+            }
+            match phase {
+                "W" => return worker(ctx, answer, keys),
+                "R1" => {
+                    keys.push("plan");
+                    exact(&answer, &keys)?;
+                    checks::plan(&answer["plan"], ctx)?;
+                }
+                "R2" => return reviewer(ctx, answer, keys),
+                _ => return Err("INVALID_SCOPE"),
+            }
+        }
+        _ => return Err("BAD_VERDICT"),
+    }
+    Ok((answer, vec![]))
+}

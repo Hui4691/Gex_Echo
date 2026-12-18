@@ -1,43 +1,67 @@
-name: Python release
+name: Rust release
 on:
   push:
-    branches: ['release/v0.0.1']
+    branches: ['release/v0.0.2']
 permissions:
   contents: read
 jobs:
-  package:
+  build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write
+    timeout-minutes: 30
+    env:
+      CARGO_BUILD_JOBS: '3'
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+      CARGO_PROFILE_RELEASE_DEBUG: '0'
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: refs/tags/v0.0.1
+          ref: refs/tags/v0.0.2
           persist-credentials: false
-      - name: Package tracked Python sources
+      - name: Build the tagged Linux binary
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "ec4ee9d8dd6c842cfd58d3f4beb3bfd888105014"
-          test "$(scripts/gex --version)" = 'Gex Echo 0.0.1'
-          name="gex-echo-community-v0.0.1-python"
-          git archive --prefix="$name/" HEAD -- . ':(exclude).github' | gzip -n > "$name.tar.gz"
-          sha256sum "$name.tar.gz" > SHA256SUMS
+          rustup toolchain install stable --profile minimal
+          export RUSTUP_TOOLCHAIN=stable
+          export RUSTFLAGS="--remap-path-prefix=$GITHUB_WORKSPACE=/build --remap-path-prefix=$HOME=/builder"
+          cargo fetch --locked --target x86_64-unknown-linux-gnu
+          cargo build --locked --release -p gex-cli
+          test "$(target/release/gex-rs --version)" = 'gex-rs 0.0.2'
+          python3 scripts/package-rust target/release/gex-rs dist
+          python3 -B tests/release_smoke.py dist/gex-echo-community-v0.0.2-rust-linux-x86_64.tar.gz
+          cd dist
           sha256sum -c SHA256SUMS
-      - name: Create the versioned release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rust-linux
+          path: dist/
+          if-no-files-found: error
+          retention-days: 3
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: rust-linux
+      - name: Publish the verified files
         env:
+          GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          sha256sum -c SHA256SUMS
           cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
-          **Python 版 · Linux**
+          **Rust 版 · Linux x86_64**
 
-          下载 `gex-echo-community-v0.0.1-python.tar.gz`，核对 `SHA256SUMS` 后解压。使用 Python 3.13 或 3.14，按包内 README 安装依赖。命令入口为 `scripts/gex`。
+          下载 `gex-echo-community-v0.0.2-rust-linux-x86_64.tar.gz` 与 `SHA256SUMS`。解压后按 `INSTALL.md` 操作，运行 `bin/gex-rs --version`。无需 Python。下方自动生成的 Source code 为源码。
 
-          支持终端、看板和 MCP，包含四关工作流、审批、交付及空白记忆初始化。真实任务需要自行配置模型客户端和相应渠道。本包不含个人记忆、项目资料、凭据或任务数据库。
+          支持四关工作流、已批稿复用、交付校验、两类 MCP 和看板接入。模型与外部渠道使用隔离样例回归，实际使用时需配置客户端。请在独立目录试用，切换已有项目先停写并备份。包内附依赖许可和文件摘要，初始记忆为空。
 
-          **Python edition · Linux** — Extract the archive, follow README.en.md and run `scripts/gex --version`. Model clients and board accounts are configured separately.
+          **Rust edition · Linux x86_64** — Download the Linux archive, verify the checksum and follow INSTALL.md. No Python runtime is required. Configure model and board clients separately. Back up existing projects before switching.
           NOTES
-          if gh release view v0.0.1 &>/dev/null; then exit 0; fi
-          gh release create v0.0.1 --verify-tag --title 'Gex Echo v0.0.1 · Python' \
-            --notes-file "$RUNNER_TEMP/notes.md" gex-echo-community-v0.0.1-python.tar.gz SHA256SUMS
+          if gh release view v0.0.2 &>/dev/null; then exit 0; fi
+          gh release create v0.0.2 --verify-tag --latest --title 'Gex Echo v0.0.2 · Rust' \
+            --notes-file "$RUNNER_TEMP/notes.md" gex-echo-community-v0.0.2-rust-linux-x86_64.tar.gz SHA256SUMS
