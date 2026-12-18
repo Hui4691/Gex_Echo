@@ -199,7 +199,7 @@ impl Workflow {
                 "UPDATE job SET fence=fence+1,deadline=0 WHERE status='OPEN'",
                 [],
             )?;
-            tx.execute("UPDATE attempt SET rev=rev+1 WHERE head=1", [])?;
+            tx.execute("UPDATE attempt SET rev=rev+1 WHERE head=1 AND state NOT IN ('CLOSED','TRIAL_ENDED')", [])?;
             tx.execute("UPDATE deployment SET boot=?", [boot])?;
         }
         tx.commit()?;

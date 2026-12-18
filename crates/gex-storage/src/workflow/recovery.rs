@@ -23,6 +23,21 @@ impl Workflow {
         routes: Value,
         now: i64,
     ) -> Checked<Self> {
+        self.cutover_batch_lab(
+            &BTreeMap::from([(task.to_owned(), generation)]),
+            routes,
+            now,
+        )
+    }
+
+    /// Require an explicit generation for every task, including archives.
+    /// Fail closed on partial input; never change the source connection.
+    pub fn cutover_batch_lab(
+        &self,
+        expected: &BTreeMap<String, i64>,
+        routes: Value,
+        now: i64,
+    ) -> Checked<Self> {
         ensure(
             self.scope == "offline/review"
                 && self.db.path() == Some("")
@@ -32,18 +47,22 @@ impl Workflow {
                 && routes["reviewer"]["harness"] == "pi"
                 && routes["reviewer"]["fixture"] == true
                 && routes["reviewer"].get("sample_gate").is_none()
-                && !self
+                && !expected.is_empty()
+                && self
                     .db
-                    .prepare("SELECT 1 FROM task WHERE id<>?")?
-                    .exists([task])?,
+                    .query_row("SELECT count(*) FROM task", [], |r| r.get::<_, usize>(0))?
+                    == expected.len(),
             "WRONG_DEPLOYMENT",
         )?;
-        let head = self.head(task)?;
-        ensure(head.generation == generation, "STALE")?;
-        ensure(
-            !matches!(head.state.as_str(), "CLOSED" | "TRIAL_ENDED"),
-            "ARCHIVE_ONLY",
-        )?;
+        let mut pending = vec![];
+        for (task, &generation) in expected {
+            let head = self.head(task)?;
+            ensure(head.generation == generation, "STALE")?;
+            if !matches!(head.state.as_str(), "CLOSED" | "TRIAL_ENDED") {
+                pending.push((task, generation));
+            }
+        }
+        ensure(!pending.is_empty(), "ARCHIVE_ONLY")?;
         let mut next = self.lab_copy()?;
         let target = Self::open(
             Connection::open_in_memory()?,
@@ -58,9 +77,19 @@ impl Workflow {
         )?;
         next.routes = target.routes;
         next.fingerprint = target.fingerprint;
-        let status = next.restart_review_lab(task, generation, now)?;
-        ensure(status["state"] == "PLAN", "BAD_CHAIN")?;
-        validate(&next.db)?;
+        next.write(|| {
+            let changed = next.db.execute(
+                "UPDATE deployment SET routes=? WHERE singleton=1 AND routes=?",
+                params![next.fingerprint, self.fingerprint],
+            )?;
+            ensure(changed == 1, "ROUTES_CHANGED")?;
+            for (task, generation) in pending {
+                let status = next.restart_inner(task, generation, now)?;
+                ensure(status["state"] == "PLAN", "BAD_CHAIN")?;
+            }
+            validate(&next.db)?;
+            Ok(())
+        })?;
         Ok(next)
     }
     fn lab_copy(&self) -> Checked<Self> {
@@ -83,50 +112,93 @@ impl Workflow {
                 && self.db.table_exists(None, "reviewer_restart")?,
             "WRONG_DEPLOYMENT",
         )?;
-        self.write(||{
-            let head=self.head(task)?;
-            let mapped:Option<i64>=self.db.query_row("SELECT new_gen FROM reviewer_restart WHERE task=? AND old_gen=?",params![task,old_gen],|r|r.get(0)).optional()?;
-            if let Some(new)=mapped {
-                ensure(head.generation==new,"STALE")?;
-                return self.status_inner(task)
-            }
-            ensure(head.generation==old_gen,"STALE")?;
-            if matches!(head.state.as_str(),"CLOSED"|"TRIAL_ENDED"){
-                return self.status_inner(task)
-            }
-            ensure(head.v2() && matches!(head.state.as_str(),"PLAN"|"REVIEW"|"HUMAN"),"UNSUPPORTED_RESTART")?;
-            ensure(!self.db.prepare("SELECT 1 FROM amendment WHERE task=?")?.exists([task])?,"OPEN_AMENDMENT")?;
-            let old=self.chain(task)?.into_iter().find(|a| !matches!(a.state.as_str(),"APPROVED"|"TRIAL_APPROVED")).ok_or(CHANGED)?;
-            let draft=text(&old.body["W"]["candidate"])?;
-            object(&self.db,draft)?;
-            let trace=text(&old.body["W"]["evidence"])?;
-            ensure(hash(&object(&self.db,trace)?)?==old.body["proof_W"]["trace"],"STALE_BINDING")?;
-            if old.gate==3 {
-                for field in ["interaction","files"] {
-                    if let Some(id)=old.body["R2"]["check_evidence"][field].as_str(){
-                        object(&self.db,id)?;
-                    }
+        self.write(|| {
+            let status = self.restart_inner(task, old_gen, now)?;
+            validate(&self.db)?;
+            Ok(status)
+        })
+    }
+    fn restart_inner(&self, task: &str, old_gen: i64, now: i64) -> Checked<Value> {
+        let head = self.head(task)?;
+        let mapped: Option<i64> = self
+            .db
+            .query_row(
+                "SELECT new_gen FROM reviewer_restart WHERE task=? AND old_gen=?",
+                params![task, old_gen],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(new) = mapped {
+            ensure(head.generation == new, "STALE")?;
+            return self.status_inner(task);
+        }
+        ensure(head.generation == old_gen, "STALE")?;
+        if matches!(head.state.as_str(), "CLOSED" | "TRIAL_ENDED") {
+            return self.status_inner(task);
+        }
+        ensure(
+            head.v2() && matches!(head.state.as_str(), "PLAN" | "REVIEW" | "HUMAN"),
+            "UNSUPPORTED_RESTART",
+        )?;
+        ensure(
+            !self
+                .db
+                .prepare("SELECT 1 FROM amendment WHERE task=?")?
+                .exists([task])?,
+            "OPEN_AMENDMENT",
+        )?;
+        let old = self
+            .chain(task)?
+            .into_iter()
+            .find(|a| !matches!(a.state.as_str(), "APPROVED" | "TRIAL_APPROVED"))
+            .ok_or(CHANGED)?;
+        let draft = text(&old.body["W"]["candidate"])?;
+        object(&self.db, draft)?;
+        let trace = text(&old.body["W"]["evidence"])?;
+        ensure(
+            hash(&object(&self.db, trace)?)? == old.body["proof_W"]["trace"],
+            "STALE_BINDING",
+        )?;
+        if old.gate == 3 {
+            for field in ["interaction", "files"] {
+                if let Some(id) = old.body["R2"]["check_evidence"][field].as_str() {
+                    object(&self.db, id)?;
                 }
             }
-            self.db.execute("UPDATE job SET status='VOID',fence=fence+1 WHERE task=? AND status='OPEN'",[task])?;
-            self.db.execute("UPDATE attempt SET valid=0,head=0 WHERE task=? AND gate>=?",params![task,old.gate])?;
-            self.db.execute("UPDATE task SET paused=NULL WHERE id=? AND paused='BLOCKED_RUNTIME'",[task])?;
-            self.begin(task,old.gate,old.input()?,old.retries,None)?;
-            let mut fresh=self.active(task)?;
-            ensure(fresh.state=="WORK","BAD_CHAIN")?;
-            self.db.execute("UPDATE job SET status='VOID' WHERE task=? AND gen=? AND phase='W'",params![task,fresh.generation])?;
-            for k in ["W","proof_W","base"]{fresh.body[k]=old.body[k].clone();}
-            fresh.body["reused_from"]=json!(old.generation);
-            self.db.execute("INSERT INTO projection SELECT task,?,k,version FROM projection WHERE task=? AND gen=?",params![fresh.generation,task,old.generation])?;
-            self.update(task,&fresh,"PLAN")?;
-            self.db.execute("INSERT INTO reviewer_restart VALUES(?,?,?,?)",params![task,old_gen,head.seal,fresh.generation])?;
-            if self.db.table_exists(Some("temp"),"retired_review")?{
-                let changed=self.db.execute("UPDATE deployment SET routes=? WHERE singleton=1 AND routes IN (SELECT old_route FROM temp.retired_review WHERE new_route=?)",params![self.fingerprint,self.fingerprint])?;
-                ensure(changed==1,"ROUTES_CHANGED")?;
-            }
-            self.event(task,now,"独立验收重新制定计划")?;
-            validate(&self.db)?;
-            self.status_inner(task)
-        })
+        }
+        self.db.execute(
+            "UPDATE job SET status='VOID',fence=fence+1 WHERE task=? AND status='OPEN'",
+            [task],
+        )?;
+        self.db.execute(
+            "UPDATE attempt SET valid=0,head=0 WHERE task=? AND gate>=?",
+            params![task, old.gate],
+        )?;
+        self.db.execute(
+            "UPDATE task SET paused=NULL WHERE id=? AND paused='BLOCKED_RUNTIME'",
+            [task],
+        )?;
+        self.begin(task, old.gate, old.input()?, old.retries, None)?;
+        let mut fresh = self.active(task)?;
+        ensure(fresh.state == "WORK", "BAD_CHAIN")?;
+        self.db.execute(
+            "UPDATE job SET status='VOID' WHERE task=? AND gen=? AND phase='W'",
+            params![task, fresh.generation],
+        )?;
+        for k in ["W", "proof_W", "base"] {
+            fresh.body[k] = old.body[k].clone();
+        }
+        fresh.body["reused_from"] = json!(old.generation);
+        self.db.execute(
+            "INSERT INTO projection SELECT task,?,k,version FROM projection WHERE task=? AND gen=?",
+            params![fresh.generation, task, old.generation],
+        )?;
+        self.update(task, &fresh, "PLAN")?;
+        self.db.execute(
+            "INSERT INTO reviewer_restart VALUES(?,?,?,?)",
+            params![task, old_gen, head.seal, fresh.generation],
+        )?;
+        self.event(task, now, "独立验收重新制定计划")?;
+        self.status_inner(task)
     }
 }

@@ -92,7 +92,7 @@ impl Workflow {
                     "ROUTES_CHANGED",
                 )?;
                 let n=db.execute("INSERT INTO temp.retired_review SELECT task,gen,seal,?,? FROM main.attempt
-                    WHERE task=? AND gen=? AND seal=? AND (valid=0 OR (state='APPROVED' AND head=0))",
+                    WHERE task=? AND gen=? AND seal=? AND (valid=0 OR (state='APPROVED' AND head=0) OR (state IN ('CLOSED','TRIAL_ENDED') AND head=1 AND valid=1 AND packet IS NOT NULL))",
                     params![text(&row[3])?, text(&row[4])?,text(&row[0])?,row[1].as_i64().ok_or(CHANGED)?,text(&row[2])?])?;
                 ensure(n == 1, "CHANGED")?;
             }

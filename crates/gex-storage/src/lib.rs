@@ -151,7 +151,7 @@ fn verify_attempts(db: &Connection, routes: &str, scope: &str) -> Checked<u64> {
                 db.table_exists(Some("temp"),"retired_review")? &&
                 db.prepare("SELECT 1 FROM temp.retired_review r JOIN main.attempt a USING(task,gen,seal)
                   WHERE r.task=? AND r.gen=? AND r.old_route=? AND r.new_route=?
-                  AND (a.valid=0 OR (a.state='APPROVED' AND a.head=0))")?
+                  AND (a.valid=0 OR (a.state='APPROVED' AND a.head=0) OR (a.state IN ('CLOSED','TRIAL_ENDED') AND a.head=1 AND a.valid=1 AND a.packet IS NOT NULL))")?
                 .exists(rusqlite::params![task,generation,body["routes_hash"].as_str().ok_or(CHANGED)?,routes])?;
             if !historical {
                 return Err(Failure("ROUTES_CHANGED"));

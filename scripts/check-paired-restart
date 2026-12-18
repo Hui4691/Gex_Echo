@@ -5,6 +5,7 @@ umask 077
 cd "$(dirname "$0")/.."
 python3 -B -c 'assert __debug__'
 python3 -B tests/paired_transition_cases.py
+python3 -B tests/paired_outbox_cases.py
 target=$(realpath -m "${CARGO_TARGET_DIR:-target}")
 temp=$(mktemp -d /tmp/gex-restart.XXXXXXXX)
 trap 'rm -rf -- "$temp"' EXIT
@@ -17,3 +18,4 @@ export CARGO_TARGET_DIR="$temp" PAIRED_READER="$temp/reader"
 for gate in 2 3 4; do
   python3 -B tests/g1_lab.py "disk$gate"
 done
+TEST_BATCH=1 python3 -B tests/g1_lab.py disk2

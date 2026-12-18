@@ -9,7 +9,7 @@ use std::{env, error::Error, sync::atomic::AtomicBool};
 
 type Outcome = Result<(), Box<dyn Error>>;
 
-fn approved(flow: &Workflow, state: &Value) -> Result<String, Box<dyn Error>> {
+pub(super) fn approved(flow: &Workflow, state: &Value) -> Result<String, Box<dyn Error>> {
     let rows = flow.documents(
         state["task_id"].as_str().ok_or("TASK")?,
         state["rev"].as_i64().ok_or("REV")?,
@@ -145,7 +145,11 @@ pub fn resume(
             println!("archive read only");
             return Ok(());
         }
-        let copy = flow.cutover_lab(task, generation, pi, now()?)?;
+        let copy = if super::batch::enabled() {
+            super::batch::migrate(&flow, pi)?
+        } else {
+            flow.cutover_lab(task, generation, pi, now()?)?
+        };
         assert_eq!(flow.status("local", task)?, status);
         return save(
             "new",
@@ -195,6 +199,16 @@ pub fn resume(
     assert_eq!(engine.step(task)?["state"], "REVIEW");
     let reviewed = engine.step(task)?;
     assert_eq!(reviewed["state"], "HUMAN");
+    if super::batch::enabled() {
+        let other = flow.lookup("local", "mixed3")?;
+        let id = other["task_id"].as_str().ok_or("TASK")?;
+        assert_eq!(other["state"], "PLAN");
+        assert_eq!(engine.step(id)?["state"], "REVIEW");
+        let done = engine.step(id)?;
+        assert_eq!(done["state"], "HUMAN");
+        assert_eq!(done["candidate"], other["candidate"]);
+        assert_eq!(flow.lookup("local", "mixed4")?["state"], "CLOSED");
+    }
     assert_eq!(reviewed["candidate"], header["candidate"]);
     save(
         "reviewed",

@@ -1,5 +1,8 @@
 //! Disposable integration fixture only. No live routes, task paths or user input.
 #[cfg(target_os = "linux")]
+#[path = "pi_workflow/batch.rs"]
+mod batch;
+#[cfg(target_os = "linux")]
 #[path = "pi_workflow/checkpoint.rs"]
 mod checkpoint;
 #[cfg(target_os = "linux")]
@@ -109,6 +112,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             cancel: &cancel,
         },
     };
+    if batch::enabled() {
+        assert!(paired && legacy == Some(2));
+        batch::populate(&flow, &engine, &source)?;
+    }
     for gate in 1..=4 {
         for expected in ["PLAN", "REVIEW", "HUMAN"] {
             let st = engine.step(task)?;

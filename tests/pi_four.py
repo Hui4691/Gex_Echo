@@ -88,6 +88,14 @@ def run(root, requests, recovery=False, legacy=None, scoped=False, disk=False):
         assert legacy
         env["TEST_DISK_STEP"]="save"
     reader=os.environ.get("PAIRED_READER")
+    batch = os.environ.get("TEST_BATCH")
+    if batch:
+        assert reader and legacy==2
+        env["TEST_BATCH"]="1"
+        for client,counts in [("codex",(3,4,2)),("legacy-demo",(5,9,4))]:
+            rows=[(root/"responses"/f"{client}-{i}").read_bytes() for n in counts for i in range(n)]
+            for i,row in enumerate(rows):
+                (root/"responses"/f"{client}-{i}").write_bytes(row)
     if reader:
         assert disk and legacy in (2,3,4)
         env["TEST_PAIRED_RESTART"]="1"
@@ -138,6 +146,17 @@ def run(root, requests, recovery=False, legacy=None, scoped=False, disk=False):
         return
     if legacy:
         assert p.returncode==0 and not (root / "bin/claude.called").exists()
+        if batch:
+            assert (root/"responses/legacy-demo").read_text()=="18"
+            assert (root/"responses/codex").read_text()=="9"
+            assert len(requests)==4
+            from paired_cli import inspect_request
+            from paired_batch import audit
+            audit(root)
+            for i,req in enumerate(requests,2):
+                inspect_request("reviewer",i,req)
+            print("mixed G2/G3 rechecked, G4 unchanged",flush=True)
+            return
         assert (root / "responses/legacy-demo").read_text().strip()==str({2:4,3:5,4:9}[legacy])
         assert (root / "responses/codex").read_text().strip()==str(legacy)
         if legacy==4:

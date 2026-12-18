@@ -205,7 +205,11 @@ if sys.argv[1:] in (["four"], ["recover-four"], ["cutover2"], ["cutover3"], ["ar
     elif sys.argv[1][-1].isdigit():
         gate=int(sys.argv[1][-1])
         pi_four.legacy_fixture(Path(tmpdir.name),answers)
-        answers=answers[(gate-1)*2:(gate-1)*2+2]
+        if os.environ.get("TEST_BATCH"):
+            assert gate==2 and os.environ.get("PAIRED_READER")
+            answers=answers[2:6]
+        else:
+            answers=answers[(gate-1)*2:(gate-1)*2+2]
         pi_four.run(Path(tmpdir.name),reqs,True,gate,disk=sys.argv[1].startswith("disk"))
     else:
         pi_four.run(Path(tmpdir.name), reqs, recovery)
