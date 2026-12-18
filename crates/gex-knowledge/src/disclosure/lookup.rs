@@ -8,7 +8,7 @@ use crate::{
 use std::time::SystemTime;
 
 const BAD: &str = "BAD_RESEARCH_REQUEST";
-const BYTES: usize = 64 * 1024;
+pub(super) const BYTES: usize = 64 * 1024;
 const MORE: usize = 2;
 pub(super) struct Research {
     info: Value,
@@ -21,13 +21,17 @@ pub(super) struct Research {
     reused: Vec<Value>,
 }
 impl Research {
+    #[cfg(test)]
+    pub(super) fn test_docs(&mut self, docs: Archive) {
+        self.docs = Some(docs)
+    }
     pub(super) fn contract(&self) -> &'static str {
         if self.misses >= 2 || self.spent >= BYTES {
             return "检索已停止，仍可按目录 READ。";
         }
         r#" 目录知识可加 "full":true 合读规则和原文。查现状可回 {"verdict":"SEARCH","queries":["业务词","符号或路径"],"kind":"all","purpose":"查证问题"}，1–5个字面词，kind选all/wiki/code。按返回的id和行号取原文或按skills键取完整技能与适用引用：{"verdict":"OPEN","items":[{"id":"C1","start":1,"end":30},{"id":"技能名"},{"id":"技能名/引用文件名"}],"purpose":"查证问题"}。SEARCH 可同时带 items。每批最多8项，原文每段至多80行。引文按实际行号，excerpt 为摘录。已知相关项合批，勿重复，资料足够直接提交。"#
     }
-    fn archive(&mut self) -> Result<&Archive> {
+    pub(super) fn archive(&mut self) -> Result<&Archive> {
         if self.docs.is_none() {
             let mut docs = load(&self.info)?;
             docs.retain(|_, d| {
@@ -267,7 +271,7 @@ fn hit(id: &str, d: &Value, start: usize, end: usize, body: &str) -> Value {
     v
 }
 
-fn open(docs: &Archive, q: &Value) -> Result<Vec<Value>> {
+pub(super) fn open(docs: &Archive, q: &Value) -> Result<Vec<Value>> {
     if !fields(q, &["verdict", "purpose", "items"]) {
         return Err(BAD);
     }
@@ -312,85 +316,8 @@ fn open(docs: &Archive, q: &Value) -> Result<Vec<Value>> {
 }
 
 fn search(docs: &Archive, q: &Value) -> Result<Vec<Value>> {
-    if !fields(q, &["verdict", "queries", "kind", "purpose"])
-        || !matches!(q["kind"].as_str(), Some("all" | "wiki" | "code"))
-    {
-        return Err(BAD);
-    }
-    let queries = q["queries"]
-        .as_array()
-        .filter(|a| (1..=5).contains(&a.len()))
-        .ok_or(BAD)?;
-    let mut out = vec![];
-    let code: BTreeMap<_, _> = docs
-        .iter()
-        .filter(|(_, d)| d["kind"] == "code")
-        .filter_map(|(id, d)| Some((d["path"].as_str()?, id)))
-        .collect();
-    for query in queries {
-        let term = text(query)?.trim().to_ascii_lowercase();
-        if !(2..=128).contains(&term.chars().count()) {
-            return Err(BAD);
-        }
-        for kind in ["wiki", "code"] {
-            if q["kind"] != "all" && q["kind"] != kind {
-                continue;
-            }
-            let mut ranked = vec![];
-            for (id, d) in docs {
-                if d["kind"] != kind {
-                    continue;
-                }
-                let body = text(&d["body"])?;
-                let path = text(&d["path"])?;
-                let exact = id.eq_ignore_ascii_case(&term) || path.eq_ignore_ascii_case(&term);
-                let name = path.to_ascii_lowercase().contains(&term)
-                    || d["title"]
-                        .as_str()
-                        .is_some_and(|s| s.to_ascii_lowercase().contains(&term));
-                let hay = body.to_ascii_lowercase();
-                let count = hay.match_indices(&term).take(12).count();
-                if !exact && !name && count == 0 {
-                    continue;
-                }
-                let score = usize::from(exact) * 100 + usize::from(name) * 15 + count;
-                ranked.push((std::cmp::Reverse(score), id));
-            }
-            ranked.sort_unstable();
-            for (_, id) in ranked.into_iter().take(2) {
-                let d = &docs[id];
-                let body = text(&d["body"])?;
-                let (n, line) = body
-                    .lines()
-                    .enumerate()
-                    .find(|(_, s)| s.to_ascii_lowercase().contains(&term))
-                    .unwrap_or((0, body.lines().next().unwrap_or("")));
-                let pos = line.to_ascii_lowercase().find(&term).unwrap_or(0);
-                let preview = line
-                    .chars()
-                    .skip(line[..pos].chars().count().saturating_sub(40))
-                    .take(200)
-                    .collect::<String>();
-                let mut v = hit(id, d, n + 1, n + 1, &preview);
-                v["excerpt"] = json!(true);
-                if kind == "wiki" {
-                    let mut links = BTreeMap::new();
-                    for link in body.split("file://").skip(1) {
-                        let p = link.split(['"', '#', ')']).next().unwrap_or("");
-                        if let Some(target) = code.get(p) {
-                            links.insert(*target, p.rsplit('/').next().unwrap_or(""));
-                            if links.len() == 4 {
-                                break;
-                            }
-                        }
-                    }
-                    if !links.is_empty() {
-                        v["linked_code"] = json!(links);
-                    }
-                }
-                out.push(v);
-            }
-        }
-    }
-    Ok(out)
+    page(docs, q, 0, None).map(|(v, _)| v)
 }
+
+mod page;
+pub(super) use page::page;

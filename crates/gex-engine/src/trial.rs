@@ -1,5 +1,6 @@
 //! Explicit offline G1 only. Fixed worker draft, normal host lease and output
 //! checks. The caller cannot inject a reviewer result or request an approval.
+mod session;
 use super::*;
 use gex_runtime::pi::Route;
 use std::sync::atomic::AtomicBool;
@@ -9,13 +10,17 @@ pub struct Trial<'a> {
     pub route: Route<'a>,
     pub cancel: &'a AtomicBool,
     pub fixed: &'a Value,
+    pub mode: &'a str,
 }
 impl Trial<'_> {
-    pub fn routes(route: &Route, fixed: &Value, cancel: &AtomicBool) -> Result<Value> {
+    pub fn routes(route: &Route, fixed: &Value, mode: &str, cancel: &AtomicBool) -> Result<Value> {
+        if !matches!(mode, "P0" | "P1" | "P2" | "bridge") {
+            return Err("PI_TRIAL_MODE");
+        }
         let probe = route.probe(cancel)?;
         Ok(
             json!({"worker":{"harness":"codex","binary":route.worker,"family":route.worker_family,"fixed":hash(fixed)?},
-        "reviewer":{"harness":"pi","binary":route.binary,"capabilities":probe}}),
+        "reviewer":{"harness":"pi","binary":route.binary,"mode":mode,"capabilities":probe}}),
         )
     }
     fn infer(&self, call: &Invocation) -> Result<(Value, Value)> {
@@ -28,7 +33,18 @@ impl Trial<'_> {
             self.flow
                 .renew(call.lease(), now()?, 600)
                 .map_err(|e| e.code())?;
-            let prompt = encode(scope.render(), Encoding::Prompt).map_err(|_| "INVALID_JSON")?;
+            let tools = matches!(self.mode, "bridge" | "P2") && phase != "W";
+            let mut view = if self.mode == "P0" || phase == "W" {
+                scope.render().clone()
+            } else {
+                scope.compact(tools)?
+            };
+            if tools && self.mode == "bridge" {
+                view["read_contract"] = json!(
+                    "按需查快照。read_skill 的 installed:技能名 L1 看条件和引用，L2 取原文与引用。目录用 read_source。最终按原合同回完整JSON。"
+                );
+            }
+            let prompt = encode(&view, Encoding::Prompt).map_err(|_| "INVALID_JSON")?;
             let binding = hash(&json!([
                 call.manifest,
                 sha256(prompt.as_bytes()),
@@ -41,8 +57,12 @@ impl Trial<'_> {
                     self.fixed.clone(),
                     json!({"run_id":binding,"binding":binding,"harness":"codex","phase":"W","prompt_sha256":sha256(prompt.as_bytes()),"text_sha256":sha256(body.as_bytes()),"fixed":true}),
                 )
+            } else if tools {
+                self.tools(call, &mut scope, &prompt, &binding)?
             } else {
-                let response = self.route.run(phase, &prompt, &binding, self.cancel)?;
+                let response = self
+                    .route
+                    .run(phase, &prompt, &binding, self.cancel, None)?;
                 let p = response.evidence;
                 if p["phase"] != phase
                     || p["binding"] != binding
@@ -57,6 +77,9 @@ impl Trial<'_> {
             proof["meter"]["prompt_bytes"] = json!(prompt.len());
             proof["meter"]["action"] = answer["verdict"].clone();
             if matches!(answer["verdict"].as_str(), Some("READ" | "SEARCH" | "OPEN")) {
+                if tools {
+                    return Err("WRONG_EXIT");
+                }
                 scope.expand(&answer)?;
                 trail.push(proof);
             } else {
@@ -70,7 +93,7 @@ impl Trial<'_> {
     }
     pub fn step(&self, task: &str) -> Result<Value> {
         if self.flow.trial_routes().map_err(|e| e.code())?
-            != &Self::routes(&self.route, self.fixed, self.cancel)?
+            != &Self::routes(&self.route, self.fixed, self.mode, self.cancel)?
         {
             return Err("WRONG_DEPLOYMENT");
         }

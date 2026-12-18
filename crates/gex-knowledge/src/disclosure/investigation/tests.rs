@@ -1,0 +1,155 @@
+use super::*;
+fn scope(phase: &str) -> Scope {
+    let catalog = Catalog::new(1, phase, "v2").unwrap();
+    let list = catalog.list();
+    let methods = list
+        .iter()
+        .map(|row| {
+            catalog
+                .read(
+                    row["id"].as_str().unwrap(),
+                    row["version"].as_str().unwrap(),
+                )
+                .unwrap()
+        })
+        .collect::<Vec<_>>();
+    let mut lib = json!({"project":"trial","entries":{},"frame_trial":false,"pack":{"methods":{},"version":hash(&json!({})).unwrap()},
+        "research":{"format":1,"project":"trial","sha256":"unused","wiki":1,"code":3,
+        "skills":{"verify":{"description":"适用：验证。例外：已取消","references":["rules.md"],"roles":"R"}}}});
+    lib["version"] = json!(crate::library::version(&lib).unwrap());
+    Scope::new(&json!({"gate":1,"workflow":"v2","phase":phase,"scope":"trial","required":"check","contract":"check","entries":{"row1":"goal"},"clarifications":[],"effective_decisions":[],"prior_rules":[],"media":[],"methods":methods,"skill_directory":list,"references":{},"library":lib})).unwrap()
+}
+fn doc(kind: &str, body: &str) -> Value {
+    json!({"kind":kind,"body":body,"sha256":sha256(body.as_bytes()),"path":"app/sample.ts"})
+}
+fn fixture() -> Archive {
+    let mut a = Archive::new();
+    for i in 1..=3 {
+        a.insert(format!("C{i}"), doc("code", "/booking\na\nb\nc"));
+    }
+    a.insert("verify".into(), doc("skill", "[规则](references/rules.md)"));
+    a.insert(
+        "verify/rules.md".into(),
+        doc("skill", "删除前核引用，草稿例外"),
+    );
+    a
+}
+#[test]
+fn scoped_pages_overlap_budget_and_revocation() {
+    let mut a = scope("R1");
+    let mut b = scope("W");
+    for s in [&mut a, &mut b] {
+        s.research.as_mut().unwrap().test_docs(fixture());
+    }
+    let mut r = Inquiry::new(&mut a, "review").unwrap();
+    let mut w = Inquiry::new(&mut b, "work").unwrap();
+    let mut q = json!({"purpose":"route","queries":["/booking"]});
+    let first = r.read("search_code", &q).unwrap();
+    assert_eq!(first["hits"].as_array().unwrap().len(), 2);
+    q["cursor"] = first["cursor"].clone();
+    assert_eq!(w.read("search_code", &q), Err(STALE));
+    q["purpose"] = json!("backend");
+    let second = r.read("search_code", &q).unwrap();
+    assert_eq!(second["hits"][0]["id"], "C3");
+    assert_eq!(second["outcome"], "END");
+    q["queries"] = json!(["changed"]);
+    assert_eq!(r.read("search_code", &q), Err(STALE));
+    let read = |n| json!({"purpose":"context","items":[{"id":"C1","start":1,"end":n}]});
+    r.read("read_source", &read(2)).unwrap();
+    assert_eq!(
+        r.read("read_source", &read(4)).unwrap()["hits"][0]["start"],
+        3
+    );
+    assert_eq!(
+        r.read("read_source", &read(4)).unwrap()["outcome"],
+        "NO_NEW"
+    );
+    r.spent = lookup::BYTES;
+    assert_eq!(
+        r.read(
+            "search_code",
+            &json!({"purpose":"duplicate","queries":["C2"]})
+        )
+        .unwrap()["outcome"],
+        "NO_NEW"
+    );
+    let limited = r
+        .read(
+            "read_source",
+            &json!({"purpose":"budget","items":[{"id":"C2","start":2,"end":3}]}),
+        )
+        .unwrap();
+    assert_eq!(limited["outcome"], "LIMIT");
+    r.revoke();
+    assert_eq!(r.read("read_source", &read(2)), Err(STALE));
+}
+#[test]
+fn skill_version_closure_and_scope() {
+    let mut s = scope("R1");
+    let ask = |l| json!({"purpose":"check","items":[{"id":"installed:verify","level":l}]});
+    let mut docs = fixture();
+    s.research.as_mut().unwrap().test_docs(docs.clone());
+    assert!(s.compact(true).unwrap()["skills"]["verify"][0].is_string());
+    let mut r = Inquiry::new(&mut s, "r").unwrap();
+    let meta = r.read("read_skill", &ask("L1")).unwrap();
+    assert_eq!(meta["hits"][0]["text"]["references"], json!(["rules.md"]));
+    let all = r.read("read_skill", &ask("L2")).unwrap();
+    assert_eq!(all["hits"][1]["text"], "删除前核引用，草稿例外");
+    for (change, err) in [
+        ("cycle", "SKILL_CYCLE"),
+        ("changed", "STALE_SKILL"),
+        ("gone", "REQUIRED_SOURCE"),
+    ] {
+        match change {
+            "cycle" => {
+                docs.insert(
+                    "verify/rules.md".into(),
+                    doc("skill", "[loop](references/rules.md)"),
+                );
+            }
+            "changed" => docs.get_mut("verify").unwrap()["sha256"] = json!("old"),
+            _ => {
+                docs = fixture();
+                docs.remove("verify/rules.md");
+            }
+        }
+        s.research.as_mut().unwrap().test_docs(docs.clone());
+        assert_eq!(
+            Inquiry::new(&mut s, "r")
+                .unwrap()
+                .read("read_skill", &ask("L2")),
+            Err(err)
+        );
+    }
+    let mut w = scope("W");
+    w.research.as_mut().unwrap().test_docs(fixture());
+    assert_eq!(
+        Inquiry::new(&mut w, "w")
+            .unwrap()
+            .read("read_skill", &ask("L2")),
+        Err(DENY)
+    );
+}
+
+#[test]
+fn hints_are_local_optional_and_do_not_relabel_evidence() {
+    let mut s = scope("R1");
+    let mut docs = fixture();
+    docs.insert("X".into(), doc("code", "classification management"));
+    docs.insert("Y".into(), doc("wiki", "tag management"));
+    s.research.as_mut().unwrap().test_docs(docs);
+    let mut r = Inquiry::new(&mut s, "r").unwrap();
+    assert_eq!(r.suggest("classification", "tag", "X", "Z"), Err(DENY));
+    assert_eq!(r.suggest("classification", "tenant", "X", "Y"), Err(DENY));
+    r.suggest("classification", "tag", "X", "Y").unwrap();
+    let hits = r
+        .read(
+            "search_code",
+            &json!({"queries":["classification"],"purpose":"find"}),
+        )
+        .unwrap();
+    assert_eq!(hits["hits"][0]["id"], "X");
+    assert_eq!(hits["suggestions"][0]["relation"], "candidate");
+    assert_eq!(hits["suggestions"][0]["to"]["id"], "Y");
+    assert!(r.suggest("classification", "tag", "X", "Y").is_err());
+}

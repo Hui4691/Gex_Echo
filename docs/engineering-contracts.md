@@ -90,3 +90,7 @@
 在仓库根执行 `cargo build --locked -p gex-cli --example g1_trial`，再用 `bash tests/g1_lab.sh P0 invalid`。仅供本地工程对照，使用独立 SQLite、固定起草稿、预装 Pi 1.4.0 单文件版及同目录 package.json、Codex 路径和 Bubblewrap。测试代理只收合成资料。入口仅在 offline/g1 作用域接纳 pi 验收，正式配置不变。每次 RPC 为新进程，独立文件与网络空间，只有测试 Unix 套接字。模式 P0 以宿主披露查证。R1 先锁计划，R2 读取冻结稿，最终停在本人决策前。
 
 只接受对应 prompt、模型、推理档和唯一成功的 agent_settled。agent_end 后仍可能重试。未知事件、重试、未完成、截断、错误输出均不推进。用量按响应 ID 记录，缺金额保留未知。合成端点和声明家族不能证明服务商的实际模型、视觉能力和收费。
+
+运行 `bash tests/g1_lab.sh P0 P1 bridge P2 forged invalid broken cross recovery` 可比较目录、查询和出口。P1 使用简短技能目录，bridge 在新会话中仅提供四项授权查询，P2 增加本阶段的 submit_gate。每次只处理一个请求。候选收据与查阅记录绑定，终态只回收据，正式落账仍由宿主核对租约。断连后重开临时账本，重试使用全新会话。脚本只使用本地模拟响应，输出字节量和进程耗时，不估算模型费用。
+
+实验入口另可指定 agy-cli/gemini-4-neon 路由名，仍仅连接调用者提供的 Unix 套接字。网关应在实验外单独校验订阅、模型回执、合成样本和请求额度。不得将模型别名或模拟结果作为正式接管依据。

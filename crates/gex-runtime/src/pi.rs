@@ -3,11 +3,14 @@
 use super::*;
 use gex_platform::decode;
 mod events;
+mod tools;
+pub use tools::{Handler, TOOLS};
 mod gateway;
 pub use gateway::gateway;
 const BAD: &str = "PI_PROTOCOL";
 const ID: &str = "PI_MODEL_MISMATCH";
 
+#[derive(Clone)]
 pub struct Route<'a> {
     pub binary: &'a Path,
     pub worker: &'a Path,
@@ -123,12 +126,13 @@ impl Route<'_> {
         )
     }
 
-    pub fn run(
+    pub fn run<'a>(
         &self,
         phase: &str,
         prompt: &str,
         binding: &str,
         cancel: &AtomicBool,
+        dispatch: Option<(bool, &'a mut Handler<'a>)>,
     ) -> Result<Reply> {
         self.validate()?;
         check(
@@ -168,8 +172,19 @@ impl Route<'_> {
                 self.model,
                 "--thinking",
                 self.thinking,
-            ])
-            .args(["--no-mcp", "--no-tools"]);
+            ]);
+        let mut bridge = if let Some((stage, dispatch)) = dispatch {
+            Some(tools::Bridge::start(
+                tmp.path(),
+                &mut cmd,
+                dispatch,
+                stage,
+                phase,
+            )?)
+        } else {
+            cmd.args(["--no-mcp", "--no-tools"]);
+            None
+        };
         let mut nonce = [0; 16];
         getrandom::fill(&mut nonce).map_err(|_| BLOCKED)?;
         let id = format!("{:032x}", u128::from_le_bytes(nonce));
@@ -181,7 +196,18 @@ impl Route<'_> {
             request.as_bytes(),
             started + self.timeout,
             cancel,
-            Some(&mut |line| session.push(&decode(line)?)),
+            Some(&mut |line| {
+                let event = decode(line)?;
+                let settled = session.push(&event)?;
+                if event["type"] == "tool_execution_start" {
+                    session.expected = Some(bridge.as_mut().ok_or(BAD)?.exchange(
+                        &event,
+                        cancel,
+                        started + self.timeout,
+                    )?);
+                }
+                Ok(settled)
+            }),
         )?;
         let (text, meter) = session.finish()?;
         let evidence = json!({"phase":phase,"binding":binding,"harness":"pi","run_id":id,

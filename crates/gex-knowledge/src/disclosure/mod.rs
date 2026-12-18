@@ -1,6 +1,7 @@
 //! Each Scope is created by a trusted host for one validated lease. The client
 //! may request items from the current directory, never a new path, role or source.
 mod index;
+pub mod investigation;
 mod lookup;
 mod prefetch;
 mod read;
