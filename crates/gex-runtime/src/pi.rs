@@ -24,6 +24,13 @@ pub struct Route<'a> {
 }
 
 impl Route<'_> {
+    pub fn flash_sample(mut self) -> Self {
+        self.model = "workbuddy/glm-5.3-flash";
+        self.family = "glm";
+        self.worker_family = "fixture";
+        self.timeout = Duration::from_secs(190);
+        self
+    }
     fn validate(&self) -> Result<()> {
         use std::os::unix::fs::FileTypeExt;
         if !self.endpoint.is_absolute()

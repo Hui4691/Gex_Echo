@@ -118,7 +118,16 @@ impl Client<'_> {
                     && other == "worker"
                     && self.routes[other]["harness"] == "codex",
             )?;
-            let reviewer = pi::Route {
+            // A single designated gate can be exercised against a metered
+            // provider. The whole mixed run remains fixture-only.
+            let selected = if let Some(target) = route.get("sample_gate") {
+                let payload = gex_platform::decode(prompt.as_bytes())?;
+                check(matches!(target.as_u64(), Some(2..=4)) && payload["gate"].is_number())?;
+                payload["gate"] == *target
+            } else {
+                false
+            };
+            let mut reviewer = pi::Route {
                 binary: Path::new(route["binary"].as_str().ok_or(BLOCKED)?),
                 worker: Path::new(self.routes["worker"]["binary"].as_str().ok_or(BLOCKED)?),
                 endpoint: Path::new(route["socket"].as_str().ok_or(BLOCKED)?),
@@ -129,7 +138,13 @@ impl Client<'_> {
                 thinking: "off",
                 timeout: Duration::from_secs(20).min(timeout),
             };
-            check(reviewer.probe(self.cancel)? == route["capabilities"])?;
+            let capabilities = if selected {
+                reviewer = reviewer.flash_sample();
+                &route["sample_capabilities"]
+            } else {
+                &route["capabilities"]
+            };
+            check(reviewer.timeout <= timeout && reviewer.probe(self.cancel)? == *capabilities)?;
             let mut response =
                 reviewer.run_media(phase, prompt, binding, self.cancel, None, images)?;
             response.evidence["fixture_only"] = json!(true);

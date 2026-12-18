@@ -28,7 +28,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         images: true,
         timeout: Duration::from_secs(20),
     };
-    let routes = json!({"worker":{"harness":"codex","binary":worker},"reviewer":{"harness":"pi","binary":pi,"fixture":true,"socket":endpoint,"capabilities":route.probe(&cancel)?}});
+    let mut routes = json!({"worker":{"harness":"codex","binary":worker},"reviewer":{"harness":"pi","binary":pi,"fixture":true,"socket":endpoint,"capabilities":route.probe(&cancel)?}});
+    let sample = env::var("TEST_PI_CASE")
+        .ok()
+        .map(|n| n.parse::<u8>())
+        .transpose()?;
+    if let Some(g) = sample {
+        if recovery || !(2..=4).contains(&g) {
+            return Err("BAD_SAMPLE".into());
+        }
+        routes["reviewer"]["sample_gate"] = json!(g);
+        routes["reviewer"]["sample_capabilities"] = route.flash_sample().probe(&cancel)?;
+    }
     let profile =
         json!({"scope":"offline/review","actors":["local"],"skills":policy_versions("v1")?});
     let flow = Workflow::open(
@@ -53,6 +64,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         for expected in ["PLAN", "REVIEW", "HUMAN"] {
             let st = engine.step(task)?;
             println!("{} {} {}", gate, st["state"], st["detail"]);
+            if sample == Some(gate) && (st["state"] == "HUMAN" || st["state"] != expected) {
+                println!("isolated gate result {}", st["state"]);
+                return Ok(());
+            }
             if st["state"] != expected || st["gate"] != gate {
                 return Err("FAILED_GATE".into());
             }

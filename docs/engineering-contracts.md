@@ -132,3 +132,7 @@ Only a disposable in-memory copy of offline/review with a fixture Pi route may r
 ### G0 comparison mode
 
 For a reviewed first gate, risk.track from existing W and R1 calls can produce route_preview on the owner status. No extra model call is made. Both entrances keep their original reviews floor. Mixed items require matching independent references and owner approval before creation. Coupled work requires a parent analysis. An independent veto or missing local boundaries blocks the fast route. FastLab only exercises F1/F2 on synthetic packets. Its simulated confirmations are never workflow signatures.
+
+### Metered single-gate exercise
+
+Only an explicitly chosen synthetic gate in the isolated Pi lab can use a second, metered sample route. Bind both probes and the selected gate to the deployment. A missing probe, unsupported gate, or out-of-budget request fails closed. The entire mixed run is marked fixture-only and stops before any synthetic owner reply at the sampled gate. The caller must independently verify the free provider, exact synthetic input, request count and per-request cost.
