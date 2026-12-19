@@ -265,14 +265,26 @@ impl Workflow {
     }
 }
 
-fn check_runs(task: &str, events: &[Value], runs: &[Value], single: bool) -> Checked<()> {
-    if events.len() <= 3 {
-        return ensure(runs.is_empty(), "BAD_CHAIN");
+pub(super) fn check_runs(
+    task: &str,
+    events: &[Value],
+    runs: &[Value],
+    single: bool,
+) -> Checked<()> {
+    // The first notice precedes the scope reply and all F2 calls.
+    if !single && events.len() == 2 {
+        return ensure(
+            runs.is_empty() && events[1]["to"] == "F1Confirmation",
+            "BAD_CHAIN",
+        );
     }
     let start = if single { 2 } else { 3 };
-    ensure(events.len() >= start + 3 && runs.len() == 3, "BAD_CHAIN")?;
+    ensure(
+        events.len() == start + runs.len() && runs.len() <= 3,
+        "BAD_CHAIN",
+    )?;
     let mut ids = BTreeSet::new();
-    for (index, phase) in ["R1", "W", "R2"].iter().enumerate() {
+    for (index, phase) in ["R1", "W", "R2"].iter().take(runs.len()).enumerate() {
         let p = &runs[index];
         let binding = hash(&json!([
             "fast-shadow-v1",
@@ -305,7 +317,12 @@ pub(crate) fn check_archive(
     let events = history.as_array().ok_or(CHANGED)?;
     let evidence = object(db, text(&path["evidence"])?)?;
     let single = policy(path)? == Policy::FinalOnly;
-    check_runs(task, events, evidence.as_array().ok_or(CHANGED)?, single)?;
+    let machine = if path["state"] == "FAST_DONE" {
+        events.split_last().ok_or(CHANGED)?.1
+    } else {
+        events
+    };
+    check_runs(task, machine, evidence.as_array().ok_or(CHANGED)?, single)?;
     let receipts = path["receipts"].as_array().ok_or(CHANGED)?;
     let expected = match path["state"].as_str() {
         Some("FAST_F2") if single => (5, 0),
@@ -346,4 +363,28 @@ pub(crate) fn check_archive(
         )?;
     }
     Ok(())
+}
+
+pub(crate) fn check_veto(db: &Connection, task: &str, generation: i64, key: &Value) -> Checked<()> {
+    let record = object(db, text(key)?)?;
+    let source = object(db, text(&record["version"])?)?;
+    let history = object(db, text(&source["fast_restart_history"])?)?;
+    let events = history.as_array().ok_or(CHANGED)?;
+    let last = events.last().ok_or(CHANGED)?;
+    let runs = record["runs"].as_array().ok_or(CHANGED)?;
+    ensure(
+        record["task"] == task
+            && record["generation"] == generation
+            && source["require_all_gates"] == true
+            && source["fast_restart_head"] == hash(last)?
+            && text(&last["escalation"])? == record["reason"]
+            && !runs.is_empty(),
+        "CHANGED",
+    )?;
+    check_runs(
+        task,
+        events,
+        runs,
+        record["final_only"].as_bool().ok_or(CHANGED)?,
+    )
 }

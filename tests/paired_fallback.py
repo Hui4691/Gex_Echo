@@ -13,7 +13,7 @@ from test_rust_compat import BIN, RUST
 from test_rust_board import Watcher
 
 
-def exercise(board, missing=False, reviews=4):
+def exercise(board, missing=False, reviews=4, durable=False):
     with ExitStack() as stack:
         root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
         _, _, routes, env, project, _, servers, cfg, save = deployment(root, stack, reviews)
@@ -85,6 +85,37 @@ def exercise(board, missing=False, reviews=4):
                 frozen = list(dst.iterdump())
         if board and not missing:
             env["HOME"] = w.env["HOME"]
+        if durable:
+            assert not missing and reviews == 4
+            reset = run(BIN / "examples/fast_shadow", "escalate")
+            assert reset["generation"] > generation and reset["version"] != previous
+            with closing(sqlite3.connect(root / "shadow.sqlite")) as src:
+                with closing(sqlite3.connect(db_path)) as dst:
+                    src.backup(dst)
+                old=json.loads(src.execute("SELECT body FROM attempt WHERE head=1").fetchone()[0])
+                assert old["veto_archive"]
+                assert src.execute("DELETE FROM object WHERE hash=?", (old["veto_archive"],)).rowcount == 1
+                src.commit()
+            p=subprocess.run([BIN / "examples/fast_shadow","escalate"],cwd=root,env=env,text=True,capture_output=True,timeout=30)
+            assert p.returncode and p.stderr.strip()=='Error: "CHANGED"',p.stderr
+            result = w.wait() if board else local("run")
+            assert result["state"]=="HUMAN" and result["gate"]==1 and result["generation"]==reset["generation"]
+            assert result["review_count"]==4 and result["require_all_gates"]
+            assert "route_preview" not in result  # the public CLI only offers eligible shortcuts
+            with closing(sqlite3.connect(db_path.as_uri()+"?mode=ro",uri=True)) as src:
+                with closing(sqlite3.connect(root / "shadow.sqlite")) as dst:
+                    src.backup(dst)
+            assert run(BIN / "examples/fast_shadow","veto-status")["route"]["track"]=="standard"
+            assert sorted(seen)==["R1","R2","W"],seen
+            assert [len(s.calls) for s in servers.values()]==[4,7]
+            with closing(sqlite3.connect(db_path)) as db:
+                assert db.execute("SELECT count(*) FROM attempt WHERE packet IS NOT NULL").fetchone()==(0,)
+                body=json.loads(db.execute("SELECT body FROM attempt WHERE head=1").fetchone()[0])
+                for role,count in [("W",1),("R1",1),("R2",0)]:
+                    evidence=json.loads(db.execute("SELECT content FROM object WHERE hash=?",(body[role]["evidence"],)).fetchone()[0])
+                    assert sum(r.get("action")=="REUSE" and r["gate"]==1 for r in evidence["usage"]["reads"])==count
+            print("PASS durable veto restarted from sealed evidence", "board" if board else "local",flush=True)
+            return
         result = run(BIN / "examples/fast_shadow", "fallback")
         if missing:
             assert result["state"] == "BLOCKED_RUNTIME", result
@@ -220,5 +251,7 @@ if __name__ == "__main__":
     exercise(True, missing=True)
     exercise(False, reviews=1)
     exercise(False, reviews=2)
+    exercise(False,durable=True)
+    exercise(True,durable=True)
     for phase in ("R1", "W", "R2"):
         exercise_scope(phase)

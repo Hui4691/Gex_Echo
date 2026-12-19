@@ -192,6 +192,12 @@ impl Workflow {
         self.queue(task, generation, state)
     }
     pub(super) fn update(&self, task: &str, a: &Attempt, state: &str) -> Checked<()> {
+        self.reseal(task, a, state)?;
+        self.queue(task, a.generation, state)
+    }
+
+    // Persist metadata inside the caller's transaction without issuing a second job.
+    pub(super) fn reseal(&self, task: &str, a: &Attempt, state: &str) -> Checked<()> {
         let seal = hash(&json!([
             SCOPE,
             task,
@@ -204,7 +210,7 @@ impl Workflow {
             "UPDATE attempt SET state=?,body=?,seal=? WHERE task=? AND gen=?",
             params![state, wire(&a.body)?, seal, task, a.generation],
         )?;
-        self.queue(task, a.generation, state)
+        Ok(())
     }
     pub(super) fn revise(&self, task: &str, mut a: Attempt, reason: &str) -> Checked<()> {
         ensure(!reason.trim().is_empty(), "REASON_REQUIRED")?;

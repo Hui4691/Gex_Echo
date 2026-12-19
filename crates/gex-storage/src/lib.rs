@@ -168,6 +168,9 @@ fn verify_attempts(db: &Connection, routes: &str, scope: &str) -> Checked<u64> {
                 return Err(CHANGED);
             }
         }
+        if let Some(key) = body.get("veto_archive") {
+            workflow::fast_owner::check_veto(db, &task, generation, key)?;
+        }
         if let Some(path) = body.get("fast_path") {
             workflow::fast_owner::check_archive(db, &task, generation, path)?;
         }

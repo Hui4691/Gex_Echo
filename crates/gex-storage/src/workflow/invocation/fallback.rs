@@ -1,4 +1,4 @@
-//! Rehearse a veto in a private in-memory copy. No writes to the source ledger.
+//! Share the same vetted G1 restart between in-memory rehearsal and durable escalation.
 use super::*;
 use gex_core::workflow::routing::{FastLab, Policy, State};
 use rusqlite::backup::Backup;
@@ -51,6 +51,108 @@ impl Workflow {
         Ok(counts)
     }
 
+    fn restart_from_veto(
+        &self,
+        task: &str,
+        lab: &FastLab,
+        reason: String,
+        now: i64,
+    ) -> Checked<Restart> {
+        let old = self.fast_basis_attempt(task)?;
+        let mut source = object(&self.db, &self.version(task)?)?;
+        let mut positions = BTreeMap::new();
+        // reviewed_fast_lab checked the invocation, role, generation and source.
+        if source["library"].get("research").is_some() && source["library"]["frame_trial"] == false
+        {
+            for phase in ["W", "R1", "R2"] {
+                let proof = object(&self.db, text(&old.body[phase]["evidence"])?)?;
+                let mut rows = vec![];
+                excerpts::collect(&proof, 1, &mut rows);
+                for r in &mut rows {
+                    r["restart"] = json!(true);
+                }
+                positions.insert(phase.to_owned(), rows);
+            }
+        }
+        source["require_all_gates"] = json!(true);
+        source["review_count"] = json!(4);
+        source["fast_restart_head"] = json!(lab.pin());
+        source["fast_restart_history"] = json!(store(&self.db, &json!(lab.history()))?);
+        self.db
+            .execute("UPDATE review_path SET required=4 WHERE task=?", [task])?;
+        self.replace_input(task, 1, &source, now, false)?;
+        let head = self.head(task)?;
+        ensure(
+            head.state == "WORK"
+                && head.gate == 1
+                && head.generation > old.generation
+                && head.packet.is_none(),
+            "BAD_CHAIN",
+        )?;
+        Ok(Restart {
+            task: task.to_owned(),
+            version: self.version(task)?,
+            generation: head.generation,
+            reason,
+            positions,
+        })
+    }
+
+    /// A candidate can require a stricter review, never confer approval.
+    pub fn escalate_fast(
+        &self,
+        actor: &str,
+        task: &str,
+        rev: i64,
+        trial: &FastLab,
+        runs: &[Value],
+        now: i64,
+    ) -> Checked<Value> {
+        self.write(|| {
+            self.access(actor, task)?;
+            ensure(
+                self.restart.is_none()
+                    && self.routes["transport"] == "paired-v1"
+                    && !self.amending(task)?,
+                "STANDARD_REQUIRED",
+            )?;
+            ensure(self.status_inner(task)?["rev"] == rev, "STALE")?;
+            let old = self.active(task)?;
+            let policy = match old.state.as_str() {
+                "HUMAN" => Policy::FinalOnly,
+                "FAST_RUN" => Policy::Both,
+                _ => return Err(Failure("NOT_READY")),
+            };
+            let lab = self
+                .fast_projection_inner(actor, task, policy, true)?
+                .resume_verified(trial.history(), trial.pin())
+                .map_err(Failure)?;
+            let source = object(&self.db, &self.version(task)?)?;
+            ensure(
+                old.gate == 1
+                    && old.packet.is_none()
+                    && source.get("family").is_none()
+                    && source.get("fast_restart_head").is_none()
+                    && source["require_all_gates"] != true
+                    && lab.state() == State::Standard(1)
+                    && !runs.is_empty(),
+                "FAST_ESCALATION_REQUIRED",
+            )?;
+            fast_owner::check_runs(task, lab.history(), runs, policy == Policy::FinalOnly)?;
+            let reason = text(&lab.history().last().ok_or(CHANGED)?["escalation"])?.to_owned();
+            let restart = self.restart_from_veto(task, &lab, reason, now)?;
+            let record = json!({
+                "task":task, "generation":restart.generation, "version":restart.version,
+                "reason":restart.reason, "positions":restart.positions, "runs":runs,
+                "final_only":policy==Policy::FinalOnly
+            });
+            let mut next = self.head(task)?;
+            next.body["veto_archive"] = json!(store(&self.db, &record)?);
+            self.reseal(task, &next, &next.state)?;
+            self.status_inner(task)
+        })
+    }
+
     /// Verify the source, reapply the shadow transitions and invalidate the
     /// unsigned G1 in the copy. Never accept a new scope or approval here.
     pub fn standard_trial(
@@ -85,53 +187,39 @@ impl Workflow {
             "FAST_ESCALATION_REQUIRED",
         )?;
         let reason = text(&last["escalation"])?.to_owned();
-        let restart = copy.write(|| {
-            let old = copy.fast_basis_attempt(task)?;
-            let mut source = object(&copy.db, &copy.version(task)?)?;
-            let mut positions = BTreeMap::new();
-            // reviewed_fast_lab checked the invocation, role, generation and source.
-            if source["library"].get("research").is_some()
-                && source["library"]["frame_trial"] == false
-            {
-                for phase in ["W", "R1", "R2"] {
-                    let proof = object(&copy.db, text(&old.body[phase]["evidence"])?)?;
-                    let mut rows = vec![];
-                    excerpts::collect(&proof, 1, &mut rows);
-                    for r in &mut rows {
-                        r["restart"] = json!(true);
-                    }
-                    positions.insert(phase.to_owned(), rows);
-                }
-            }
-            source["require_all_gates"] = json!(true);
-            source["review_count"] = json!(4);
-            source["fast_restart_head"] = json!(lab.pin());
-            source["fast_restart_history"] = json!(store(&copy.db, &json!(lab.history()))?);
-            copy.db
-                .execute("UPDATE review_path SET required=4 WHERE task=?", [task])?;
-            copy.replace_input(task, 1, &source, now, false)?;
-            let head = copy.head(task)?;
-            ensure(
-                head.state == "WORK"
-                    && head.gate == 1
-                    && head.generation > old.generation
-                    && head.packet.is_none(),
-                "BAD_CHAIN",
-            )?;
-            Ok(Restart {
-                task: task.to_owned(),
-                version: copy.version(task)?,
-                generation: head.generation,
-                reason,
-                positions,
-            })
-        })?;
+        let restart = copy.write(|| copy.restart_from_veto(task, &lab, reason, now))?;
         copy.restart = Some(restart);
         Ok(copy)
     }
 }
 
 impl Restart {
+    pub(super) fn persisted(
+        flow: &Workflow,
+        task: &str,
+        head: &Attempt,
+        version: &str,
+    ) -> Checked<Option<Self>> {
+        if head.gate != 1 {
+            return Ok(None);
+        }
+        let Some(key) = head.body.get("veto_archive") else {
+            return Ok(None);
+        };
+        let v = object(&flow.db, text(key)?)?;
+        ensure(
+            v["task"] == task && v["generation"] == head.generation && v["version"] == version,
+            "BAD_CHAIN",
+        )?;
+        Ok(Some(Self {
+            task: task.to_owned(),
+            version: version.to_owned(),
+            generation: head.generation,
+            reason: text(&v["reason"])?.to_owned(),
+            positions: serde_json::from_value(v["positions"].clone()).map_err(|_| CHANGED)?,
+        }))
+    }
+
     pub(super) fn project(
         &self,
         task: &str,

@@ -74,6 +74,7 @@ impl<'a> Shadow<'a> {
         let count = match self.lab.state() {
             State::F1Confirmation => 0,
             State::F2Confirmation => 3,
+            State::Standard(1) if (1..=3).contains(&self.runs.len()) => self.runs.len(),
             _ => return Err("NOT_READY"),
         };
         if self.runs.len() != count || self.answers.len() != count {
@@ -84,6 +85,13 @@ impl<'a> Shadow<'a> {
         }
         if checked.lab.pin() != self.lab.pin() || checked.runs != self.runs {
             return Err("STALE");
+        }
+        if checked.lab.state() == State::Standard(1) {
+            return self
+                .engine
+                .flow
+                .escalate_fast(self.actor, self.task, rev, &checked.lab, &checked.runs, now)
+                .map_err(|e| e.code());
         }
         self.engine
             .flow

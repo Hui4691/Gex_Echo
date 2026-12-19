@@ -276,6 +276,35 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("{status}");
         return Ok(());
     }
+    if env::args().nth(1).as_deref() == Some("veto-status") {
+        assert_eq!(before["route_preview"]["route"]["track"], "standard");
+        assert!(Shadow::start(&engine, actor, &task).is_err());
+        println!("{}", before["route_preview"]);
+        return Ok(());
+    }
+    if env::args().nth(1).as_deref() == Some("escalate") {
+        let mut trial = Shadow::start(&engine, actor, &task)?;
+        let dir = root.join("escalation-journal");
+        gex_platform::directory(&dir, false)?;
+        while matches!(
+            trial.lab().state(),
+            State::F2Plan | State::F2 | State::F2Review
+        ) {
+            trial.step_once(&dir)?;
+        }
+        let rev = before["rev"].as_i64().ok_or("rev")?;
+        assert_eq!(trial.lab().state(), State::Standard(1));
+        assert_eq!(
+            trial.stage_owner(rev - 1, gex_platform::local::now()?),
+            Err("STALE")
+        );
+        let next = trial.stage_owner(rev, gex_platform::local::now()?)?;
+        assert!(trial.stage_owner(rev, gex_platform::local::now()?).is_err());
+        assert_eq!(next["state"], "WORK");
+        assert_eq!(next["rev"], rev + 1);
+        println!("{next}");
+        return Ok(());
+    }
     if env::args().nth(1).as_deref() == Some("hold") {
         let mut trial = Shadow::start(&engine, actor, &task)?;
         assert_eq!(trial.run()?, State::ScopeDecision);

@@ -122,6 +122,11 @@ impl Workflow {
         }
         if let Some(restart) = &self.restart {
             restart.project(task, &head, issued, &mut ctx)?;
+        } else if source.get("fast_restart_head").is_some()
+            && let Some(restart) =
+                fallback::Restart::persisted(self, task, &head, text(&issued["source"])?)?
+        {
+            restart.project(task, &head, issued, &mut ctx)?;
         }
         if !excerpts.is_empty() {
             ctx["prior_excerpts"] = json!(excerpts);
