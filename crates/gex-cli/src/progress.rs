@@ -276,6 +276,8 @@ pub fn present(p: &Project, flow: &Workflow, st: &mut Value) -> Result<()> {
         "TRIAL_ENDED" => "试验结束，未正式交付",
         "CANCELLED" => "已终止",
         "CLOSED" => "已结单",
+        "APPROVED" if st["family"]["state"] == "CLOSED" => "整体交付已签认",
+        "APPROVED" if st["action"] == "REVIEW_FAMILY" => "已确认拆分，等待子单与整体联验",
         _ => &format!("已暂停 · {state}"),
     };
     let folder = destination(p, st)?;
@@ -323,6 +325,13 @@ pub fn present(p: &Project, flow: &Workflow, st: &mut Value) -> Result<()> {
             lines.push(escape(value));
         }
     }
+    if let Some(family) = st.get("family") {
+        lines.push(format!(
+            "整体核验 {}，本人签认 {}",
+            txt(&family["receipt"])?,
+            txt(&family["seal"])?
+        ));
+    }
     let rows = flow.documents(task, rev).map_err(|e| e.code())?;
     let archive = if state == "CLOSED" {
         Some(gex_delivery::export(st, &rows)?)
@@ -350,4 +359,45 @@ pub fn present(p: &Project, flow: &Workflow, st: &mut Value) -> Result<()> {
     .map_err(|e| e.code())?;
     st["folder"] = json!(folder);
     Ok(())
+}
+
+#[cfg(all(target_os = "linux", feature = "pi-runtime"))]
+pub(crate) fn child(
+    p: &Project,
+    st: &mut Value,
+    id: &str,
+    rows: &[Value],
+) -> Result<Option<Vec<u8>>> {
+    st["card"] = json!(format!("child_{}", txt(&st["task_id"])?));
+    st["title"] = json!(format!("子单 {id}"));
+    let folder = destination(p, st)?;
+    let mut lines = vec![
+        format!("# 子单 {}", escape(id)),
+        format!("G{} · {}", st["gate"], txt(&st["state"])?),
+    ];
+    if st["state"] == "HUMAN" {
+        approvals(st, &mut lines, escape, "回复")?;
+    }
+    for row in rows {
+        append(&folder, row, st, &mut lines)?;
+    }
+    let archive = if st["state"] == "CLOSED" {
+        let (data, summary) = gex_delivery::export(st, rows)?;
+        let name = format!("四关交付-V{}.zip", st["generation"]);
+        immutable(&folder.join(&name), &data)?;
+        lines.push(format!("[交付包]({name})"));
+        st["archive"] = json!(folder.join(name));
+        st["sha256"] = summary["archive_sha256"].clone();
+        Some(data)
+    } else {
+        None
+    };
+    save(
+        &folder.join("进度与决策.md"),
+        txt(&st["task_id"])?,
+        st["rev"].as_i64().ok_or("STALE")?,
+        &lines,
+    )?;
+    st["folder"] = json!(folder);
+    Ok(archive)
 }

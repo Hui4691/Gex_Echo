@@ -80,6 +80,13 @@ enum Command {
     },
     /// 登记需求并冻结本单资料，不调用模型
     New(local::New),
+    #[cfg(all(target_os = "linux", feature = "pi-runtime"))]
+    /// 独立项目父单和子需求（Pi 候选运行时）
+    Family {
+        card: String,
+        #[command(subcommand)]
+        action: local::family::Action,
+    },
     /// 推进到下一次需要本人操作的位置
     Run,
     /// 回复已展示的卡片与版本
@@ -159,6 +166,10 @@ fn run(cli: Cli) -> Result<(), String> {
             println!("{}", path.display());
         }
         Command::New(request) => println!("{:#}", local::Local::open(&root)?.create(request)?),
+        #[cfg(all(target_os = "linux", feature = "pi-runtime"))]
+        Command::Family { card, action } => {
+            println!("{:#}", local::Local::open(&root)?.family(&card, action)?)
+        }
         Command::Run => println!("{:#}", local::Local::open(&root)?.run()?),
         Command::Reply { card, rev, text } => {
             println!("{:#}", local::Local::open(&root)?.reply(&card, rev, &text)?)

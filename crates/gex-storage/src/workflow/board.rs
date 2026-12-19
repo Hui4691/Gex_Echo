@@ -232,7 +232,9 @@ impl Workflow {
                 "WRONG_CHANNEL",
             )?;
             let notify = local && Phase::for_state(state).is_none();
-            let settled = local && matches!(state, "CANCELLED" | "TRIAL_ENDED" | "CLOSED");
+            let settled = local
+                && (matches!(state, "CANCELLED" | "TRIAL_ENDED" | "CLOSED")
+                    || status["family"]["state"] == "CLOSED");
             let n = self.db.execute(
                 "UPDATE board_link SET output=?, rendered=?,
                  notified=CASE WHEN ? THEN ? ELSE notified END, settled=?

@@ -37,6 +37,55 @@ impl Workflow {
         Ok(offer)
     }
 
+    /// Read a completed split after an interrupted owner command. Never
+    /// synthesize new consent from a child list or an existing signature.
+    pub fn replay_split(
+        &self,
+        root: &str,
+        consent: SplitConsent<'_>,
+        rows: &Value,
+    ) -> Checked<Value> {
+        let tx = self.db.unchecked_transaction()?;
+        validate(&tx)?;
+        let SplitConsent {
+            actor,
+            request,
+            approve_candidate,
+            approve_split,
+        } = consent;
+        self.split_owner(actor, root)?;
+        let current = self.active(root)?;
+        ensure(
+            current.state == "APPROVED"
+                && current.gate == 1
+                && current.body["W"]["candidate"] == approve_candidate,
+            "STALE_PARENT",
+        )?;
+        let binding = object(&tx, approve_split)?;
+        ensure(
+            binding["owner"] == actor
+                && binding["parent"]["task"] == root
+                && binding["proposals"] == *rows,
+            "CONFLICT",
+        )?;
+        let preview =
+            portfolio::preview_split(&binding["parent"], &binding["children"]).map_err(Failure)?;
+        let offer = json!({"id":approve_split,"binding":binding,"preview":preview});
+        let signature = hash(&json!([
+            "approve_scope_and_split",
+            offer,
+            approve_candidate,
+            approve_split
+        ]))?;
+        let group = self
+            .replay(actor, request, &signature)?
+            .ok_or(Failure("ALREADY_SIGNED"))?;
+        ensure(group["offer"] == approve_split, "STALE_PARENT")?;
+        self.check_family(root, &group)?;
+        tx.commit()?;
+        Ok(group)
+    }
+
     fn offer_inner(&self, actor: &str, task: &str, proposals: &Value) -> Checked<Value> {
         self.split_owner(actor, task)?;
         let a = self.active(task)?;

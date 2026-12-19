@@ -384,3 +384,12 @@ G4 经 `gex_delivery::portfolio::journey` 从当前账本重新组装各子包�
 - Pi R1 只收原始需求、已签子目标和适用的父级规则。每项至少一条独立检查，额外检查也须绑定目标。宿主先持久化计划。R2 读取计划、关联方向及子单 PRD，不读取先前交接评语。重复段落按内容精确共享，按子单顺序还原，只有更短时使用。引用按各子单原文回查。目标、引文、创建到恢复的实际路径、上线次序和历史兼容均须闭环。
 - 只向宿主开放 review_family 和 confirm_family。未通过的答复保留用量和审计记录，同一版本只重验失败阶段。有效结果进入 HUMAN。本人确认绑定父任务、终审凭证及请求号，受同一写事务保护。全组结案由 family.state 和 seal 表示，保留原 G1 APPROVED 作为继承依据。重开后旧凭证不能重新生效。
 - 按需建立 family_attempt、family_review、family_approval 索引。旧任务无此登记时不推断批准。恢复后重新检查当前权限、版本、所有交接和原回执。两种入口使用独立测试副本验证宿主流程，用户命令与看板通知需另验。
+
+### Linux 候选版独立项目的父单命令
+
+使用 --features pi-runtime 构建，在已绑定的独立项目、paired-v1 路由下，以 gex-rs --project 项目目录 family 本地卡号 进入。沿用本地项目锁和本人身份。没有对应的模型工具。仅当前本地卡可操作，Multica 仍经看板既有授权路径。
+
+1. G1 待本人确认时用 offer 从标准输入读子单数组。每项含 id、result、owner、success、independent、track、requires 和 rules，分别给出所有依赖编号和所用父规则编号。goal、scope、direction、evidence、acceptance 以实际引文声明继承。用 split 候选摘要 方案摘要 请求号 再读同一数组。两份摘要和实际签认版本须相符。重试使用同一请求号，换稿、换范围或改号不能重复拆分。
+2. list 查看范围和依赖，run 子单编号 推进到下一停点，show 子单编号 显示资料目录及 view。reply 子单编号 view 请求号 回复原文 只处理本次决定。已展示的工作稿及归档在回复前重验，换版必须重新查看。
+3. 两端 G2 通过后用 mechanism 上游编号 下游编号 联审。两端 G4 完成后用 handoff 上游编号 下游编号 复验，标准输入为含 from、to 两段交付原文的 JSON 对象。保留返回的 receipt。
+4. review 从标准输入读取交接 receipt 数组，无交接时传空数组。逐一核查所有子单的实际文件和归档，待本人确认时返回 HUMAN。用 confirm 整体验收凭证 请求号 明确签认。有效结案保留父 G1，并将本地卡标为已处理，可继续接单。状态中的 family.seal 用于回查整组签认。

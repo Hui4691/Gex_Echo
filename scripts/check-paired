@@ -4,8 +4,8 @@ set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."
 case "${1:-all}" in
-  all|parity|entry|runtime|shadow) ;;
-  *) echo "usage: scripts/check-paired [all|parity|entry|runtime|shadow]" >&2; exit 2 ;;
+  all|parity|entry|runtime|shadow|family) ;;
+  *) echo "usage: scripts/check-paired [all|parity|entry|runtime|shadow|family]" >&2; exit 2 ;;
 esac
 reference=265b203f127bea1f3a8664653b14e83d1b6163ea
 archive=$(mktemp -d /tmp/gex-paired.XXXXXXXX)
@@ -40,6 +40,10 @@ export CARGO_TARGET_DIR="$archive" PYTHONPATH="$archive:$archive/tests"
 if [[ ${1:-all} == all || ${1:-all} == shadow || ${1:-all} == entry ]]; then
   "$python" -B tests/paired_shadow.py
   if [[ ${1:-all} == shadow ]]; then exit 0; fi
+fi
+if [[ ${1:-all} == all || ${1:-all} == family || ${1:-all} == entry ]]; then
+  "$python" -B tests/paired_family_cli.py
+  if [[ ${1:-all} == family ]]; then exit 0; fi
 fi
 if [[ ${1:-all} != parity ]]; then
   PM_VERIFY_BROWSER=1 bash scripts/check-test-count 7 "$python" -B tests/paired_runtime.py

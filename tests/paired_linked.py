@@ -2,7 +2,7 @@
 import json
 from paired_cli import booking, inspect_request
 
-def linked(servers, invoke, binary):
+def prepare(servers):
     worker, reviewer = (servers[k] for k in ("worker", "reviewer"))
     start = len(reviewer.calls)
     del worker.answers[len(worker.calls):]
@@ -128,6 +128,11 @@ def linked(servers, invoke, binary):
         elif obj["phase"]=="R1":
             assert "candidate" not in obj and "时段号" not in repr(obj)
     worker.inspect = reviewer.inspect = inspect
+    return worker,reviewer,start
+
+
+def linked(servers, invoke, binary):
+    worker, reviewer, start = prepare(servers)
     outcome=json.loads(invoke(binary,"linked"))
     assert outcome["state"]=="PAIR_RELEASED"
     assert len(reviewer.calls)==start+32 and len(worker.calls)==11

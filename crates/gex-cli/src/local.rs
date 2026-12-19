@@ -1,4 +1,6 @@
 mod action;
+#[cfg(all(target_os = "linux", feature = "pi-runtime"))]
+pub mod family;
 pub mod task;
 use crate::progress;
 use clap::Args;
@@ -259,6 +261,7 @@ pub(crate) fn describe(st: &Value) -> Value {
         "revision",
         "reuse",
         "memory_history",
+        "family",
         "trial_g2",
         "delivery_rev",
         "summary",
