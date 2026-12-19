@@ -117,6 +117,9 @@ impl Scope {
             if row["hash"] != pin {
                 return Err("STALE_BINDING");
             }
+            if self.originals.iter().any(|prior| covers(prior, &v)) {
+                continue;
+            }
             let file_hash = v.as_object_mut().ok_or(BAD)?.remove("sha256").ok_or(BAD)?;
             let n = v.to_string().len();
             if r.spent + n > 2048 || !r.seen.insert(pin.clone()) {
@@ -199,7 +202,21 @@ impl Scope {
         let mut results = vec![];
         let mut records = vec![];
         let mut limited = false;
+        let mut originals = vec![];
+        let mut contained = false;
         for mut hit in hits {
+            let original = hit.get("excerpt").is_none()
+                && matches!(hit["kind"].as_str(), Some("code" | "wiki"));
+            if original
+                && self
+                    .originals
+                    .iter()
+                    .chain(&originals)
+                    .any(|prior| covers(prior, &hit))
+            {
+                contained = true;
+                continue;
+            }
             let pin = hash(&hit)?;
             if next.contains(&pin) {
                 continue;
@@ -217,6 +234,11 @@ impl Scope {
             next.insert(pin.clone());
             bytes += size;
             let mut record = select(&hit, &["id", "kind", "path", "start", "end", "sha256"]);
+            if original {
+                let mut source = hit.clone();
+                source["sha256"] = file_hash.clone();
+                originals.push(source);
+            }
             record["sha256"] = file_hash;
             record["hash"] = json!(pin);
             record["origin"] = json!("research");
@@ -228,18 +250,6 @@ impl Scope {
             records.push(record);
             results.push(hit);
         }
-        let originals = results
-            .iter()
-            .zip(&records)
-            .filter(|(v, _)| {
-                v.get("excerpt").is_none() && matches!(v["kind"].as_str(), Some("code" | "wiki"))
-            })
-            .map(|(v, r)| {
-                let mut v = v.clone();
-                v["sha256"] = r["sha256"].clone();
-                v
-            })
-            .collect::<Vec<_>>();
         let mut submission = json!({"investigation":self.base["investigation"]});
         let miss = results.is_empty();
         if !miss {
@@ -249,6 +259,8 @@ impl Scope {
         }
         submission["lookup_status"] = json!(if limited {
             "部分资料超过预算，请缩小范围或说明依据缺口"
+        } else if miss && contained {
+            "所查行段已在本次 investigation 原文中，按同一 ID 和行号核对"
         } else if miss {
             "无新增命中，请换词或说明依据缺口"
         } else {
@@ -268,6 +280,17 @@ impl Scope {
         self.trace.extend(records);
         Ok(())
     }
+}
+
+// Only one contiguous original can stand in for a multi-line quote.
+// An excerpt or a union of shorter reads cannot prove the same quote.
+fn covers(prior: &Value, hit: &Value) -> bool {
+    prior["id"] == hit["id"]
+        && prior["kind"] == hit["kind"]
+        && prior["sha256"] == hit["sha256"]
+        && prior.get("excerpt").is_none()
+        && matches!((prior["start"].as_u64(),prior["end"].as_u64(),hit["start"].as_u64(),hit["end"].as_u64()),
+            (Some(a),Some(b),Some(c),Some(d)) if a<=c && d<=b)
 }
 
 fn hit(id: &str, d: &Value, start: usize, end: usize, body: &str) -> Value {
