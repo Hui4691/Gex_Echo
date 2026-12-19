@@ -1,4 +1,5 @@
 """One signed split used a published decision from another signed split."""
+from pathlib import Path
 from paired_cli import inspect_request
 from shadow_fixture import shadow_answers
 
@@ -64,41 +65,68 @@ def related(cli, source, rows, worker, reviewer, path, original, project):
     print("PASS coordinated source G1 separately signed, original package unchanged",flush=True)
     # Complete the priority group, including both linked reviews. Only then
     # may the next card present its own G1 candidate to the owner.
-    review_start = len(reviewer.calls)
-    worker_start = len(worker.calls)
     original_inspect = worker.inspect
-    from paired_linked import prepare
-    scope = worker.answers[worker_start-1]["candidate"]["rules"][0]
-    assert scope["test"] == change
-    prepare({"worker":worker, "reviewer":reviewer}, approved=scope)
-    check = reviewer.inspect
-    worker.inspect = lambda role,i,req: check(role,i-worker_start+1,req)
-    def family(*args, **kwargs):
-        return cli("family",source,*args,**kwargs)
-    def sign(key,gate):
-        st = family("run",key)
-        assert (st["state"],st["gate"]) == ("HUMAN",gate), str(st)[:350]
-        family("reply",key,st["view"],f"again-{key}-{gate}","通过")
-    for key in ("from","to"):
-        sign(key,2)
-    family("mechanism","from","to",error="UNRESOLVED_RISK")
-    family("mechanism","from","to")
-    for key in ("from","to"):
-        sign(key,3)
-        sign(key,4)
-    quotes = {k:rows[0]["scope"] for k in ("from","to")}
-    family("handoff","from","to",data=quotes,error="OPEN_GOAL")
-    edge = family("handoff","from","to",data=quotes)
-    for gate in range(1,5):
-        sign("partial",gate)
-    refs = [edge["receipt"]]
-    assert family("review",data=refs)["stopped"] == "OPEN_GOAL"
-    view = family("review",data=refs)
-    assert queued() == ("WAIT_RELATED","WORK",0)
-    family("confirm",view["receipt"],"finish-again")
-    assert queued() == (None,"WORK",0)
-    print("PASS dependent held through G1 and G4 until source approval",flush=True)
-    assert len(reviewer.calls) == review_start+31
+    def deliver(card, tag, expected, prior=None):
+        archives = {}
+        review_start = len(reviewer.calls)
+        worker_start = len(worker.calls)
+        from paired_linked import prepare
+        scope = worker.answers[worker_start-1]["candidate"]["rules"][0]
+        assert scope["test"] == expected
+        prepare({"worker":worker, "reviewer":reviewer}, approved=scope)
+        check = reviewer.inspect
+        worker.inspect = lambda role,i,req: check(role,i-worker_start+1,req)
+        def family(*args, **kwargs):
+            return cli("family",card,*args,**kwargs)
+        def sign(key,gate):
+            st = family("run",key)
+            assert (st["state"],st["gate"]) == ("HUMAN",gate), str(st)[:350]
+            ack = family("reply",key,st["view"],f"{tag}-{key}-{gate}","通过")
+            if gate == 4:
+                assert ack["state"] == "CLOSED"
+                package = Path(ack["archive"])
+                assert package not in archives and package != path
+                archives[package] = package.read_bytes()
+        for key in ("from","to"):
+            sign(key,2)
+        family("mechanism","from","to",error="UNRESOLVED_RISK")
+        family("mechanism","from","to")
+        for key in ("from","to"):
+            sign(key,3)
+            sign(key,4)
+        quotes = {k:rows[0]["scope"] for k in ("from","to")}
+        family("handoff","from","to",data=quotes,error="OPEN_GOAL")
+        edge = family("handoff","from","to",data=quotes)
+        for gate in range(1,5):
+            sign("partial",gate)
+        refs = [edge["receipt"]]
+        assert len(archives) == 3 and all(archives.values())
+        if prior:
+            assert refs != prior[0]
+            family("review", data=prior[0], error="STALE_PARENT")
+        assert family("review",data=refs)["stopped"] == "OPEN_GOAL"
+        view = family("review",data=refs)
+        assert view["state"] == "HUMAN" and not family("issues")["issues"]
+        if prior:
+            family("confirm",prior[1]["receipt"],"wrong-family",error="STALE_PARENT")
+            assert family("review",data=refs)["receipt"] == view["receipt"]
+            for package, content in prior[2].items():
+                assert package not in archives and package.read_bytes() == content
+        else:
+            assert queued() == ("WAIT_RELATED","WORK",0)
+        signed = family("confirm",view["receipt"],tag)
+        assert signed["state"] == "CLOSED" and signed["receipt"] == view["receipt"]
+        if prior:
+            assert signed["seal"] != prior[1]["seal"] and signed["task"] != prior[1]["task"]
+            assert family("confirm",view["receipt"],tag) == signed
+            assert cli("status")["family"]["seal"] == signed["seal"]
+        else:
+            assert queued() == (None,"WORK",0)
+            print("PASS dependent held through G1 and G4 until source approval",flush=True)
+        assert len(reviewer.calls) == review_start+31
+        assert len(worker.calls) == worker_start+10
+        return refs,signed,archives
+    source_proof = deliver(source,"finish-again",change)
     worker.inspect = reviewer.inspect = original_inspect
     start = len(reviewer.calls)
     assert run() == target
@@ -108,3 +136,11 @@ def related(cli, source, rows, worker, reviewer, path, original, project):
     assert all(old["children"][k]["task"] != revised["children"][k]["task"] for k in old["children"])
     assert path.read_bytes() == original and not reviewer.errors and not worker.errors
     print("PASS source reclosed, dependent independently reviewed and signed without altering archive",flush=True)
+    target_proof = deliver(target,"finish-dependent",rows[0]["acceptance"],source_proof)
+    assert path.read_bytes() == original and not reviewer.errors and not worker.errors
+    for _,_,archives in (source_proof,target_proof):
+        assert all(file.read_bytes() == content for file,content in archives.items())
+    assert len(worker.calls) == 34 and len(reviewer.calls) == 101
+    cli("new","联验结束后的新需求")
+    cli("family",target,"list",error="WRONG_CARD")
+    print("PASS dependent G2 and G4, foreign receipts rejected, six archives intact, next intake",flush=True)
