@@ -52,19 +52,28 @@ impl<'a> Bridge<'a> {
     }
     pub(super) fn exchange(
         &mut self,
-        event: &Value,
+        batch: &mut batch::Batch,
         cancel: &AtomicBool,
         deadline: Instant,
-    ) -> Result<String> {
-        let name = event["toolName"]
-            .as_str()
-            .and_then(|s| s.strip_prefix("mcp__gex__"))
-            .filter(|s| TOOLS.contains(s))
-            .ok_or(BAD)?;
-        let (_, answer) = self.deliver(name, &event["args"], cancel, deadline)?;
-        Ok(sha256(answer.to_string().as_bytes()))
+    ) -> Result<()> {
+        while batch.outstanding() {
+            let call = match batch.pending.take() {
+                Some(call) => call,
+                None => self.receive(cancel, deadline)?,
+            };
+            // Simultaneous reads may reach the serialized socket in reverse
+            // order. Wait for the corresponding Pi start before dispatch.
+            let Some(id) = batch.identify(&call)? else {
+                batch.pending = Some(call);
+                break;
+            };
+            let answer = self.respond(&call)?;
+            batch.bind(id, sha256(answer.to_string().as_bytes()))?;
+        }
+        Ok(())
     }
 
+    #[cfg(feature = "pi-runtime")]
     pub(crate) fn deliver(
         &mut self,
         name: &str,
@@ -75,6 +84,15 @@ impl<'a> Bridge<'a> {
         if !TOOLS.contains(&name) {
             return Err(BAD);
         }
+        let call = self.receive(cancel, deadline)?;
+        if call["name"] != name || call["args"] != *args {
+            return Err(BAD);
+        }
+        let answer = self.respond(&call)?;
+        Ok((call["request"].clone(), answer))
+    }
+
+    fn receive(&mut self, cancel: &AtomicBool, deadline: Instant) -> Result<Value> {
         let until = deadline.min(Instant::now() + Duration::from_secs(3));
         while self.peer.is_none() {
             if cancel.load(Ordering::Relaxed) {
@@ -105,12 +123,18 @@ impl<'a> Bridge<'a> {
             return Err(BAD);
         }
         let call = decode(&buf)?;
-        if call["name"] != name || call["args"] != *args || call["request"].is_null() {
+        if call["request"].is_null() {
             return Err(BAD);
         }
+        Ok(call)
+    }
+
+    fn respond(&mut self, call: &Value) -> Result<Value> {
+        let conn = self.peer.as_mut().ok_or(BAD)?;
+        let name = call["name"].as_str().ok_or(BAD)?;
         let answer = (self.dispatch)(&call["request"], name, &call["args"])?;
         let wire = answer.to_string();
         writeln!(conn.get_mut(), "{wire}").map_err(|_| BAD)?;
-        Ok((call["request"].clone(), answer))
+        Ok(answer)
     }
 }

@@ -121,9 +121,7 @@ pub(super) fn run<'h>(
             } else {
                 tools != 0
             }) || meter["model"] != r.model
-                || meter["requests"]
-                    .as_array()
-                    .is_none_or(|a| a.len() as u64 != tools + 1)
+                || !gex_core::pi_turns_match(meter, tools as usize)
                 || !meter["input_tokens"].is_u64()
                 || !meter["output_tokens"].is_u64()
             {

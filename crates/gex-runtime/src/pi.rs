@@ -2,6 +2,7 @@
 //! a restricted network namespace. No credential or settings from the user profile.
 use super::*;
 use gex_platform::decode;
+mod batch;
 mod events;
 mod tools;
 #[cfg(feature = "pi-runtime")]
@@ -273,11 +274,11 @@ impl Route<'_> {
                 }
                 let settled = session.push(&event)?;
                 if event["type"] == "tool_execution_start" {
-                    session.expected = Some(bridge.as_mut().ok_or(BAD)?.exchange(
-                        &event,
+                    bridge.as_mut().ok_or(BAD)?.exchange(
+                        &mut session.batch,
                         cancel,
                         started + self.timeout,
-                    )?);
+                    )?;
                 }
                 Ok(settled)
             }),

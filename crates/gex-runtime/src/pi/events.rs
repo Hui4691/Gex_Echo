@@ -6,9 +6,9 @@ pub(super) struct Stream<'a> {
     messages: Vec<Value>,
     rows: BTreeMap<String, Value>,
     result: Option<String>,
-    tool: Value,
+    pub(super) batch: batch::Batch,
     ids: Vec<String>,
-    pub(super) expected: Option<String>,
+    turns: Vec<(String, usize)>,
 }
 fn valid(ok: bool) -> Result<()> {
     if ok { Ok(()) } else { Err(BAD) }
@@ -22,9 +22,9 @@ impl<'a> Stream<'a> {
             messages: vec![],
             rows: BTreeMap::new(),
             result: None,
-            tool: Value::Null,
+            batch: batch::Batch::default(),
             ids: vec![],
-            expected: None,
+            turns: vec![],
         }
     }
     pub(super) fn push(&mut self, v: &Value) -> Result<bool> {
@@ -62,24 +62,16 @@ impl<'a> Stream<'a> {
                         valid(self.rows.insert(rid.into(), m["usage"].clone()).is_none())?;
                         if m["stopReason"] == "toolUse" {
                             let parts = m["content"].as_array().ok_or(BAD)?;
-                            let mut calls = parts.iter().filter(|p| p["type"] == "toolCall");
-                            self.tool = calls.next().ok_or(BAD)?.clone();
-                            let id = self.tool["id"]
-                                .as_str()
-                                .filter(|s| !s.is_empty())
-                                .ok_or(BAD)?
-                                .to_string();
-                            valid(
-                                calls.next().is_none()
-                                    && self.ids.len() < 14
-                                    && !self.ids.contains(&id),
-                            )?;
-                            self.ids.push(id);
+                            let before = self.ids.len();
+                            self.batch = batch::Batch::declare(parts, &mut self.ids)?;
+                            self.turns
+                                .push((sha256(rid.as_bytes()), self.ids.len() - before));
                             self.state = 8;
                             self.messages.push(m.clone());
                             return Ok(false);
                         }
                         valid(m["stopReason"] == "stop")?;
+                        self.turns.push((sha256(rid.as_bytes()), 0));
                         let parts = m["content"].as_array().ok_or(BAD)?;
                         valid(
                             parts
@@ -99,44 +91,16 @@ impl<'a> Stream<'a> {
                 }
                 self.messages.push(m.clone());
             }
-            (8, "tool_execution_start")
-                if v["toolCallId"] == self.tool["id"]
-                    && v["toolName"] == self.tool["name"]
-                    && v["args"] == self.tool["arguments"] =>
-            {
-                self.state = 9
-            }
-            (9, "tool_execution_end")
-                if v["toolCallId"] == self.tool["id"]
-                    && v["toolName"] == self.tool["name"]
-                    && v["isError"] == false
-                    && v["result"]["details"]["server"] == "gex" =>
-            {
-                let body = v["result"]["content"][0]["text"].as_str().ok_or(BAD)?;
-                valid(self.expected.as_ref() == Some(&sha256(body.as_bytes())))?;
-                self.state = 10;
-            }
-            (10, "message_start") if m["role"] == "toolResult" => {}
-            (10, "message_end")
-                if m["role"] == "toolResult"
-                    && m["toolCallId"] == self.tool["id"]
-                    && m["toolName"] == self.tool["name"]
-                    && m["isError"] == false =>
-            {
-                valid(
-                    self.expected.take()
-                        == Some(sha256(
-                            m["content"][0]["text"].as_str().ok_or(BAD)?.as_bytes(),
-                        )),
-                )?;
+            (8, "tool_execution_start") => self.batch.start(v)?,
+            (8, "tool_execution_end") => self.batch.end(v)?,
+            (8, "message_start") if m["role"] == "toolResult" => {}
+            (8, "message_end") if m["role"] == "toolResult" => {
+                self.batch.message(m)?;
                 self.messages.push(m.clone());
-                self.state = 11;
             }
-            (11, "turn_end")
-                if self.messages.iter().rev().nth(1) == Some(m)
-                    && v["toolResults"] == json!([self.messages.last()]) =>
-            {
-                self.state = 2
+            (8, "turn_end") => {
+                self.batch.finish(&self.messages, v)?;
+                self.state = 2;
             }
             (4, "turn_end") if self.messages.last() == Some(m) && v["toolResults"] == json!([]) => {
                 self.state = 5
@@ -161,11 +125,15 @@ impl<'a> Stream<'a> {
         let input = sum("input")
             .and_then(|n| n.checked_add(sum("cacheRead")?))
             .and_then(|n| n.checked_add(sum("cacheWrite")?));
-        let meter = json!({"model":self.route.model,"reasoning_effort":self.route.thinking,
+        let mut meter = json!({"model":self.route.model,"reasoning_effort":self.route.thinking,
             "input_tokens":input,"uncached_input_tokens":sum("input"),"cache_read_tokens":sum("cacheRead"),
             "cache_write_tokens":sum("cacheWrite"),"output_tokens":sum("output"),"reasoning_tokens":sum("reasoning"),
             "requests":self.rows.keys().map(|r|sha256(r.as_bytes())).collect::<Vec<_>>(),
             "tools":self.ids.len(),"cost_usd":null});
+        if self.turns.iter().any(|(_, count)| *count > 1) {
+            meter["requests"] = json!(self.turns.iter().map(|(id, _)| id).collect::<Vec<_>>());
+            meter["tool_counts"] = json!(self.turns.iter().map(|(_, n)| n).collect::<Vec<_>>());
+        }
         Ok((self.result.ok_or(BAD)?, meter))
     }
 }

@@ -17,12 +17,15 @@ pub(in crate::workflow) fn register_pi_response(
     if run.get("tools").is_some() {
         let count = validate_journal(run, route, "PI_RECEIPT")?;
         ensure(
-            matches!(run["phase"].as_str(), Some("R1" | "R2")) && ids.len() == count + 1,
+            matches!(run["phase"].as_str(), Some("R1" | "R2"))
+                && gex_core::pi_turns_match(&run["meter"], count),
             "PI_RECEIPT",
         )?;
     } else {
         ensure(
-            ids.len() == 1 && run["meter"].get("tools").is_none_or(|n| n == 0),
+            ids.len() == 1
+                && run["meter"].get("tool_counts").is_none()
+                && run["meter"].get("tools").is_none_or(|n| n == 0),
             "PI_RECEIPT",
         )?;
     }
