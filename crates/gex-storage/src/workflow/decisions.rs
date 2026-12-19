@@ -17,7 +17,7 @@ struct Choice {
     action: String,
     picks: Vec<String>,
     reason: String,
-    selected_draft: Option<String>,
+    selection: Option<selection::Selection>,
 }
 
 impl Workflow {
@@ -101,13 +101,10 @@ impl Workflow {
                 // Only an exact, version-bound selection of the existing
                 // direction grants W access to the old candidate. Never
                 // infer authority from a matching free-form reason.
-                let selected_draft = if direction == Some(replies::CURRENT) {
-                    Some(text(&a.body["W"]["candidate"])?.to_owned())
-                } else {
-                    None
-                };
                 let mut choice = Choice {
-                    selected_draft,
+                    selection: direction
+                        .map(|key| selection::Selection::new(&a, key))
+                        .transpose()?,
                     action,
                     picks,
                     reason,
@@ -243,22 +240,25 @@ impl Workflow {
                     params![task, a.generation],
                 )?;
                 let next = hash(&json!([a.input()?, choice.reason, packet]))?;
-                self.begin_with_draft(
+                self.begin_with_selection(
                     task,
                     a.gate,
                     &next,
                     0,
                     Some(&choice.reason),
-                    choice.selected_draft.as_deref(),
+                    choice.selection.as_ref(),
                 )?;
                 let mut source = object(&self.db, &self.version(task)?)?;
                 if source.get("clarifications").is_none() {
                     source["clarifications"] = json!([]);
                 }
-                source["clarifications"]
-                    .as_array_mut()
-                    .ok_or(CHANGED)?
-                    .push(json!({"question":"本人调整本关范围","answer":choice.reason}));
+                let rows = source["clarifications"].as_array_mut().ok_or(CHANGED)?;
+                let answer = json!({"question":"本人调整本关范围","answer":choice.reason});
+                if let Some(selection) = &choice.selection {
+                    selection.record(&a, rows, answer)?;
+                } else {
+                    rows.push(answer);
+                }
                 self.db.execute(
                     "UPDATE task SET version=? WHERE id=?",
                     params![store(&self.db, &source)?, task],

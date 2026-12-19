@@ -1,8 +1,9 @@
 """Owner selection, deliberate breach and repair, using only synthetic responses."""
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 from copy import deepcopy
 import json
 from pathlib import Path
+import sqlite3
 import subprocess
 import tempfile
 from uuid import uuid4
@@ -65,13 +66,48 @@ def configure(servers):
     worker.inspect = reviewer.inspect = inspect
 
 
-def exercise(board):
+def configure_reselection(servers, expired=False):
+    """The owner chooses the other option twice, reversing the initial decision."""
+    configure(servers)
+    worker, reviewer = servers["worker"], servers["reviewer"]
+    worker.answers[2], worker.answers[3] = worker.answers[3], worker.answers[2]
+    r = reviewer.answers
+    if expired:
+        # Reuse the finding that cites ALT even after the owner withdrew it.
+        r[7] = deepcopy(r[5])
+    r[5] = dict(r[3], claim=ALT, alternative=CLAIM)
+    r[6] = deepcopy(r[2])
+
+    def inspect(role, index, request):
+        n = 1 if role == "worker" else 2
+        inspect_request(role, index if index < n else n + index % n, request)
+        if index < 2 * n:
+            return
+        raw = [v["text"] for m in request["input"] if m.get("role") == "user"
+               for v in m["content"] if v["type"] == "input_text"][-1]
+        payload = json.loads(raw)
+        wanted, stale = (CLAIM, ALT) if index >= 3 * n else (ALT, CLAIM)
+        answer, = payload["clarifications"]
+        assert wanted in answer["answer"] and stale not in answer["answer"]
+        if payload["phase"] == "R1":
+            assert "candidate" not in payload and stale not in raw
+
+    worker.inspect = reviewer.inspect = inspect
+
+
+def exercise(board, reselect=False, expired=False):
+    def setup(servers):
+        if reselect:
+            configure_reselection(servers, expired)
+        else:
+            configure(servers)
+
     with ExitStack() as stack:
         if board:
             w = Watcher()
             stack.callback(w.doCleanups)
             w.setUp()
-            _, counts = attach(w, 4, stack, configure)
+            _, counts = attach(w, 4, stack, setup)
             w.save()
             first = w.wait()
             assert first["state"] == "HUMAN" and first["gate"] == 1
@@ -81,7 +117,7 @@ def exercise(board):
         else:
             root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
             _, _, _, env, project, need, servers, _, _ = deployment(root, stack, 4)
-            configure(servers)
+            setup(servers)
 
             def counts():
                 assert not any(s.errors for s in servers.values())
@@ -121,9 +157,34 @@ def exercise(board):
             final = json.loads(invoke(*reply, "选择另一方向"))
             invoke(*reply, "选择当前方案", error="STALE")
             assert json.loads(invoke("status")) == final
+        if reselect:
+            assert (final["state"], counts()) == ("ARBITRATION", (3, 6)), str(final)[:400]
+            assert final["directions"] == {"选择当前方案": ALT, "选择另一方向": CLAIM}
+            if board:
+                w.comment("选择另一方向")
+                assert w.cli()["state"] == "WORK"
+                final = w.wait()
+            else:
+                latest = ("reply", final["card"], str(final["rev"]))
+                final = json.loads(invoke(*latest, "选择另一方向"))
+                invoke(*latest, "选择当前方案", error="STALE")
+                assert json.loads(invoke("status")) == final
+        if expired:
+            assert (final["state"], final["detail"], counts()) == ("BLOCKED_RUNTIME", "UNBOUND_REVISION", (4, 8))
+            assert final["generation"] == st["generation"] + 2
+            # Retry count is internal to the ledger, not part of the public card.
+            db_path, = root.rglob("board.sqlite")
+            with closing(sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True)) as db:
+                assert db.execute("SELECT gen, retries FROM attempt WHERE head=1").fetchall() == [
+                    (final["generation"], 0)
+                ]
+                assert db.execute("SELECT count(*) FROM attempt WHERE state='REDEFINED' AND packet IS NOT NULL").fetchone() == (2,)
+            print("PASS no rewrite on former choice", flush=True)
+            return
         assert (final["state"], final["gate"], counts()) == ("HUMAN", 2, (4, 8)), str(final)[:400]
         assert final["generation"] == st["generation"] + 2 and "directions" not in final
-        print("PASS arbitration repair", "board" if board else "local", counts(), flush=True)
+        label = "reselection" if reselect else "repair"
+        print("PASS arbitration", label, "board" if board else "local", counts(), flush=True)
 
 
 
@@ -193,3 +254,6 @@ if __name__ == "__main__":
     selected_file_only()
     exercise(False)
     exercise(True)
+    exercise(False, reselect=True)
+    exercise(True, reselect=True)
+    exercise(False, reselect=True, expired=True)

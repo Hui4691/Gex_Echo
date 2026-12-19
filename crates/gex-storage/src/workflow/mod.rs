@@ -15,6 +15,7 @@ mod maintenance;
 mod memory;
 mod recovery;
 mod rpc;
+mod selection;
 mod status;
 mod usage;
 pub use decisions::Reply;
