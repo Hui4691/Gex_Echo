@@ -8,7 +8,7 @@ use gex_core::{
 use std::collections::BTreeSet;
 
 const PLAN: &str = "仅返回一种 JSON。独立判断是否仍可局部交付。发现影响超出局部或缺少必要证据时，分别返回 {stop:\"sensitive\",reason:\"具体影响\"} 或 {stop:\"missing_evidence\",reason:\"具体缺口\"}。需本人确认范围变化时优先返回 {stop:\"scope_changed\",reason:\"待确认范围\"}。停止时不要附计划。仅可局部交付时返回 {plan:[{id,source,step,expected,covers}]}。基于原始需求 entries 与第一步范围独立制定逐项验收计划，覆盖关键反例、相邻功能和回退。source 使用原文 ID。covers 按同一来源列出覆盖的 scope.rules 编号（如 [\"G1/B1\"]），全部规则须有验证。跨租户、批量部分成功涉及的权限、结果与重试要分别验证。";
-const WORK: &str = "仅返回 JSON {draft:{before,after,design,verification,adjacent,prd,delivery,impact,evidence}}。给出可交付的改动前后差异、设计、验证、相邻影响、规格与交付说明。evidence 是原文 ID 数组。仅局部改动 impact 为 local。若需改变范围返回 {draft:{scope_changed:true}}。";
+const WORK: &str = "仅返回 JSON {draft:{before,after,design,verification,adjacent,prd,delivery,impact,evidence}}。给出可交付的改动前后差异、设计、验证、相邻影响、规格与交付说明。evidence 是原文 ID 数组。仅局部改动 impact 为 local。若需改变范围返回 {draft:{scope_changed:true,reason:\"待确认的具体变化及影响\"}}。";
 const REVIEW: &str = "逐项核验计划、原始需求、范围及工作稿。仅返回 JSON {verdict,impact,reason,observations:[{id,actual}]}。每项计划恰好一条观察。通过为 PASS，缺陷为 REVISE。仅局部改动 impact 为 local，否则 sensitive。扩大可见组织、改变部分成功或重试行为即使只有一句也须升档。需本人重定范围时附 scope_changed:true。";
 
 pub struct Shadow<'a> {
@@ -118,6 +118,32 @@ impl<'a> Shadow<'a> {
             self.answers.last().ok_or("MISSING_RECEIPT")?,
         )
     }
+    /// Owner-facing notice, bound to a current stop. Never return the raw
+    /// draft, review, plan or any surrogate approval token.
+    pub fn scope_notice(&self) -> Result<Value> {
+        self.current()?;
+        if self.lab.state() != State::ScopeDecision {
+            return Err("NO_SCOPE_DECISION");
+        }
+        let event = self.lab.history().last().ok_or("STALE")?;
+        let body = &event["body"];
+        let (phase, reason) = match event["from"].as_str() {
+            Some("F2Plan") => ("R1", &body["reason"]),
+            Some("F2") => ("W", &body["reason"]),
+            Some("F2Review") => ("R2", &body["review"]["reason"]),
+            _ => return Err("STALE"),
+        };
+        let detail = reason
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("工作稿提出范围变化，尚缺具体差异。请先明确允许变更的对象和边界。");
+        Ok(
+            json!({"simulation":true,"state":"ScopeDecision","phase":phase,
+            "detail":detail,"head":self.lab.pin(),"requires_owner":true}),
+        )
+    }
+
     /// Simulate a distinct owner response against the current verified source.
     /// Never treat a scope change, escalation or a stale reply as approval.
     pub fn simulate_confirmation(&mut self, pin: &str, record: &str) -> Result<State> {

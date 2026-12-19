@@ -119,9 +119,106 @@ def exercise(board, missing=False, reviews=4):
         print("PASS isolated G1 restart, same-role frozen code, fresh review, no inherited approval", "board" if board else "local", flush=True)
 
 
+def exercise_scope(phase):
+    expected = {
+        "R1": (1, 3, 1),
+        "W": (2, 3, 2),
+        "R2": (2, 4, 3),
+    }
+    assert phase in expected, phase
+
+    def sqlite_dump(path):
+        uri = path.resolve().as_uri() + "?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True)) as connection:
+            return list(connection.iterdump())
+
+    with ExitStack() as stack:
+        root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        _, _, routes, env, project, _, servers, cfg, save = deployment(root, stack, 4)
+        save(cfg)
+
+        need, worker, reviewer = shadow_answers(True)
+        detail = "新增组织是否应纳入可见范围？"
+        if phase == "R1":
+            reviewer[2] = {"stop": "scope_changed", "reason": detail}
+        elif phase == "W":
+            worker[1] = {"draft": {"scope_changed": True, "reason": detail}}
+        else:
+            reviewer[3].update(scope_changed=True, reason=detail)
+
+        servers["worker"].answers = worker
+        servers["reviewer"].answers = reviewer
+
+        def cli(*args):
+            completed = subprocess.run(
+                [str(RUST), "--project", str(project), *args],
+                cwd=root,
+                env=env,
+                timeout=180,
+                text=True,
+                capture_output=True,
+            )
+            assert completed.returncode == 0, (completed.stdout, completed.stderr)
+            return completed
+
+        cli("init", "--reviews", "4")
+        cli("new", need)
+        status_before = json.loads(cli("run").stdout)
+        assert status_before["state"] == "HUMAN" and status_before["gate"] == 1
+        board_db = project / ".gex/board.sqlite"
+        shadow_db = root / "shadow.sqlite"
+
+        source_uri = board_db.resolve().as_uri() + "?mode=ro"
+        with closing(sqlite3.connect(source_uri, uri=True)) as source:
+            with closing(sqlite3.connect(shadow_db)) as destination:
+                source.backup(destination)
+
+        shadow_before = sqlite_dump(shadow_db)
+
+        from paired_shadow import inspect_shadow
+        def inspect(role, index, request):
+            assert not request.get("tools") and "NEVER_SEND_07" not in repr(request)
+            content = [x for m in request["input"] if m.get("role") == "user"
+                       for x in m["content"]]
+            assert all(x["type"] == "input_text" for x in content)
+            payload = json.loads(content[-1]["text"])
+            inspect_shadow(role, index - (1 if role == "worker" else 2), payload)
+            assert payload["context"]["scope"]["rules"] == worker[0]["candidate"]["rules"]
+        for server in servers.values():
+            server.inspect = inspect
+        shadow_binary = Path(BIN) / "examples" / "fast_shadow"
+        def attempt():
+            proc = subprocess.run([shadow_binary, "scope"], cwd=root, env=env,
+                                  timeout=180, text=True, capture_output=True)
+            assert proc.returncode == 0, (proc.stderr, [x.errors for x in servers.values()])
+            return json.loads(proc.stdout)
+
+        result = attempt()
+        assert attempt() == result
+        worker_calls, reviewer_calls, runs = expected[phase]
+        head = result["notice"]["head"]
+        assert len(head) == 64 and all(c in "0123456789abcdef" for c in head)
+        assert result == {"notice": {"state": "ScopeDecision", "phase": phase, "head": head,
+                                    "detail": detail, "simulation": True, "requires_owner": True},
+                          "runs": runs}, result
+        assert sqlite_dump(board_db) == shadow_before
+        assert not (root / "handoff.zip").exists()
+        assert sqlite_dump(shadow_db) == shadow_before
+        assert json.loads(cli("status").stdout) == status_before
+
+        assert not servers["worker"].errors
+        assert not servers["reviewer"].errors
+        assert len(servers["worker"].calls) == worker_calls
+        assert len(servers["reviewer"].calls) == reviewer_calls
+
+        print("PASS scope", phase)
+
+
 if __name__ == "__main__":
     exercise(False)
     exercise(True)
     exercise(True, missing=True)
     exercise(False, reviews=1)
     exercise(False, reviews=2)
+    for phase in ("R1", "W", "R2"):
+        exercise_scope(phase)

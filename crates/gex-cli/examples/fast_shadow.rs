@@ -194,6 +194,33 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
         return Ok(());
     }
+    if env::args().nth(1).as_deref() == Some("scope") {
+        let mut trial = Shadow::start(&engine, actor, &task)?;
+        assert_eq!(trial.scope_notice(), Err("NO_SCOPE_DECISION"));
+        let dir = root.join("scope-journal");
+        gex_platform::directory(&dir, false)?;
+        for _ in 0..3 {
+            if trial.step_once(&dir)? == State::ScopeDecision {
+                break;
+            }
+        }
+        assert_eq!(trial.lab().state(), State::ScopeDecision);
+        let notice = trial.scope_notice()?;
+        let pin = trial.lab().pin().to_owned();
+        assert_eq!(notice["head"], pin);
+        assert_eq!(
+            trial.simulate_confirmation(&pin, "delivery"),
+            Err("NO_CONFIRMATION")
+        );
+        assert_eq!(trial.package(), Err("FAST_NOT_DELIVERED"));
+        assert!(trial.checkpoint().is_err());
+        assert_eq!(trial.scope_notice()?, notice);
+        let runs = trial.runs().len();
+        assert_eq!(trial.recheck_standard(), Err("FAST_ESCALATION_REQUIRED"));
+        assert_eq!(flow.status(actor, &task).map_err(|e| e.code())?, before);
+        println!("{}", json!({"notice":notice,"runs":runs}));
+        return Ok(());
+    }
     if env::args().nth(1).as_deref() == Some("fallback") {
         let mut trial = Shadow::start(&engine, actor, &task)?;
         assert_eq!(trial.run()?, State::Standard(1));
