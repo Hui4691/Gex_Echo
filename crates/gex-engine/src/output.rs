@@ -81,12 +81,24 @@ fn worker(ctx: &Value, mut answer: Value, mut keys: Vec<&str>) -> Result<(Value,
             let claim = text(&row["claim"])?.trim();
             if !seen.insert(claim)
                 || !matches!(text(&row["kind"])?, "conditional" | "proposed" | "gap")
-                || !answer["candidate"]["files"]
-                    .as_object()
-                    .ok_or("BAD_FORMAT")?
-                    .values()
-                    .any(|v| v.as_str().is_some_and(|s| s.contains(claim)))
             {
+                return Err("BAD_QUALIFICATION");
+            }
+            if !answer["candidate"]["files"]
+                .as_object()
+                .ok_or("BAD_FORMAT")?
+                .values()
+                .any(|v| v.as_str().is_some_and(|s| s.contains(claim)))
+            {
+                if v2
+                    && ctx["gate"] == 3
+                    && answer["report"].as_str().is_some_and(|s| s.contains(claim))
+                {
+                    return Ok((
+                        json!({"verdict":"REVISE","reason":"BAD_QUALIFICATION：限定条件只出现在自检报告。请把各项条件及影响写入 controls.md，逐字引用对应原句填入 qualifications，保留原有证据和已批规则。"}),
+                        vec![],
+                    ));
+                }
                 return Err("BAD_QUALIFICATION");
             }
         }
@@ -114,7 +126,7 @@ fn worker(ctx: &Value, mut answer: Value, mut keys: Vec<&str>) -> Result<(Value,
         }
         Err(code) => {
             return Ok((
-                json!({"verdict":"REVISE","reason":format!("程序预检失败 {code}")}),
+                json!({"verdict":"REVISE","reason":repair_reason(code)}),
                 vec![],
             ));
         }
@@ -264,4 +276,37 @@ pub(super) fn check(ctx: &Value, mut answer: Value) -> Result<(Value, Vec<Value>
         _ => return Err("BAD_VERDICT"),
     }
     Ok((answer, vec![]))
+}
+
+fn repair_reason(code: &str) -> String {
+    let hint = match code {
+        "MAP_NEEDS_ONE_PATH_PER_SCENARIO" => {
+            "。map.md 每个场景一行，如 S1: fill@name submit。动作间用空格，点击直接写标记，样本放控件属性。"
+        }
+        "CHECK_CONTROLS" => {
+            "。每条路径 1–16 步，操作目标须在初始 HTML 声明唯一 data-pm，不能只由脚本动态生成。"
+        }
+        "PAGE_ORDER" => {
+            "。controls.md 按 map.md 的编号顺序逐页写二级标题，如 ## P1 访客入口。核对缺页、重号和顺序。"
+        }
+        _ => "",
+    };
+    format!("程序预检失败 {code}{hint}")
+}
+
+#[test]
+fn report_only_conditions_are_returned_without_approving_the_draft() {
+    let ctx = json!({"workflow":"v2","assured":true,"gate":3});
+    let mut draft = json!({"report":"条件尚待核对","candidate":{"files":{"controls.md":"操作说明"}},"qualifications":[{"claim":"条件尚待核对","kind":"gap"}]});
+    let (reply, objects) = worker(&ctx, draft.clone(), vec![]).unwrap();
+    assert!(objects.is_empty());
+    assert_eq!(reply["verdict"], "REVISE");
+    assert!(reply["reason"].as_str().unwrap().contains("controls.md"));
+    draft["report"] = json!("其他说明");
+    assert_eq!(
+        worker(&ctx, draft, vec![]).unwrap_err(),
+        "BAD_QUALIFICATION"
+    );
+    assert!(repair_reason("CHECK_CONTROLS").contains("data-pm"));
+    assert_eq!(repair_reason("UNRELATED"), "程序预检失败 UNRELATED");
 }

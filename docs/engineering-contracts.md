@@ -66,7 +66,7 @@
 - 项目 MCP 随安装提供 `mcp/workflow-v2.json`。完整通道新断点记录 `workflow=v2`。第二关明确功能落点、上下游接入和场景验证，第三关才确认页面结构、地图和交互。无版本的历史单继续原关卡，`open_work` 和 `save_progress` 返回的 `workflow_gate` 为准。快速通道和签认锁不变。安装目录缺少新版标记时使用原协议，无法写回 v2 断点。
 - `read_skill` 先读入口及参考路径。只读通用技能可省略项目，项目专用技能须传所属 `project`。单份用 `reference`，多份用同一技能返回的 `references` 路径数组，两者互斥。每批最多 8 份、正文合计 256 KiB，重复项或不在目录内的路径整批拒绝。同一上下文已有的同版材料可复用，独立验收所需证据仍须独立提供。
 - v2 从 `gex_echo/skills/v2.json` 组合当关和当角色指令。原 `contracts.json` 为历史兼容导出，v1 继续使用。W 依据已知事实自修，R1 按业务结果独立拟定计划，G1 首项须有独立反例。只有 R2 能返回 REVISE。关键事实无法查明时各端可返回 NEEDS_INPUT。
-- G3 的 map.md 每场景一条路径，最多 16 步。原点击标记继续可用。示例 `S1: fill@query enter@query hover@details file@cover escape@query`。标记对应唯一可见、有名称的 data-pm 控件。fill 取 data-pm-value 的非空样本，最多 128 个 UTF-16 单元。file 只使用宿主生成的 sample.png。回放记录操作前后可观察状态及末屏截图，输入值、焦点和文件名不能单独证明业务结果。页面数据使用模拟值，外网与本机文件路径仍受限。
+- G3 的 map.md 每场景一条路径，最多 16 步。原点击标记继续可用。示例 `S1: fill@query enter@query hover@details file@cover escape@query`。标记须在原型 HTML 中直接声明，回放时对应唯一可见、有名称的 data-pm 控件。G3 限定条件仅在自检报告出现时，由工作端在原返修预算内补入交付正文并重新送检。宿主不补写原句。fill 取 data-pm-value 的非空样本，最多 128 个 UTF-16 单元。file 只使用宿主生成的 sample.png。回放记录操作前后可观察状态及末屏截图，输入值、焦点和文件名不能单独证明业务结果。页面数据使用模拟值，外网与本机文件路径仍受限。
 
 ## Multica 接单
 
