@@ -46,6 +46,9 @@ def reviewer_setup(servers, mode, change_route=None):
         assert ("独立制定验收计划" in system) == (phase == "R1")
         assert ("按冻结计划逐项独立验收" in system) == (phase == "R2")
         assert {t["name"] for t in request["tools"]} == TOOLS
+        reader, = [t for t in request["tools"] if t["name"] == "mcp__gex__read_source"]
+        assert "code 值只填文件名或关键词" in reader["description"]
+        assert "{code:" not in reader["description"]
         assert "LIVE_CANARY" not in str(request)
         raw = next(v["text"] for m in request["input"] if m.get("role") == "user"
                    for v in m["content"] if v["type"] == "input_text")
