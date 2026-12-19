@@ -201,17 +201,27 @@ impl Workflow {
             child["inherits"] = json!(refs);
             children.push(child);
         }
-        let need = source["entries"]
+        let mut need = source["entries"]
             .as_object()
             .ok_or(INVALID)?
             .values()
             .map(text)
             .collect::<Checked<Vec<_>>>()?
             .join("\n");
+        if source.get("family_revision").is_some() {
+            for entry in source["clarifications"].as_array().ok_or(CHANGED)? {
+                need.push_str(&format!(
+                    "\n{} {}",
+                    text(&entry["question"])?,
+                    text(&entry["answer"])?
+                ));
+            }
+        }
         let parent = json!({"task":task,"need":need,"gate":1,"generation":a.generation,"seal":a.seal,"version":version,
             "candidate":candidate,"decisions":decisions,"coverage":coverage});
-        let binding = json!({"owner":actor,"scope":self.scope,"parent":parent,"notice":self.status_inner(task)?["rev"],
+        let mut binding = json!({"owner":actor,"scope":self.scope,"parent":parent,"notice":self.status_inner(task)?["rev"],
                "proposals":proposals,"children":children});
+        self.bind_revision(&source, &mut binding)?;
         let preview = portfolio::preview_split(&parent, &binding["children"]).map_err(Failure)?;
         Ok(json!({"id":hash(&binding)?,"binding":binding,"preview":preview}))
     }
@@ -251,7 +261,9 @@ impl Workflow {
                 "waves":scope["waves"],"children":{}});
             for child in children.as_array().ok_or(INVALID)? {
                 let id=text(&child["id"])?;
-                let item=self.spawn_child(&parent,child,&scope,&signed,actor,now)?;
+                let item=if let Some(old)=binding["revision"]["carried"][id].as_str(){
+                    self.carry_child(old,id,binding,now)?
+                }else{self.spawn_child(&parent,child,&scope,&signed,actor,now)?};
                 record["children"][id]=item;
             }
             self.remember(actor,request,&signature,&record)?;
@@ -291,6 +303,22 @@ impl Workflow {
         let row = &scope["children"][id];
         let alias = child_alias(text(&scope["selection"])?, id)?;
         let mut source = object(&self.db, text(&parent["version"])?)?;
+        source
+            .as_object_mut()
+            .ok_or(CHANGED)?
+            .remove("family_revision");
+        // Only the signed applicable decisions are inherited. Parent-only
+        // reconsideration notes can include unrelated sibling evidence.
+        if let Some(offset) = source
+            .as_object_mut()
+            .ok_or(CHANGED)?
+            .remove("parent_note_start")
+        {
+            let notes = source["clarifications"].as_array_mut().ok_or(CHANGED)?;
+            let keep = offset.as_u64().ok_or(CHANGED)? as usize;
+            ensure(keep <= notes.len(), "STALE_PARENT")?;
+            notes.truncate(keep);
+        }
         let inherited=parent["decisions"].as_array().ok_or(INVALID)?.iter().filter(|rule|
               rule["applies_to"].as_array().is_some_and(|a|a.contains(&child["id"])))
             .map(|rule|json!({"id":rule["id"],"decision":rule["decision"],"test":rule["test"],"source":rule["source"]})).collect::<Vec<_>>();

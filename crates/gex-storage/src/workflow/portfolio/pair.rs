@@ -70,12 +70,25 @@ fn pair(db: &Connection, from: &str, to: &str) -> Checked<Value> {
         db.query_row("SELECT routes FROM deployment WHERE singleton=1", [], |r| {
             r.get(0)
         })?;
-    Ok(
-        json!({"routes":routes,"parent":parent,"children":binding["children"],"choice":choice,"owner":a["actor"],
+    let input = json!({"routes":routes,"parent":parent,"children":binding["children"],"choice":choice,"owner":a["actor"],
        "edge":{"from":a["key"],"to":b["key"]},
        "left":design(db,from,&a,text(&b["key"])?,"交给")?,
-       "right":design(db,to,&b,text(&a["key"])?,"来自")?}),
-    )
+       "right":design(db,to,&b,text(&a["key"])?,"来自")?});
+    let from_id = text(&a["key"])?;
+    let to_id = text(&b["key"])?;
+    if let Some(old) = binding["revision"]["proof"]["edges"][from_id][to_id].as_str() {
+        let previous = object(db, old)?;
+        if same_pair(&input, &previous) {
+            return Ok(previous);
+        }
+    }
+    Ok(input)
+}
+fn same_pair(input: &Value, previous: &Value) -> bool {
+    ["owner", "routes", "edge", "left", "right"]
+        .iter()
+        .all(|k| input[*k] == previous[*k])
+        && input["parent"]["task"] == previous["parent"]["task"]
 }
 
 // Recompute from observations instead of persisting an authoritative PASS bit.
@@ -180,7 +193,7 @@ impl Workflow {
         ensure(release.get("ready").is_some(), "MECHANISM_REQUIRED")?;
         for task in [from, to] {
             if self.status_inner(task)?["state"] == "CLOSED" {
-                let pins = dispatch::check_dispatch(&self.db, task, 4)?;
+                let pins = dispatch::delivery_pins(&self.db, task)?;
                 let chain = self.chain(task)?;
                 ensure(
                     pins.as_array()
@@ -189,7 +202,7 @@ impl Workflow {
                         && chain
                             .iter()
                             .filter(|a| a.gate >= 3)
-                            .all(|a| a.body["joint"] == pins && a.packet.is_some()),
+                            .all(|a| a.body["joint"].is_array() && a.packet.is_some()),
                     "STALE_PAIR",
                 )?;
             }
@@ -333,5 +346,22 @@ impl Workflow {
         )?;
         usage::register_pi_response(&self.db, run, &self.routes["reviewer"])?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod retention_tests {
+    use super::*;
+    #[test]
+    fn unrelated_change_never_authorizes_a_different_pair() {
+        let input = json!({"owner":"local","routes":"a","left":{"packet":"p1"},"right":{"packet":"p2"},"edge":{"from":"a","to":"b"},"parent":{"task":"parent","generation":1}});
+        let mut other = input.clone();
+        other["parent"]["generation"] = json!(2);
+        assert!(same_pair(&input, &other));
+        for k in ["owner", "routes", "edge", "left", "right", "parent"] {
+            let mut changed = other.clone();
+            changed[k] = json!("different");
+            assert!(!same_pair(&input, &changed));
+        }
     }
 }

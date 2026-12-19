@@ -5,6 +5,8 @@ use portfolio::family;
 mod approval;
 mod impact;
 pub(super) mod issues;
+mod preservation;
+mod revision;
 
 impl Workflow {
     fn split_manifest(&self, actor: &str, root: &str) -> Checked<Value> {
@@ -42,15 +44,18 @@ impl Workflow {
         let mut members = json!({});
         for child in children.as_array().ok_or(CHANGED)? {
             let key = text(&child["id"])?;
-            let task: String = self
-                .db
-                .query_row(
-                    "SELECT task FROM binding WHERE actor=? AND external_id=?",
-                    params![actor, child_alias(selection, key)?],
-                    |r| r.get(0),
-                )
-                .optional()?
-                .ok_or(Failure("ORPHAN"))?;
+            let task: String = if let Some(prior) = offer["revision"]["carried"][key].as_str() {
+                prior.to_owned()
+            } else {
+                self.db
+                    .query_row(
+                        "SELECT task FROM binding WHERE actor=? AND external_id=?",
+                        params![actor, child_alias(selection, key)?],
+                        |r| r.get(0),
+                    )
+                    .optional()?
+                    .ok_or(Failure("ORPHAN"))?
+            };
             self.split_owner(actor, &task)?;
             let a = self.active(&task)?;
             let f = dispatch::current(&self.db, &task)?.ok_or(CHANGED)?;
@@ -109,15 +114,14 @@ impl Workflow {
                 child["state"] == "CLOSED" && child["gate"] == 4,
                 "NO_DELIVERY",
             )?;
-            let pins = dispatch::check_dispatch(&self.db, task, 4)?;
+            dispatch::delivery_pins(&self.db, task)?;
             let chain = self.chain(task)?;
             ensure(
                 chain.len() == 4
-                    && chain.iter().enumerate().all(|(i, a)| {
-                        a.gate as usize == i + 1
-                            && a.packet.is_some()
-                            && (i < 2 || a.body["joint"] == pins)
-                    }),
+                    && chain
+                        .iter()
+                        .enumerate()
+                        .all(|(i, a)| a.gate as usize == i + 1 && a.packet.is_some()),
                 "STALE_PAIR",
             )?;
             for dep in child["requires"].as_array().ok_or(CHANGED)? {
@@ -133,7 +137,17 @@ impl Workflow {
             let ref_key = text(&report["basis"])?;
             let basis = object(&self.db, ref_key)?;
             let input = &basis["input"];
-            ensure(input["choice"] == manifest["choice"], "STALE_PARENT")?;
+            // A carried edge can only be reused under the exact input frozen
+            // by this split. prior_terminal replays the current edge below.
+            if input["choice"] != manifest["choice"] {
+                let offer = object(&self.db, text(&manifest["choice"]["offer"])?)?;
+                let edge = &input["edge"];
+                ensure(
+                    offer["revision"]["proof"]["edges"][text(&edge["from"])?][text(&edge["to"])?]
+                        == hash(input)?,
+                    "STALE_PARENT",
+                )?;
+            }
             let edge = &input["edge"];
             let from = text(&edge["from"])?;
             let to = text(&edge["to"])?;

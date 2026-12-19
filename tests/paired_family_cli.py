@@ -5,7 +5,7 @@ import tempfile
 from pathlib import Path
 from contextlib import ExitStack
 
-from paired_cli import deployment
+from paired_cli import deployment, inspect_request
 from paired_linked import prepare
 from shadow_fixture import shadow_answers
 from test_rust_compat import RUST
@@ -44,14 +44,70 @@ def check_branches(family):
             assert row["basis"] == "handoff" and row["via"] == ["a"]
         assert family("impact", key) == impact
     assert family("list") == original
+    return rows, original
 
 
-def exercise(branches=False):
+def check_revision(family, cli, worker, reviewer, rows, original):
+    def inspect(role, index, request):
+        inspect_request(role, 0 if role == "worker" else index % 2, request)
+    worker.inspect = reviewer.inspect = inspect
+    del worker.answers[1:]
+    del reviewer.answers[2:]
+    stale = family("impact", "B1")
+    reason = "补充冲突后不产生重复生效预约的验收。"
+    def revise(binding, note=reason, **kw):
+        return family("revise", "B1", binding, "revision-1", note, **kw)
+    for key in ("b", "c"):
+        _, w, r = shadow_answers(False)
+        worker.answers.append(w[0])
+        reviewer.answers.extend(r[:2])
+        current = family("run", key)
+        assert current["state"] == "HUMAN", str(current)[:300]
+        family("reply", key, current["view"], "ok-"+key, "通过")
+    signed = family("list")["members"]
+    assert signed["c"]["gate"] == signed["b"]["gate"] == 2
+    revise(stale["binding"], error="STALE")
+    revise(family("impact", "B2")["binding"], error="STALE")
+    impact = family("impact", "B1")
+    assert impact["affected"]["b"]["earliest"] == 2
+    receipt = revise(impact["binding"])
+    assert receipt["state"] == "REVIEW_REQUESTED" and receipt == revise(impact["binding"])
+    revise(impact["binding"], "different", error="CONFLICT")
+    family("list", error="STALE_PARENT")
+    _, w, r = shadow_answers(False)
+    extra_rules(w[0], r[1])
+    w[0]["candidate"]["rules"][0]["test"] = "冲突后仅保留首个有效预约。"
+    worker.answers.append(w[0])
+    reviewer.answers.extend(r[:2])
+    st = cli("run")
+    assert st["gate"] == 1 and st["state"] == "HUMAN", str(st)[:300]
+    cli("reply",st["card"],str(st["rev"]),"通过",error="SPLIT_REQUIRED")
+    family("offer", data=[*rows[:2],dict(rows[2],result="换方向")],error="SCOPE_CHANGED")
+    offer = family("offer", data=rows)
+    revision = offer["binding"]["revision"]
+    assert revision["carried"] == {k:signed[k]["task"] for k in ("b","c")}
+    assert revision["restart"] == {"b":2}
+    args = ("split",offer["binding"]["parent"]["candidate"],offer["id"],"request-2")
+    group = family(*args,data=rows)
+    assert group == family(*args,data=rows)
+    assert group["selection"] != original["selection"]
+    after = family("list")["members"]
+    assert after["a"]["task"] != signed["a"]["task"] and after["a"]["gate"] == 1
+    assert after["b"]["task"] == signed["b"]["task"] and after["b"]["gate"] == 2
+    assert after["b"]["version"] != signed["b"]["version"]
+    assert after["c"] == signed["c"]
+    assert not family("impact","B3")["expanded"]
+    revise(impact["binding"], error="STALE_PARENT")
+    assert len(worker.calls)==4 and len(reviewer.calls)==8 and not worker.errors and not reviewer.errors
+    print("PASS confirmed revision, stale scope blocked, upstream G1, downstream G2, untouched sibling",flush=True)
+
+
+def exercise(branches=False, preserved=False):
     with ExitStack() as stack:
         root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
         home, _, _, env, project, _, servers, _, _ = deployment(root, stack, 4)
         need, w, r = shadow_answers(False)
-        if branches:
+        if branches or preserved:
             extra_rules(w[0], r[1])
         servers["worker"].answers = w
         servers["reviewer"].answers = r
@@ -77,12 +133,16 @@ def exercise(branches=False):
         def family(*args, **kw):
             return cli("family", card, *args, **kw)
 
+        if preserved:
+            from paired_preserve import preserve
+            return preserve(family, cli, servers, extra_rules)
         if branches:
-            check_branches(family)
+            rows, original = check_branches(family)
             worker, reviewer = servers["worker"], servers["reviewer"]
             assert len(worker.calls) == 1 and len(reviewer.calls) == 2
             assert not worker.errors and not reviewer.errors
             print("PASS three parent rules, directed impact, unaffected sibling and unchanged approvals", flush=True)
+            check_revision(family, cli, worker, reviewer, rows, original)
             return
         worker, reviewer, start = prepare(servers)
         current = r[1]["analysis"]
@@ -197,5 +257,10 @@ def exercise(branches=False):
 
 
 if __name__ == "__main__":
-    exercise()
-    exercise(branches=True)
+    from concurrent.futures import ThreadPoolExecutor
+    # Each journey owns its home, endpoint pair, project and database.
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        jobs = [pool.submit(exercise, **opts) for opts in
+                ({}, {"branches":True}, {"preserved":True})]
+        for job in jobs:
+            job.result()

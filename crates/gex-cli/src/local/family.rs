@@ -29,6 +29,13 @@ pub enum Action {
     Issues,
     /// 按当前父级决定预览受影响子单和需重新核对的交接
     Impact { rule: String },
+    /// 确认预览范围并重新分析父 G1，新稿须另行签认
+    Revise {
+        rule: String,
+        binding: String,
+        request: String,
+        reason: String,
+    },
     /// 显示子单当前版本与签认依据
     Show { child: String },
     /// 推进指定子单到下一次停点
@@ -91,6 +98,20 @@ impl Local {
         let task = text(&st["task_id"])?;
         if self.flow.latest_card().map_err(|e| e.code())?.as_deref() != Some(card) {
             return Err("WRONG_CARD".into());
+        }
+        if let Action::Revise {
+            rule,
+            binding,
+            request,
+            reason,
+        } = &action
+        {
+            let result = self
+                .flow
+                .revise_family(task, rule, binding, request, reason, now()?)
+                .map_err(|e| e.code())?;
+            self.present(card)?;
+            return Ok(result);
         }
         if st["state"] == "APPROVED"
             && let Action::Split {
@@ -171,7 +192,9 @@ impl Local {
                 .ok_or_else(|| String::from("NO_DELIVERY"))
         };
         match action {
-            Action::Offer | Action::Split { .. } => Err("WRONG_STATE".into()),
+            Action::Revise { .. } | Action::Offer | Action::Split { .. } => {
+                Err("WRONG_STATE".into())
+            }
             Action::List => Ok(group),
             Action::Impact { rule } => Ok(self
                 .flow

@@ -100,7 +100,17 @@ impl Workflow {
     pub fn family_impact(&self, actor: &str, root: &str, rule_id: &str) -> Checked<Value> {
         let tx = self.db.unchecked_transaction()?;
         validate(&tx)?;
-        let manifest = self.split_manifest(actor, root)?;
+        let result = self.impact_inner(root, rule_id, &self.split_manifest(actor, root)?)?;
+        tx.commit()?;
+        Ok(result)
+    }
+    pub(super) fn impact_inner(
+        &self,
+        root: &str,
+        rule_id: &str,
+        manifest: &Value,
+    ) -> Checked<Value> {
+        let tx = &self.db;
         let parent = &manifest["parent"];
         let rule = parent["decisions"]
             .as_array()
@@ -118,7 +128,7 @@ impl Workflow {
             let id = text(&child["id"])?;
             let member = &members[id];
             let task = text(&member["task"])?;
-            let src = object(&tx, text(&member["version"])?)?;
+            let src = object(tx, text(&member["version"])?)?;
             let family = &src["family"];
             if !inherits(child, &family["boundary"], rule)?
                 || family["requires"] != child["requires"]
@@ -150,7 +160,7 @@ impl Workflow {
                     "candidate":work["candidate"],"joint":row.body["joint"]}),
                 );
                 if let Some(key) = work["candidate"].as_str() {
-                    let original = object(&tx, key)?;
+                    let original = object(tx, key)?;
                     if dependencies.add(row.gate, &original, work).is_err() {
                         indexed = false;
                     }
@@ -173,6 +183,10 @@ impl Workflow {
         let complete = gaps.is_empty() && !direct.is_empty() && direct.len() == coverage.len();
         let mut preview = reach(members, &direct, complete)?;
         for (id, info) in preview["affected"].as_object_mut().ok_or(CHANGED)? {
+            if info["earliest"] == 2 && self.group_start(text(&members[id]["task"])?, 2)? == 1 {
+                info["earliest"] = json!(1);
+                info["grouped_approval"] = json!(true);
+            }
             if complete && files[id].is_array() {
                 info["linked_items"] = files[id].clone();
             } else {
@@ -193,7 +207,6 @@ impl Workflow {
             manifest,
             preview
         ]))?);
-        tx.commit()?;
         Ok(preview)
     }
 }

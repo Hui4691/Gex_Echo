@@ -111,6 +111,14 @@ impl Workflow {
                     reason,
                 };
                 choice.check(&a)?;
+                if a.gate == 1 && choice.action == "APPROVE" {
+                    ensure(
+                        object(&self.db, &self.version(task)?)?
+                            .get("family_revision")
+                            .is_none(),
+                        "SPLIT_REQUIRED",
+                    )?;
+                }
                 self.publish(task, &choice.picks, &items)?;
                 let request = format!("chat-{}", hash(&json!([actor, id]))?);
                 self.decide(task, a, &choice, &request, now, true)?;
