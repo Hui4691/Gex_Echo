@@ -41,3 +41,14 @@ CREATE TABLE impact_notice(
  cause TEXT NOT NULL REFERENCES impact_node, seq INTEGER NOT NULL REFERENCES event,
  task TEXT NOT NULL, earliest INTEGER NOT NULL, PRIMARY KEY(cause,seq,task)
 );
+
+-- In-memory rehearsal only. Simulated children cannot run as actual jobs.
+CREATE TABLE split_reservation(
+ root TEXT NOT NULL, gen INTEGER NOT NULL, actor TEXT NOT NULL, request TEXT NOT NULL,
+ selection TEXT NOT NULL UNIQUE, scope TEXT NOT NULL, PRIMARY KEY(root,gen),
+ UNIQUE(actor,request), FOREIGN KEY(root,gen) REFERENCES attempt(task,gen)
+);
+CREATE TABLE split_child(
+ id TEXT PRIMARY KEY, selection TEXT NOT NULL REFERENCES split_reservation(selection),
+ start INTEGER NOT NULL CHECK(start IN (1,2))
+);

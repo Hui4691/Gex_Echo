@@ -1,6 +1,6 @@
 use super::*;
 use Effective::*;
-fn fixture() -> Shadow {
+pub(super) fn fixture() -> Shadow {
     let db = Connection::open_in_memory().unwrap();
     db.execute_batch("PRAGMA foreign_keys=ON").unwrap();
     db.execute_batch(include_str!("../../../../gex_echo/schema.sql"))

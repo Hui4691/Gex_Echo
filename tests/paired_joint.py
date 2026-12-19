@@ -5,6 +5,9 @@ import json
 def exercise_pair(servers, invoke, binary, snapshot):
     reviewer = servers["reviewer"]
     initial = snapshot()
+    assert json.loads(invoke(binary, "reserve")) == {"state": "RESERVED", "simulation": True}
+    assert snapshot() == initial
+    print("PASS queued split after G1, original unchanged", flush=True)
     assert len(reviewer.calls) == 2
     del reviewer.answers[2:]
     plan = [{"id": "state", "step": "独立核查首单交接", "expected": "旧单可查"}]

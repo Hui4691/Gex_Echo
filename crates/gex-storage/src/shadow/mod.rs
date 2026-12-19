@@ -1,6 +1,7 @@
 //! Side-by-side selection on a verified *copy*. No runtime schema or write switch.
 use super::*;
 mod impact;
+mod register;
 use rusqlite::{OptionalExtension, TransactionBehavior, backup::Backup, params};
 use std::{collections::BTreeSet, time::Duration};
 
@@ -60,6 +61,8 @@ impl Shadow {
             "impact_node",
             "impact_edge",
             "impact_end",
+            "split_reservation",
+            "split_child",
         ] {
             for op in ["UPDATE", "DELETE"] {
                 db.execute_batch(&format!("CREATE TRIGGER block_{op}_{table} BEFORE {op} ON {table} BEGIN SELECT RAISE(ABORT,'SEALED'); END;"))?;

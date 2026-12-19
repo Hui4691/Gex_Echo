@@ -215,8 +215,8 @@ def exercise(board, export=False, joint=False):
 
 
 if __name__ == "__main__":
+    exercise(False, joint=True)
+    exercise(True, joint=True)
     exercise(False)
     exercise(True)
     exercise(False, export=True)
-    exercise(False, joint=True)
-    exercise(True, joint=True)
