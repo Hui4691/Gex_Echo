@@ -6,6 +6,40 @@ use gex_storage::workflow::Reply;
 use std::sync::{Arc, atomic::AtomicBool};
 
 impl Local {
+    #[cfg(all(target_os = "linux", feature = "pi-runtime"))]
+    pub fn separate(&self, card: &str, rev: i64, confirm: Option<&str>) -> Result<Value, String> {
+        let result = self
+            .flow
+            .separate_local(
+                card,
+                rev,
+                &self.project.name,
+                confirm,
+                |item| {
+                    let draft = New {
+                        title: item.to_owned(),
+                        ..New::default()
+                    };
+                    let (title, source) =
+                        brief(&self.project.name, &draft).map_err(|_| "INVALID_ITEM")?;
+                    if title != item {
+                        return Err("INVALID_ITEM");
+                    }
+                    source["scope"]
+                        .as_str()
+                        .map(str::to_owned)
+                        .ok_or("INVALID_ITEM")
+                },
+                now()?,
+            )
+            .map_err(|e| e.code().to_owned())?;
+        if confirm.is_some() {
+            // Replaying a confirmed request can repair an interrupted render.
+            self.present(card)?;
+        }
+        Ok(result)
+    }
+
     pub fn run(&self) -> Result<Value, String> {
         let cid = self
             .flow

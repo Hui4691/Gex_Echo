@@ -34,7 +34,7 @@ def inspect_shadow(role, index, payload):
     assert "GOAL_SENTINEL" in repr(ctx["scope"]["goal"])
 
 
-def exercise(board, export=False, joint=False, two_stops=False, escalate=None, strict=False, intake=None):
+def exercise(board, export=False, joint=False, two_stops=False, escalate=None, strict=False, intake=None, queue=False):
     with ExitStack() as stack:
         def snapshot():
             with closing(sqlite3.connect((root / "shadow.sqlite").as_uri()+"?mode=ro", uri=True)) as conn:
@@ -50,6 +50,9 @@ def exercise(board, export=False, joint=False, two_stops=False, escalate=None, s
             need, worker, reviewer = shadow_answers(escalate)
         if intake:
             items = ["列表加筛选", "修正导出报错"]
+            if queue:
+                from paired_cli import booking
+                items = [label + " " + booking(1)[0] for label in ("ALPHA", "BETA")]
             need += "。另有两项：" + "，".join(items)
             for role in (worker[0], reviewer[0]):
                 role["risk"]["track"] = "coupled" if intake == "parent" else "mixed"
@@ -125,6 +128,17 @@ def exercise(board, export=False, joint=False, two_stops=False, escalate=None, s
                 assert src.execute("select count(*) from task").fetchone() == (1,)
             assert [len(s.calls) for s in servers.values()] == [1, 2]
             assert all(not s.errors for s in servers.values())
+            if not board:
+                from paired_separate import verify_separation
+                def rejected(*args):
+                    bad = subprocess.run([RUST, "--project", project, *args], cwd=root,
+                                         env=env, capture_output=True, timeout=30, text=True)
+                    assert bad.returncode and "panicked" not in bad.stderr, bad.stderr
+                created = verify_separation(db, stop, local, rejected, intake)
+                assert [len(s.calls) for s in servers.values()] == [1, 2]
+                if queue:
+                    from paired_separate import verify_queue
+                    verify_queue(created, local, servers)
             print("PASS intake", "board" if board else "local", intake, flush=True)
             return
         assert "intake_preview" not in stop
@@ -319,6 +333,7 @@ def locked_rounds():
 if __name__ == "__main__":
     from paired_intake import grouped_rounds
     grouped_rounds()
+    exercise(False, intake="separate", queue=True)
     locked_rounds()
     exercise(False, joint=True)
     exercise(True, joint=True)

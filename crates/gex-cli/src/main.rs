@@ -84,6 +84,14 @@ enum Command {
     /// 登记需求并冻结本单资料，不调用模型
     New(local::New),
     #[cfg(all(target_os = "linux", feature = "pi-runtime"))]
+    /// 预览无关事项分列。本人核对未分配原文后用 --confirm 和 binding 终止原单并建单
+    Separate {
+        card: String,
+        rev: i64,
+        #[arg(long)]
+        confirm: Option<String>,
+    },
+    #[cfg(all(target_os = "linux", feature = "pi-runtime"))]
     /// 独立项目父单和子需求（Pi 候选运行时）
     Family {
         card: String,
@@ -177,6 +185,11 @@ fn run(cli: Cli) -> Result<(), String> {
             println!("{}", path.display());
         }
         Command::New(request) => println!("{:#}", local::Local::open(&root)?.create(request)?),
+        #[cfg(all(target_os = "linux", feature = "pi-runtime"))]
+        Command::Separate { card, rev, confirm } => println!(
+            "{:#}",
+            local::Local::open(&root)?.separate(&card, rev, confirm.as_deref())?
+        ),
         #[cfg(all(target_os = "linux", feature = "pi-runtime"))]
         Command::Family { card, action } => {
             println!("{:#}", local::Local::open(&root)?.family(&card, action)?)
