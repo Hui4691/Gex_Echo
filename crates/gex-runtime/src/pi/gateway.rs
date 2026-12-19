@@ -58,7 +58,6 @@ pub fn gateway() -> io::Result<()> {
 
 /// A paired client re-execs the invoking binary as /trial in its own namespace.
 /// Do not expose the forwarding mode as a normal command on the host.
-#[cfg(feature = "pi-runtime")]
 pub fn gateway_entry() -> Option<std::process::ExitCode> {
     use std::{env, ffi::OsStr, path::Path, process::ExitCode};
     if env::args_os().nth(1).as_deref() != Some(OsStr::new("gateway")) {

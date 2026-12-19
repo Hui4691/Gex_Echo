@@ -127,11 +127,7 @@ fn main() -> Result<()> {
         .ok_or("native host")?;
     let commit = String::from_utf8(run("git", &["rev-parse", "HEAD"])?)?;
     let commit = commit.trim();
-    let distribution = if cfg!(feature = "pi-runtime") {
-        "community-candidate"
-    } else {
-        "community"
-    };
+    let distribution = "community-candidate";
     let id = format!("gex-echo-{distribution}-v{VERSION}-rust-{target}");
     if !run("git", &["status", "--porcelain", "--untracked-files=no"])?.is_empty() {
         return Err("package a clean checkout".into());
@@ -152,7 +148,7 @@ fn main() -> Result<()> {
         {
             return Err("invalid release path".into());
         }
-        let path = if cfg!(feature = "pi-runtime") && name == "INSTALL.md" {
+        let path = if name == "INSTALL.md" {
             "docs/install-paired.md"
         } else {
             path

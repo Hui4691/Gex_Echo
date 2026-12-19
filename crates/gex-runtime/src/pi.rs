@@ -5,12 +5,10 @@ use gex_platform::decode;
 mod batch;
 mod events;
 mod tools;
-#[cfg(feature = "pi-runtime")]
 pub(crate) use tools::Bridge;
 pub use tools::{Handler, TOOLS};
 mod gateway;
 pub use gateway::gateway;
-#[cfg(feature = "pi-runtime")]
 pub use gateway::gateway_entry;
 const BAD: &str = "PI_PROTOCOL";
 const ID: &str = "PI_MODEL_MISMATCH";

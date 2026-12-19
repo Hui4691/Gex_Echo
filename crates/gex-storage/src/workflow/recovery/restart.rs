@@ -21,6 +21,11 @@ impl Workflow {
             ensure(parse(&raw)?["W"] == current.body["W"], "CHANGED")?;
             return Ok(true);
         }
+        if self.db.table_exists(Some("temp"), "pinned_restart")? {
+            ensure(self.db.prepare("SELECT 1 FROM temp.pinned_restart p JOIN main.reviewer_restart r USING(task,old_gen,old_seal,new_gen) WHERE p.task=? AND p.new_gen=?")?.exists(params![task,current.generation])?, "CHANGED")?;
+            check_restart(&self.db, task, current, prior)?;
+            return Ok(false);
+        }
         ensure(
             self.scope == "offline/review"
                 && self.db.path() == Some("")

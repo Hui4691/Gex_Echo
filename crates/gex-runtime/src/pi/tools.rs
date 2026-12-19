@@ -73,7 +73,6 @@ impl<'a> Bridge<'a> {
         Ok(())
     }
 
-    #[cfg(feature = "pi-runtime")]
     pub(crate) fn deliver(
         &mut self,
         name: &str,

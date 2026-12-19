@@ -112,5 +112,29 @@ def adapt():
         print(file, len(prior), "test bodies identical")
 
 
+def entries():
+    board = "tests/test_rust_board.py"
+    local = "tests/test_rust_local.py"
+    task = "tests/test_rust_task_mcp.py"
+    before = {p: scenarios(p) for p in [board, local, task]}
+    change(board, 'MULTICA_OTHER="fixture")',
+           'MULTICA_OTHER="fixture", GEX_AGENT_ROUTES=str(fx.home/"agents.json"))')
+    change(task, '"PATH":str(self.fx.bin)}',
+           '"PATH":str(self.fx.bin),"GEX_AGENT_ROUTES":str(self.fx.home/"agents.json")}')
+    change(local, '        self.db = self.cfg.with_name("board.sqlite")',
+           '''        self.db = self.cfg.with_name("board.sqlite")
+        from paired_simulator import install
+        self.bin = self.home / "bin"
+        self.bin.mkdir()
+        install(self)''')
+    change(local, 'if git else "/nonexistent"}',
+           'if git else "/nonexistent","GEX_AGENT_ROUTES":str(self.home/"agents.json")}')
+    for file, prior in before.items():
+        if not prior or prior != scenarios(file):
+            raise ValueError("entry scenario changed")
+
+
 if __name__ == "__main__":
     adapt()
+    if sys.argv[1:] == ["--entries"]:
+        entries()

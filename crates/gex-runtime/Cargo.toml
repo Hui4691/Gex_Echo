@@ -6,6 +6,7 @@ license.workspace = true
 publish = false
 
 [features]
+default = ["pi-runtime"]
 pi-runtime = []
 
 [dependencies]

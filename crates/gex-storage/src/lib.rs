@@ -145,9 +145,9 @@ fn verify_attempts(db: &Connection, routes: &str, scope: &str) -> Checked<u64> {
         }
         let body: Value = serde_json::from_str(&row.get::<_, String>(4)?).map_err(|_| CHANGED)?;
         if body["routes_hash"] != routes {
-            // Only this connection's transient copy has a host-created manifest.
-            // Disk snapshots, new attempts and altered seals never qualify.
-            let historical=scope=="offline/review" && db.path()==Some("") &&
+            // Only the trusted host can install the temporary seal map.
+            let historical=((scope=="offline/review" && db.path()==Some("")) ||
+                db.table_exists(Some("temp"),"pinned_restart")?) &&
                 db.table_exists(Some("temp"),"retired_review")? &&
                 db.prepare("SELECT 1 FROM temp.retired_review r JOIN main.attempt a USING(task,gen,seal)
                   WHERE r.task=? AND r.gen=? AND r.old_route=? AND r.new_route=?

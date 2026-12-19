@@ -359,7 +359,6 @@ fn explain_review_pauses_without_exposing_model_text_or_suggesting_worker_change
         local::describe(&st)["review_pause"],
         progress::review_pause(&st).unwrap()
     );
-    #[cfg(feature = "pi-runtime")]
     for (code, role) in [("PI_ENDPOINT", "Pi"), ("WORKER_ENDPOINT", "Codex")] {
         st["detail"] = serde_json::json!(code);
         let notice = render(&st).unwrap();

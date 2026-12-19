@@ -2,6 +2,8 @@
 //! approved seals remain untouched. A new generation invalidates pending replies.
 use super::*;
 mod checkpoint;
+mod copy;
+const RESTART: &str = "CREATE TABLE reviewer_restart(task TEXT NOT NULL,old_gen INTEGER NOT NULL,old_seal TEXT NOT NULL,new_gen INTEGER NOT NULL, PRIMARY KEY(task,old_gen), UNIQUE(task,new_gen), FOREIGN KEY(task,old_gen) REFERENCES attempt(task,gen), FOREIGN KEY(task,new_gen) REFERENCES attempt(task,gen))";
 mod restart;
 const RETIRED: &str = "CREATE TEMP TABLE retired_review(task TEXT NOT NULL,gen INTEGER NOT NULL,seal TEXT NOT NULL,old_route TEXT NOT NULL,new_route TEXT NOT NULL,PRIMARY KEY(task,gen))";
 impl Workflow {
@@ -101,7 +103,7 @@ impl Workflow {
             None,
         )?;
         validate(&db)?;
-        db.execute_batch("CREATE TABLE reviewer_restart(task TEXT NOT NULL,old_gen INTEGER NOT NULL,old_seal TEXT NOT NULL,new_gen INTEGER NOT NULL, PRIMARY KEY(task,old_gen), UNIQUE(task,new_gen), FOREIGN KEY(task,old_gen) REFERENCES attempt(task,gen), FOREIGN KEY(task,new_gen) REFERENCES attempt(task,gen))")?;
+        db.execute_batch(RESTART)?;
         let boot: String = db.query_row("SELECT boot FROM deployment", [], |r| r.get(0))?;
         Self::open(db, self.profile.clone(), self.routes.clone(), &boot)
     }

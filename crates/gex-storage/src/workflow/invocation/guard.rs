@@ -65,8 +65,7 @@ impl Workflow {
             Some("R1" | "R2") => "reviewer",
             _ => return false,
         };
-        cfg!(feature = "pi-runtime")
-            && !self.scope.starts_with("offline/")
+        !self.scope.starts_with("offline/")
             && self.routes["transport"] == "paired-v1"
             && self.routes[role]["investigation"] == "g1-mcp-v1"
             && ctx["gate"] == 1

@@ -6,9 +6,8 @@ mod evolution;
 mod local;
 mod mcp;
 mod progress;
-#[cfg(feature = "pi-runtime")]
 mod route_hint;
-#[cfg(all(target_os = "linux", feature = "pi-runtime"))]
+#[cfg(target_os = "linux")]
 mod snapshot;
 use clap::{Parser, Subcommand, ValueEnum};
 use gex_knowledge::{Kind, MEMORY_LIMIT, memory};
@@ -66,7 +65,21 @@ enum Command {
         render: bool,
     },
     /// 只读检查独立的 SQLite 备份，请勿直接使用运行中的数据库
-    Inspect { snapshot: PathBuf },
+    Inspect {
+        snapshot: PathBuf,
+        #[arg(long)]
+        manifest: Option<String>,
+    },
+    /// 只从离线备份创建独立 Pi 复审副本，输出新库和外部核对摘要
+    MigrateReview {
+        snapshot: PathBuf,
+        #[arg(long)]
+        sha256: String,
+        #[arg(long)]
+        scope: String,
+        #[arg(long)]
+        output: PathBuf,
+    },
     /// 初始化独立项目
     Init {
         #[arg(long)]
@@ -83,7 +96,7 @@ enum Command {
     },
     /// 登记需求并冻结本单资料，不调用模型
     New(local::New),
-    #[cfg(all(target_os = "linux", feature = "pi-runtime"))]
+    #[cfg(target_os = "linux")]
     /// 预览无关事项分列。本人核对未分配原文后用 --confirm 和 binding 终止原单并建单
     Separate {
         card: String,
@@ -91,7 +104,7 @@ enum Command {
         #[arg(long)]
         confirm: Option<String>,
     },
-    #[cfg(all(target_os = "linux", feature = "pi-runtime"))]
+    #[cfg(target_os = "linux")]
     /// 独立项目父单和子需求（Pi 候选运行时）
     Family {
         card: String,
@@ -166,7 +179,36 @@ fn run(cli: Cli) -> Result<(), String> {
             println!("{:#}", gex_delivery::verify(&data, &sha256, render)?);
         }
         Command::Doctor => println!("{:#}", gex_runtime::doctor()?),
-        Command::Inspect { snapshot } => println!("{}", gex_storage::inspect(&snapshot)?),
+        Command::MigrateReview {
+            snapshot,
+            sha256,
+            scope,
+            output,
+        } => {
+            let snapshot = std::path::absolute(snapshot).map_err(|_| "UNSAFE_PATH")?;
+            let output = std::path::absolute(output).map_err(|_| "UNSAFE_PATH")?;
+            gex_storage::inspect(&snapshot)?;
+            let input = gex_platform::read_regular(&snapshot, 512 * 1024 * 1024, true)?;
+            let profile = json!({"scope":scope,"actors":["local"],"skills":gex_knowledge::catalog::policy_versions("v1")?});
+            let (bytes, receipt) = gex_storage::workflow::Workflow::migrate_backup(
+                &input,
+                &sha256,
+                profile,
+                gex_runtime::active_routes()?,
+                gex_platform::local::now()?,
+            )
+            .map_err(|e| e.code())?;
+            gex_platform::create_once(&output, &bytes)?;
+            println!("{receipt}");
+        }
+        Command::Inspect { snapshot, manifest } => {
+            let report = match manifest {
+                Some(pin) => gex_storage::workflow::Workflow::inspect_migrated(&snapshot, &pin)
+                    .map_err(|e| e.code())?,
+                None => gex_storage::inspect(&snapshot)?,
+            };
+            println!("{report}");
+        }
         Command::Init {
             name,
             workflow,
@@ -185,12 +227,12 @@ fn run(cli: Cli) -> Result<(), String> {
             println!("{}", path.display());
         }
         Command::New(request) => println!("{:#}", local::Local::open(&root)?.create(request)?),
-        #[cfg(all(target_os = "linux", feature = "pi-runtime"))]
+        #[cfg(target_os = "linux")]
         Command::Separate { card, rev, confirm } => println!(
             "{:#}",
             local::Local::open(&root)?.separate(&card, rev, confirm.as_deref())?
         ),
-        #[cfg(all(target_os = "linux", feature = "pi-runtime"))]
+        #[cfg(target_os = "linux")]
         Command::Family { card, action } => {
             println!("{:#}", local::Local::open(&root)?.family(&card, action)?)
         }
@@ -280,7 +322,7 @@ fn run(cli: Cli) -> Result<(), String> {
 }
 
 fn main() -> ExitCode {
-    #[cfg(all(target_os = "linux", feature = "pi-runtime"))]
+    #[cfg(target_os = "linux")]
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("snapshot")) {
         return if std::env::current_exe().ok().as_deref() == Some(std::path::Path::new("/trial"))
             && snapshot::serve().is_ok()
@@ -290,7 +332,7 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         };
     }
-    #[cfg(all(target_os = "linux", feature = "pi-runtime"))]
+    #[cfg(target_os = "linux")]
     if let Some(exit) = gex_runtime::pi::gateway_entry() {
         return exit;
     }

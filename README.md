@@ -18,7 +18,7 @@ Gex Echo 把这些交接放在同一条需求里。**工作 Agent 设计方案�
 | --- | --- |
 | B 端、SaaS 产品经理 | 沿业务流程梳理权限、存量数据、跨模块依赖和异常恢复，明确改动会影响谁。 |
 | 独立开发者 | 开工前推演方案、验证交互，把预期结果写成可检查的规格。 |
-| AI 编程工具的重度用户 | 把已确认的产品规则、原型和验收用例交给 Codex、Claude Code 等开发 Agent，减少实现时的猜测。 |
+| AI 编程工具的重度用户 | 把已确认的产品规则、原型和验收用例交给 Codex、Pi 等开发 Agent，减少实现时的猜测。 |
 | AI Agent 框架开发者 | 研究或复用按角色提供资料、独立验收、版本审批、决策记忆与方法进化的实现。 |
 
 ## 一条需求如何走到交付
@@ -129,7 +129,7 @@ Gex Echo 把这些交接放在同一条需求里。**工作 Agent 设计方案�
 | [终端](crates/gex-cli/src/local.rs)与 [Multica 看板](crates/gex-cli/src/board/multica.rs) | 接收需求、呈现待审稿和交付文件。新渠道需要保留项目、原任务、回复人与通知版本的对应关系。 |
 | [流程调度](crates/gex-engine/src/lib.rs)与[状态管理](crates/gex-storage/src/workflow/mod.rs) | 调用角色、检查结果、执行返修和审批。模型给出判断，程序校验身份、版本与状态。 |
 | [资料披露](crates/gex-knowledge/src/disclosure/mod.rs)与[角色方法](gex_echo/skills/) | 按项目、角色和关卡组织资料。工作端可以读取获准的个人偏好，验收端依据业务事实判断。 |
-| [模型客户端](crates/gex-runtime/src/lib.rs)与[交互验证](gex_echo/preview/) | 默认由 Codex CLI 起草、Claude Code 验收。Ego Browser 回放界面操作并记录可见结果。实际权限、数据写入和第三方接口仍需在目标环境联调。 |
+| [模型客户端](crates/gex-runtime/src/lib.rs)与[交互验证](gex_echo/preview/) | 默认由 Codex CLI 起草、Pi 验收。Ego Browser 回放界面操作并记录可见结果。实际权限、数据写入和第三方接口仍需在目标环境联调。 |
 | [交付组装](crates/gex-core/src/checks/compose.rs)与[文件校验](crates/gex-delivery/src/lib.rs) | 连接规则、场景、页面与验收用例，校验文件、图源和交付版本。 |
 
 更多实现细节见[工作流与数据约定](docs/engineering-contracts.md)和[中英文图源](docs/figures/README.md)。
@@ -159,7 +159,7 @@ gex-rs --help
 gex-rs doctor
 ```
 
-真实任务默认由 Codex CLI 起草，Claude Code 验收。分别安装并登录后运行 `gex-rs doctor` 检查客户端。Linux 交互回放还需要 Node.js、Chromium 和 Ego Browser。
+真实任务默认由 Codex CLI 起草，Pi 验收。按 [Linux 配置](docs/install-paired.md) 绑定独立网关后运行 `gex-rs doctor` 检查客户端。Linux 交互回放还需要 Node.js、Chromium 和 Ego Browser。
 
 进入源码之外的业务项目目录，准备好 UTF-8 需求文件，再执行以下命令。初始化时可加 `--reviews 2` 或 `--reviews 1` 调整最低确认次数。
 

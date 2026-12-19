@@ -1,7 +1,7 @@
 use super::*;
 #[cfg(target_os = "linux")]
 use gex_platform::decode;
-#[cfg(any(test, not(feature = "pi-runtime")))]
+#[cfg(test)]
 mod archive;
 mod frames;
 
@@ -45,8 +45,6 @@ pub(crate) fn response(raw: &[u8], harness: &str) -> Result<(String, Value)> {
             check(turns == 1)?;
             frames::text(result.ok_or(BLOCKED)?)?
         }
-        #[cfg(not(feature = "pi-runtime"))]
-        "claude-code" => archive::review(&rows)?,
         _ => return Err(BLOCKED),
     };
     Ok((text, super::meter::reported(&rows, harness)))
@@ -111,9 +109,6 @@ mod receipt_tests {
         let rows = frames::rows(review).unwrap();
         assert_eq!(archive::review(&rows).unwrap(), "{}");
         let m = crate::meter::reported(&rows, "claude-code");
-        #[cfg(not(feature = "pi-runtime"))]
-        assert_eq!(response(review, "claude-code").unwrap().1, m);
-        #[cfg(feature = "pi-runtime")]
         assert!(response(review, "claude-code").is_err());
         assert_eq!(m["input_tokens"], 21);
         assert_eq!(m["cost_usd"], 0.25);
@@ -132,7 +127,7 @@ mod receipt_tests {
 mod worker;
 #[cfg(target_os = "linux")]
 pub use worker::worker_trace;
-#[cfg(all(test, feature = "pi-runtime"))]
+#[cfg(test)]
 #[test]
 fn reject_foreign_frames() {
     let item = json!({"type": "item.completed", "item": {"type": "agent_message", "text": "{}"}})

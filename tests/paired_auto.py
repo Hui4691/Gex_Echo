@@ -112,6 +112,18 @@ def exercise(board, policy, reviews=4, veto=False, locked=False):
                 assert current["fast_final_only"] == (policy == "final")
         with closing(sqlite3.connect(db.as_uri()+"?mode=ro", uri=True)) as read:
             assert not read.execute("SELECT 1 FROM attempt WHERE packet IS NOT NULL").fetchone()
+            task, = read.execute("SELECT id FROM task").fetchone()
+            assert read.execute("SELECT count(*) FROM pi_response").fetchone() == ((2 if locked else 6 if veto else 4),)
+        report = w.cli("usage", task) if board else local("evolution", "usage", task)
+        assert report["totals"]["calls"] == (3 if locked else 9 if veto else 6)
+        assert not report["totals"]["request_conflict"]
+        assert report["billing"]["unsettled"] == []
+        if locked:
+            assert "F2" not in report["gates"]
+        else:
+            fast = report["gates"]["F2"]
+            assert fast["calls"] == 3 and fast["prompt_bytes"] > 0
+            assert [c["phase"] for c in report["calls"] if c["gate"] == "F2"] == ["R1", "W", "R2"]
         assert [len(s.calls) for s in servers.values()] == ([1,2] if locked else [3,6] if veto else [2,4])
         assert not any(s.errors for s in servers.values())
         if board:

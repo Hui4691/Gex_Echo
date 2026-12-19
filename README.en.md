@@ -18,7 +18,7 @@ Gex Echo keeps those handoffs together. **A worker agent designs the solution. A
 | --- | --- |
 | B2B or SaaS product manager | Trace permissions, existing records, cross-module dependencies and failure recovery through a business process. |
 | Solo developer | Check a design before coding, try the interactions and turn expected outcomes into testable requirements. |
-| Frequent user of AI coding tools | Give Codex, Claude Code or another coding agent approved rules, a prototype and acceptance tests so it has fewer decisions to guess at. |
+| Frequent user of AI coding tools | Give Codex, Pi or another coding agent approved rules, a prototype and acceptance tests so it has fewer decisions to guess at. |
 | Agent framework developer | Study or reuse role-based disclosure, independent review, versioned approval, decision memory and method evolution. |
 
 ## From request to handoff
@@ -129,7 +129,7 @@ Four gates represent four product questions. The same two roles span the workflo
 | [CLI](crates/gex-cli/src/local.rs) and [Multica](crates/gex-cli/src/board/multica.rs) | Receive requests and deliver drafts and packages. Additional channels must preserve project, task, author and notice revision. |
 | [Coordinator](crates/gex-engine/src/lib.rs) and [state machine](crates/gex-storage/src/workflow/mod.rs) | Call the agents, check their results and handle revisions and approvals. The agents make judgments. Code enforces identity, version and state. |
 | [Disclosure](crates/gex-knowledge/src/disclosure/mod.rs) and [role methods](gex_echo/skills/) | Select sources by project, role and gate. Only the worker sees registered personal preferences. |
-| [Model clients](crates/gex-runtime/src/lib.rs) and [interaction checks](gex_echo/preview/) | Codex CLI drafts and Claude Code reviews by default. Ego Browser replays actions and records visible results. Verify permissions, writes and external services in the target environment. |
+| [Model clients](crates/gex-runtime/src/lib.rs) and [interaction checks](gex_echo/preview/) | Codex CLI drafts and Pi reviews by default. Ego Browser replays actions and records visible results. Verify permissions, writes and external services in the target environment. |
 | [Assembly](crates/gex-core/src/checks/compose.rs) and [verification](crates/gex-delivery/src/lib.rs) | Connect rules, scenarios, pages and acceptance tests. Check files, diagram sources and delivery versions. |
 
 See the [workflow and data contracts in Chinese](docs/engineering-contracts.md) and [illustration sources](docs/figures/README.md).
@@ -159,7 +159,7 @@ gex-rs --help
 gex-rs doctor
 ```
 
-Real tasks use Codex CLI to draft and Claude Code to review. Sign in to both clients and check them with `gex-rs doctor`. Linux interaction replay also needs Node.js, Chromium and Ego Browser.
+Real tasks use Codex CLI to draft and Pi to review. Configure separate gateways using [the Linux guide](docs/install-paired.md) and check them with `gex-rs doctor`. Linux interaction replay also needs Node.js, Chromium and Ego Browser.
 
 In a separate project directory, prepare a UTF-8 request file. To change the minimum number of checkpoints, add `--reviews 2` or `--reviews 1` to the initialization command.
 

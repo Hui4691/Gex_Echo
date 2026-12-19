@@ -1,5 +1,5 @@
 mod action;
-#[cfg(all(target_os = "linux", feature = "pi-runtime"))]
+#[cfg(target_os = "linux")]
 pub mod family;
 pub(crate) mod routing;
 pub mod task;
@@ -188,7 +188,19 @@ pub(crate) fn open_flow(dir: &Path, scope: &str, binding: &str) -> Result<Workfl
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
     )
     .map_err(|_| "INVALID_SNAPSHOT")?;
-    let flow = Workflow::open(db, profile, routes, &boot()?).map_err(|e| e.code())?;
+    let flow = if db
+        .table_exists(Some("main"), "review_origin")
+        .map_err(|_| "INVALID_SNAPSHOT")?
+    {
+        let map = std::env::var("GEX_REVIEW_MANIFESTS").map_err(|_| "CHECKPOINT_MISMATCH")?;
+        let map: std::collections::BTreeMap<String, String> =
+            serde_json::from_str(&map).map_err(|_| "CHECKPOINT_MISMATCH")?;
+        let pin = map.get(scope).ok_or("CHECKPOINT_MISMATCH")?;
+        Workflow::open_migrated(db, profile, routes, &boot()?, pin)
+    } else {
+        Workflow::open(db, profile, routes, &boot()?)
+    }
+    .map_err(|e| e.code())?;
     flow.bind_board(binding).map_err(|e| e.code())?;
     Ok(flow)
 }

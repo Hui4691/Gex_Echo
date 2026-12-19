@@ -32,9 +32,10 @@ jobs:
       - run: |
           scripts/check-rust
           PM_VERIFY_BROWSER=1 scripts/check-compat
-          scripts/check-paired all
-          cargo clippy --workspace --locked --features pi-runtime --all-targets -- -D warnings
-          cargo test --workspace --locked --features pi-runtime
+          scripts/check-paired entry
+          scripts/check-paired auto
+          cargo clippy --workspace --locked --features fast-trial --all-targets -- -D warnings
+          cargo test --workspace --locked --features fast-trial
           cargo build --locked -p gex-cli --features pi-runtime --bin gex-rs
           python -B tests/paired_retirement.py target/debug/gex-rs
         env:

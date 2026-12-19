@@ -30,12 +30,7 @@ fn run() -> Result<Value> {
         return Err("BAD_INPUT");
     }
     let mut routes = active_routes()?;
-    let reviewer = if cfg!(feature = "pi-runtime") {
-        "pi"
-    } else {
-        "claude"
-    };
-    for (key, name) in [("worker", "codex"), ("reviewer", reviewer)] {
+    for (key, name) in [("worker", "codex"), ("reviewer", "pi")] {
         let path = cwd.join(name);
         if !path.is_file() || path.is_symlink() {
             return Err("BAD_INPUT");

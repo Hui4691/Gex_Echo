@@ -6,7 +6,7 @@ use gex_storage::workflow::Reply;
 use std::sync::{Arc, atomic::AtomicBool};
 
 impl Local {
-    #[cfg(all(target_os = "linux", feature = "pi-runtime"))]
+    #[cfg(target_os = "linux")]
     pub fn separate(&self, card: &str, rev: i64, confirm: Option<&str>) -> Result<Value, String> {
         let result = self
             .flow

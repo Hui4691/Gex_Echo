@@ -121,13 +121,13 @@ impl Workflow {
         for actor in actors {
             ident(text(actor)?)?;
         }
-        let paired = cfg!(all(feature = "pi-runtime", target_os = "linux"))
+        let paired = cfg!(target_os = "linux")
             && routes["transport"] == "paired-v1"
             && routes["worker"]["harness"] == "codex"
             && routes["reviewer"]["harness"] == "pi"
             && routes["reviewer"].get("fixture").is_none()
             && routes["worker"].get("fixture").is_none();
-        if cfg!(feature = "pi-runtime") && !scope.starts_with("offline/") {
+        if !scope.starts_with("offline/") {
             ensure(paired, "PI_ROUTE_REQUIRED")?;
         }
         for key in ["worker", "reviewer"] {

@@ -39,7 +39,7 @@
 - 暂停时在同一事务保存精简计量对象和 suspended_meter 关联，不保存答案、原始请求 ID 或失败原文。旧账本按需只读，无法核实的失败记录保留未知。进程意外终止前尚未落账的部分、网关内部重试和实际扣费需要网关对账。
 - 在本地 v2 项目用 `gex-rs evolution list` 找到任务号，执行 `gex-rs evolution usage <任务号>`。看板用 `gex-rs board [--config <文件>] usage <任务号> [--key <项目键>]`。看板查询只读已有账本，不启动轮询。两者都返回 totals、各关 gates 和逐次 calls。
 - 每份落账回执的 previous 和最终调用各计一次。gen、retry、phase、round、action 标识版本、重试、角色、轮次和模型动作，outcome 记录本阶段宿主判定。复用同一回执不重复计数。未取得有效回执的中断调用不在统计内。调用记录保留在本地。
-- input_tokens 包含缓存部分。Codex 的 cached_input_tokens 已含在输入中。Claude 的输入合计为普通输入、缓存读取与创建之和。output_tokens 与 reasoning_tokens 不重复相加。费用沿用客户端报告的美元值，可能与账单结算不同。旧回执及缺少字段的调用保留 null，该列不完整时合计也为 null。prompt_bytes 和 image_bytes 只表示发送的数据大小。
+- input_tokens 包含缓存部分。Codex 的 cached_input_tokens 已含在输入中。历史 Claude 回执的输入合计为普通输入、缓存读取与创建之和。output_tokens 与 reasoning_tokens 不重复相加。费用沿用客户端报告的美元值，可能与账单结算不同。旧回执及缺少字段的调用保留 null，该列不完整时合计也为 null。prompt_bytes 和 image_bytes 只表示发送的数据大小。
 - `memory personal` 支持可选的 gates。示例 `[{"source":"工作约定","summary":"核对下游何时收到变更","gates":[2]}]`。编号为不重复的 1 至 4，省略时沿用全部关卡。建单时冻结，只有工作端获得匹配摘要。项目知识权限、旧任务快照和 G4 的独立复述保持原约定。
 - 已知相关的材料合并一次 READ，存在顺序依赖时分轮。已提供的同版 G1 全文不重复列入补读目录。单次调用内相同附图复用图片序号并保留原附图号。新调用仍收到必要图片，G3 验收截图单独绑定。
 - G1 预检保留分析正文、规则锚点和编号一致性，语义由 R2 逐项核对。原型允许 Location 文案，脚本及事件中的导航仍受限制。真实交互继续用离线驱动验证。
@@ -206,7 +206,7 @@ Linux 隔离验证入口 worker_audit 只核对一次串行 Codex exec 事件，
 
 ## Linux 双客户端候选构建
 
-`cargo build --locked --features pi-runtime --bin gex-rs` 用于隔离验收。候选构建的独立入口、看板和本地任务共用绑定的运行配置，保留默认构建复跑旧合同。候选构建缺少配置时拒绝启动新推理，禁止回退到旧客户端。未迁移账本不能通过换环境变量接管。
+`cargo build --locked --features pi-runtime --bin gex-rs` 用于隔离验收。候选构建的独立入口、看板和本地任务共用绑定的运行配置，本分支默认构建也只接受 Codex 和 Pi。候选构建缺少配置时拒绝启动新推理，禁止回退到旧客户端。未迁移账本不能通过换环境变量接管。
 
 `GEX_AGENT_ROUTES` 指向当前用户私有的 JSON 文件。示例中的路径均须替换为受信任的绝对路径，禁止符号链接。网关套接字由当前用户独占，所在目录也须私有。两端不得共用文件或套接字，配置中不接受凭据或额外字段。
 
@@ -559,3 +559,18 @@ Local and Multica freeze this preference on the task. Explicit all-gate review,
 amendments and linked work retain standard routing. F2 receipts settle with
 delivery review, a scope stop or escalation. Usage counts them separately as F2.
 An interrupted client without a committed receipt remains unpriced.
+
+### Linux 候选分支的旧单复审
+
+本分支的运行端固定为 Codex CLI 和 Pi。pi-runtime 仅作构建参数兼容。旧端的命令、探测与协议调用已退出，历史标识只用于核对旧账。部署前另核验供应商、图像、四关及历史数据。正式系统仍使用原安装。
+
+在隔离目录准备权限为 0600 的完整 SQLite 独立备份、原始 SHA-256、项目作用域和新的 GEX_AGENT_ROUTES 配置。
+执行 `gex-rs migrate-review backup.sqlite --sha256 "$SOURCE_SHA" --scope "$SCOPE" --output migrated.sqlite`。
+只接收默认历史运行配置。保留原备份和配套旧程序，输出文件须不存在。已归档版本保留原签认，支持待计划、待验收、待确认的 v2 活动单。
+遇到未完成修订、缺凭证或不支持的状态会整批中止。新代次保留工作稿，由 Pi 重做验收计划。复制本身不调用模型或发送通知。
+
+单独保管返回的 manifest 和 output 两个摘要。先核对输出文件哈希，再执行 `gex-rs inspect migrated.sqlite --manifest "$PIN"`。
+仅在隔离部署中按原作用域配置环境变量 GEX_REVIEW_MANIFESTS，值为作用域到 manifest 摘要的 JSON 对象。
+进程重新打开时同时核对配置、历史代次、原签章及复审映射。禁止从待验证库自身读取信任摘要。回退时使用原版本与对应原始备份。
+
+兼容核对先检查历史文件哈希，再在临时目录适配模拟协议。39 个原始用例、54 个离线用例、5 个运行时合同及 41 个入口和引擎用例逐组计数，另加两个 Pi 专项。自动分流还需要项目显式选择确认策略。
