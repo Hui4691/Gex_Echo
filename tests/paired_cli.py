@@ -153,6 +153,7 @@ def verify_reviews(reviews, start, run, counts):
         assert status == run("status")
         assert status["state"] == "HUMAN", str(status)[:360]
         assert status["gate"] == gate
+        assert "route_preview" not in status
         assert status["card"] == card
         assert counts() == (gate, 2 * gate + (1 if gate == 4 else 0))
 

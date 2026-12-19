@@ -74,11 +74,19 @@ def exercise(board, export=False, joint=False, two_stops=False, escalate=None):
             sent = dict(w.state["sent"])
             db = w.cfg.with_name("board.sqlite")
         else:
-            local("init", "--reviews", "4")
+            if two_stops and not escalate:
+                local("init")
+            else:
+                local("init", "--reviews", "4")
             local("new", need)
             stop = json.loads(local("run"))
             db = project / ".gex/board.sqlite"
         assert (stop["state"], stop["gate"]) == ("HUMAN", 1), str(stop)[:500]
+        preview = stop["route_preview"]
+        assert preview["simulation"] is True and preview["current_reviews"] == stop["review_count"] == 4
+        assert preview["route"] == {"track": "fast", "requires_opt_in": True, "stops": ["F2"]}
+        assert preview["alternative_stops"] == ["F1", "F2"]
+        assert stop["review_gates"] == [1] and "仅供比较" in preview["summary"]
         assert [len(s.calls) for s in servers.values()] == [1, 2]
         with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as src:
             with closing(sqlite3.connect(root / "shadow.sqlite")) as dst:

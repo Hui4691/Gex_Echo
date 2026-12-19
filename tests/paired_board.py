@@ -34,6 +34,7 @@ def verify_rounds(w, reviews, counts):
     for gate in REVIEW_STOPS[reviews]:
         stop = w.wait()
         assert (stop["state"], stop["gate"]) == ("HUMAN", gate)
+        assert "route_preview" not in stop
         assert stop["card"] == "mc_" + w.issue and stop["rev"] > previous_rev
         expected = (gate, 2 * gate + int(gate == 4))
         assert counts() == expected
