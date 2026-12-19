@@ -59,6 +59,16 @@ impl Workflow {
                 "STALE",
             )?;
             let a = self.active(task)?;
+            if status.get("scope_head").is_some() {
+                ensure(actor == owner, "FORBIDDEN")?;
+                ensure(
+                    supply_input
+                        && replies::parse(message, &[]).is_err()
+                        && replies::correction(message).is_none()
+                        && replies::direction(message).is_none(),
+                    "SCOPE_ANSWER_REQUIRED",
+                )?;
+            }
             if supply_input {
                 ensure(
                     a.state == "NEEDS_INPUT" && !message.trim().is_empty(),

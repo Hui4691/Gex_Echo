@@ -8,6 +8,7 @@ mod changes;
 mod channel;
 mod decisions;
 mod execution;
+mod fast_scope;
 pub mod history;
 mod invocation;
 pub use invocation::{Invocation, Started};

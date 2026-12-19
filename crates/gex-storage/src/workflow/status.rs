@@ -66,8 +66,21 @@ impl Workflow {
         inherit: bool,
     ) -> Checked<FastLab> {
         let tx = self.db.unchecked_transaction()?;
-        self.access(actor, task)?;
         validate(&tx)?;
+        let lab = self.fast_projection_inner(actor, task, policy, inherit)?;
+        tx.commit()?;
+        Ok(lab)
+    }
+
+    // Called under a read snapshot or under the scope transition write lock.
+    pub(super) fn fast_projection_inner(
+        &self,
+        actor: &str,
+        task: &str,
+        policy: Policy,
+        inherit: bool,
+    ) -> Checked<FastLab> {
+        self.access(actor, task)?;
         let st = self.status_inner(task)?;
         let (_, standard, trial) = self.path(task)?.ok_or(Failure("STANDARD_REQUIRED"))?;
         ensure(
@@ -104,7 +117,8 @@ impl Workflow {
             let key = text(&body[phase]["evidence"])?;
             let proof = object(&self.db, key)?;
             let context = text(&proof["invocation"])?;
-            let raw: String = tx
+            let raw: String = self
+                .db
                 .query_row(
                     "SELECT i.manifest FROM invocation i JOIN job j USING(task,gen,phase,fence)
              WHERE i.task=? AND i.gen=? AND i.phase=? AND i.context=?
@@ -160,7 +174,6 @@ impl Workflow {
             FastLab::open(&body, policy, standard)
         }
         .map_err(Failure)?;
-        tx.commit()?;
         Ok(lab)
     }
 
@@ -293,6 +306,22 @@ impl Workflow {
                 if a.gate == 1 {
                     result["disposition"] = body["W"]["disposition"].clone();
                 }
+            }
+            if state == "NEEDS_INPUT"
+                && let Some(scope) = body.get("fast_scope")
+            {
+                ensure(
+                    a.gate == 1
+                        && scope["head"] == source["fast_restart_head"]
+                        && scope["archive"] == source["fast_restart_history"]
+                        && source["require_all_gates"] == true,
+                    "BAD_CHAIN",
+                )?;
+                result["question"] = json!(format!(
+                    "范围待本人确认。{} 请回复「补充：本次允许变更的对象与边界」，答复后从第一关重新分析。",
+                    text(&scope["detail"])?
+                ));
+                result["scope_head"] = scope["head"].clone();
             }
             if state == "NEEDS_INPUT"
                 && let Some(target) = ["R2", "R1", "W"]

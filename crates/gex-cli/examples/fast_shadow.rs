@@ -194,6 +194,48 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
         return Ok(());
     }
+    if env::args().nth(1).as_deref() == Some("hold") {
+        let mut trial = Shadow::start(&engine, actor, &task)?;
+        assert_eq!(trial.run()?, State::ScopeDecision);
+        let rev = before["rev"].as_i64().ok_or("rev")?;
+        let now = gex_platform::local::now()?;
+        let hold = |v| {
+            flow.hold_fast_scope(actor, &task, v, trial.lab(), now)
+                .map_err(|e| e.code())
+        };
+        assert_eq!(hold(rev - 1), Err("STALE"));
+        assert_eq!(flow.status(actor, &task).map_err(|e| e.code())?, before);
+        // Aborting the last event must also roll back the draft invalidation,
+        // job retirement and review policy change.
+        let fault = Connection::open("shadow.sqlite")?;
+        let snapshot = || -> rusqlite::Result<(i64, i64, i64)> {
+            fault.query_row(
+                "SELECT (SELECT count(*) FROM attempt),(SELECT count(*) FROM job),
+                (SELECT count(*) FROM event)",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+        };
+        let prior = snapshot()?;
+        fault.execute_batch(
+            "CREATE TRIGGER fail_hold BEFORE INSERT ON event
+            WHEN new.detail='FAST_SCOPE_REQUIRED' BEGIN SELECT RAISE(ABORT,'test failure'); END;",
+        )?;
+        assert!(hold(rev).is_err());
+        fault.execute_batch("DROP TRIGGER fail_hold")?;
+        assert_eq!(snapshot()?, prior);
+        assert_eq!(flow.status(actor, &task).map_err(|e| e.code())?, before);
+        let pending = hold(rev)?;
+        assert_eq!(hold(rev), Err("STALE"));
+        assert_eq!(pending["scope_head"], trial.lab().pin());
+        assert_eq!(pending["state"], "NEEDS_INPUT");
+        assert_eq!(pending["action"], "SUPPLY_INPUT");
+        assert_eq!(pending["rev"], rev + 1);
+        assert!(pending["packet"].is_null());
+        assert_eq!(trial.scope_notice(), Err("STANDARD_REQUIRED"));
+        println!("{pending}");
+        return Ok(());
+    }
     if env::args().nth(1).as_deref() == Some("scope") {
         let mut trial = Shadow::start(&engine, actor, &task)?;
         assert_eq!(trial.scope_notice(), Err("NO_SCOPE_DECISION"));

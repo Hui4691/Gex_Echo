@@ -15,6 +15,27 @@ impl Workflow {
         now: i64,
         wait_related: bool,
     ) -> Checked<()> {
+        self.reset_input(task, gate, source, wait_related)?;
+        self.event(
+            task,
+            now,
+            if wait_related {
+                "RELATED_REVIEW_HELD"
+            } else {
+                "INPUT_UPDATED"
+            },
+        )
+    }
+
+    /// Reset within the caller's write transaction. Emit only the final
+    /// state to subscribers when the reset also opens a scope question.
+    pub(super) fn reset_input(
+        &self,
+        task: &str,
+        gate: u8,
+        source: &Value,
+        wait_related: bool,
+    ) -> Checked<()> {
         let mut first = self.group_start(task, gate)?;
         if source["workflow"] == "v2"
             && self
@@ -30,16 +51,7 @@ impl Workflow {
             "UPDATE task SET version=?,paused=? WHERE id=?",
             params![version, wait_related.then_some("WAIT_RELATED"), task],
         )?;
-        self.reopen(task, first, &self.definition(&version)?, None)?;
-        self.event(
-            task,
-            now,
-            if wait_related {
-                "RELATED_REVIEW_HELD"
-            } else {
-                "INPUT_UPDATED"
-            },
-        )
+        self.reopen(task, first, &self.definition(&version)?, None)
     }
 
     pub(super) fn clarify(
@@ -76,6 +88,16 @@ impl Workflow {
                 first,
                 format!("更正 G{first}，本次答复取代冲突的旧结论。{prior}"),
             )
+        } else if status.get("scope_head").is_some() {
+            // The question may contain a proposed design. Only the owner's
+            // answer is an input to the fresh blind plan.
+            ensure(
+                current == 1
+                    && status["state"] == "NEEDS_INPUT"
+                    && status["scope_head"] == source["fast_restart_head"],
+                "STALE",
+            )?;
+            (1, "本人明确的本次变更范围与边界".to_owned())
         } else if status["state"] == "DEFERRED" {
             (1, "恢复条件".to_owned())
         } else {

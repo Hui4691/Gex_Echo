@@ -309,6 +309,30 @@ impl FastLab {
         }
         Ok(self)
     }
+    /// Owner-only projection. Read the reason from the actual stopping phase.
+    pub fn scope_notice(&self) -> Result<Value> {
+        if self.state() != State::ScopeDecision {
+            return Err("NO_SCOPE_DECISION");
+        }
+        let event = self.history().last().ok_or("STALE")?;
+        let body = &event["body"];
+        let (phase, reason) = match event["from"].as_str() {
+            Some("F2Plan") => ("R1", &body["reason"]),
+            Some("F2") => ("W", &body["reason"]),
+            Some("F2Review") => ("R2", &body["review"]["reason"]),
+            _ => return Err("STALE"),
+        };
+        let detail = reason
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("工作稿提出范围变化，尚缺具体差异。请先明确允许变更的对象和边界。");
+        Ok(
+            json!({"simulation":true,"state":"ScopeDecision","phase":phase,
+            "detail":detail,"head":self.pin(),"requires_owner":true}),
+        )
+    }
+
     pub fn owner(&mut self, pin: &str, record: &str) -> Result<()> {
         // Only host-generated confirmation events consume a receipt. A draft
         // cannot reserve an identifier by injecting a similarly named field.

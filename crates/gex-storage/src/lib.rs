@@ -157,6 +157,17 @@ fn verify_attempts(db: &Connection, routes: &str, scope: &str) -> Checked<u64> {
                 return Err(Failure("ROUTES_CHANGED"));
             }
         }
+        // The question remains part of the evidence after the owner answers.
+        // verify_objects checks the bytes, but cannot detect an absent object.
+        if let Some(hold) = body.get("fast_scope") {
+            let archive = hold["archive"].as_str().ok_or(CHANGED)?;
+            if !db
+                .prepare("SELECT 1 FROM object WHERE hash=?")?
+                .exists([archive])?
+            {
+                return Err(CHANGED);
+            }
+        }
         let input = json!([SCOPE, task, generation, gate, retries, body]);
         if digest(&input).map_err(|_| CHANGED)? != row.get::<_, String>(5)? {
             return Err(CHANGED);
