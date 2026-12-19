@@ -91,7 +91,7 @@ jobs:
           [[ "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" == "$GITHUB_SHA" ]]
           [[ "$(gh api "repos/$GH_REPO/git/matching-refs/tags/$TAG" --jq 'length')" == 0 ]]
           cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
-          四关支持按项目授权自主查阅 Wiki、源码和技能原文。配置与冻结范围见 INSTALL.md。
+          Codex 负责起草，Pi 独立制定验收计划并复验。支持授权快照查证、快速分流和跨单联验。升级需准备独立网关，先备份并在副本验证旧单迁移。详见 INSTALL.md。
 
           下载 Linux x64 ZIP 和 SHA256SUMS，校验后解压，按包内 INSTALL.md 启动。
 

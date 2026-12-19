@@ -145,9 +145,11 @@ impl Engine<'_> {
                         && !scope.awaiting_restatement()
                         && response::can_correct(ctx, &proof) =>
                 {
-                    correction = Some(
-                        "上一份回复不是完整合法的 JSON。请独立重交一个完整对象，顶层先写 verdict，所有字段放在同一对象内，正文引用用中文引号或正确转义。仅一次修正。",
-                    );
+                    correction = Some(if phase == "R2" && ctx["gate"] == 3 {
+                        "请重交完整合法 JSON，顶层先写 verdict，正文用中文引号。待联调风险写进 report 和 observations.actual。conditional、proposed、gap 仅逐项对应工作稿 qualifications，未声明时不能自行添加。独立判断是否通过。"
+                    } else {
+                        "上一份回复不是完整合法的 JSON。请独立重交一个完整对象，顶层先写 verdict，所有字段放在同一对象内，正文引用用中文引号或正确转义。仅一次修正。"
+                    });
                     proof["meter"]["action"] = json!("FORMAT_ERROR");
                     proof["format_error"] = json!("INVALID_JSON");
                     trail.push(proof);

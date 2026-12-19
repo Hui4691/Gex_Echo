@@ -4,8 +4,8 @@ set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."
 case "${1:-all}" in
-  all|parity|entry|runtime|shadow|family|auto|auto-package|migration) ;;
-  *) echo "usage: scripts/check-paired [all|parity|entry|runtime|shadow|family|auto|auto-package|migration]" >&2; exit 2 ;;
+  all|parity|entry|entry-rest|runtime|shadow|family|auto|auto-package|migration) ;;
+  *) echo "usage: scripts/check-paired [all|parity|entry|entry-rest|runtime|shadow|family|auto|auto-package|migration]" >&2; exit 2 ;;
 esac
 reference=265b203f127bea1f3a8664653b14e83d1b6163ea
 archive=$(mktemp -d /tmp/gex-paired.XXXXXXXX)
@@ -92,7 +92,7 @@ if [[ ${1:-all} != parity ]]; then
   "$python" -B tests/paired_worker.py
   "$python" -B tests/paired_clarify.py
 fi
-if [[ ${1:-all} != entry ]]; then
+if [[ ${1:-all} != entry && ${1:-all} != entry-rest ]]; then
   touch "$archive/scratch-only"
   git ls-files -z -- gex_echo mcp skills standards templates core | tar --null -T - -cf - | tar -xf - -C "$archive"
   "$python" -B tests/upgrade_review_fixture.py "$archive"

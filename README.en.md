@@ -147,9 +147,9 @@ Today the handoff uses files. Generating tool-specific directories, synchronizin
 
 ## Quick start
 
-Download [v0.0.9](https://github.com/Hui4691/Gex_Echo/releases/tag/v0.0.9) for Linux x64. Follow the [installation guide](docs/install-rust.md) to verify and extract the ZIP.
+Download [v0.0.10](https://github.com/Hui4691/Gex_Echo/releases/tag/v0.0.10) for Linux x64. Follow the [installation guide](docs/install-rust.md) to verify and extract the ZIP.
 
-To build from source on Linux or Apple silicon Macs, install stable Rust and a C compiler and run these commands from the repository root.
+To build from source on Linux x86_64, install stable Rust and a C compiler and run these commands from the repository root.
 
 ```bash
 cargo test --locked -p gex-cli --test portable
@@ -159,7 +159,7 @@ gex-rs --help
 gex-rs doctor
 ```
 
-Real tasks use Codex CLI to draft and Pi to review. Configure separate gateways using [the Linux guide](docs/install-paired.md) and check them with `gex-rs doctor`. Linux interaction replay also needs Node.js, Chromium and Ego Browser.
+Real tasks use Codex CLI to draft and Pi to review. Configure separate gateways using [the Linux guide](docs/install-rust.md) and check them with `gex-rs doctor`. Linux interaction replay also needs Node.js, Chromium and Ego Browser.
 
 In a separate project directory, prepare a UTF-8 request file. To change the minimum number of checkpoints, add `--reviews 2` or `--reviews 1` to the initialization command.
 

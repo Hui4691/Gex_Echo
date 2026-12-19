@@ -8,7 +8,14 @@ permissions:
 jobs:
   linux:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [core, shadow, family, entry-rest]
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -29,10 +36,12 @@ jobs:
           python -B tests/paired_requirements.py
           bash tests/paired_archive.sh
           bash scripts/prepare-paired-ci
-      - run: |
+      - if: matrix.suite != 'core'
+        run: scripts/check-paired "${{ matrix.suite }}"
+      - if: matrix.suite == 'core'
+        run: |
           scripts/check-rust
           PM_VERIFY_BROWSER=1 scripts/check-compat
-          scripts/check-paired entry
           scripts/check-paired auto
           cargo clippy --workspace --locked --features fast-trial --all-targets -- -D warnings
           cargo test --workspace --locked --features fast-trial

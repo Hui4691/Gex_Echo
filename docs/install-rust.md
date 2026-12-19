@@ -2,19 +2,37 @@
 
 ## 安装与试用
 
-从 [v0.0.9](https://github.com/Hui4691/Gex_Echo/releases/tag/v0.0.9) 下载 Linux x64 安装包和 `SHA256SUMS`。在下载目录执行以下命令，保留整个安装目录。
+从 [v0.0.10](https://github.com/Hui4691/Gex_Echo/releases/tag/v0.0.10) 下载 Linux x64 安装包和 `SHA256SUMS`。在下载目录执行以下命令，保留整个安装目录。
 
 ```sh
-pkg="gex-echo-community-v0.0.9-rust-x86_64-unknown-linux-gnu"
+pkg="gex-echo-community-v0.0.10-rust-x86_64-unknown-linux-gnu"
 sha256sum -c SHA256SUMS &&
 unzip -q "$pkg.zip" &&
 export GEX_ROOT="$PWD/$pkg" &&
 export PATH="$GEX_ROOT/bin:$PATH"
 ```
 
-校验、解压成功后，在同一终端检查版本和客户端配置。
+## 配置工作端与独立验收端
+
+两个本地 Unix 套接字须接受 POST /v1/responses。工作端网关须支持 Codex 的压缩请求，验收端须支持截图。安装包不含账号和网关。外发资料须单独授权。
+
+`GEX_AGENT_ROUTES` 指向当前用户私有的 JSON 文件。示例中的路径均须替换为受信任的绝对路径，禁止符号链接。网关套接字由当前用户独占，所在目录也须私有。两端不得共用文件或套接字，配置中不接受凭据或额外字段。
+
+```json
+{
+  "worker": {"binary":"/opt/worker/codex","socket":"/run/user/1000/gex/w.sock","model":"gpt-5.5","thinking":"high"},
+  "reviewer": {"binary":"/opt/review/pi","socket":"/run/user/1000/gex/r.sock","model":"workbuddy/glm-5.3-flash","thinking":"off","timeout_secs":900,"images":true}
+}
+```
+
+- 仅 Linux，依赖 bubblewrap、Codex CLI 0.177.4、Pi 1.4.0 及与 Pi 同目录的 package.json。工作端使用 gpt-5.5 或显式配置 workbuddy/deepseek-v4.1-flash，按实际配置分别登记 openai、deepseek。支持 low、medium、high、xhigh。验收端另支持 off，允许的另一模型声明为 agy-cli/gemini-4-neon。标准四关的 Pi 超时沿用 reviewer.timeout_secs，取 1–900 秒整数。快速路径和联验仍按各自的调用期限执行。
+- 每个进程只挂自己的本地 Responses 网关端点。网关负责上游鉴权和服务商核验，需要另行提供。示例配置沿用宿主披露，两端均不开工具。R1 的输入独立于工作稿，R2 另起进程。G3 经浏览器核验后传图，G4 另有盲复述。
+- doctor 检查本机文件、套接字和客户端版本。image_declared 表示声明，image_verified、provider_verified 保持 false。检查不发推理请求，不能证明远端可用、模型身份、视觉效果或资费。配置改变时禁止原地续跑。
+将文件保存到本人独占目录后运行以下命令。需要第一关自主查证时，在相应角色配置加 `"investigation":"g1-mcp-v1"`。默认走标准四关，项目配置 project.fast_review 可显式选 both 或 final。
 
 ```sh
+export GEX_AGENT_ROUTES="$HOME/.config/gex/routes.json"
+chmod 600 "$GEX_AGENT_ROUTES"
 gex-rs --version
 gex-rs doctor
 ```
@@ -32,11 +50,11 @@ gex-rs status
 - Rust 运行时无需 Python。正式执行 `gex-rs run` 前配置好 Codex CLI 和 Pi，所选资料会提交给模型服务。原型检查另需 Ego Browser 及其运行环境。按 `status` 返回的卡片编号和修订号，用 `gex-rs reply <card> <rev> '通过'` 或 `'退回：修改意见'` 处理已核对的版本。
 - 个人偏好与项目事实初始为空。按需使用包内两项初始化技能，先预览再确认。项目 MCP 命令为 `gex-rs --project "$GEX_ROOT" mcp`。任务 MCP 使用 `gex-rs --project "$PWD" mcp task`。宿主配置须填写实际绝对路径。
 - 看板使用单独安装并登录的客户端。在独立目录准备仅本人可读的配置，参考 `deploy/board.example.json`。仅在准备好授权收发通知后执行 `gex-rs board --config /path/to/board.json watch`。
-- Python 命令 `gex` 与 Rust 命令 `gex-rs` 可并存。切换已有项目时先停写并备份整个项目，包括隐藏目录、审批台账和已交付文件。先用副本验证。回退时停止 Rust 进程，再用 Python 版读取最新记录。若需恢复旧备份，先核对新增的决定和交付。
+- 升级前停止写入，备份配置、整个项目、SQLite 一致性副本和交付文件。旧版任务先在隔离副本中按工程合同迁移并核对签认。旧项目不能靠替换程序直接换验收端。切回旧版前保留新增决定与交付，恢复匹配的程序、配置及账本。
 
 ## Install and try it
 
-Download the [Linux x64 ZIP and SHA256SUMS](https://github.com/Hui4691/Gex_Echo/releases/tag/v0.0.9). Run the shell block above in your download directory to verify and extract the package. Keep the folder intact. Check the installation with `gex-rs --version` and `gex-rs doctor`. The booking demo above needs no Python or model account.
+Download the [Linux x64 ZIP and SHA256SUMS](https://github.com/Hui4691/Gex_Echo/releases/tag/v0.0.10). Run the shell block above in your download directory to verify and extract the package. Keep the folder intact. Check the installation with `gex-rs --version` and `gex-rs doctor`. Set GEX_AGENT_ROUTES to the private JSON file shown above. Provide separate local Responses gateways for Codex and Pi. The archive includes neither credentials nor gateways.
 
 For real work, configure Codex CLI and Pi before running `gex-rs run`. Selected context is sent to the configured model providers. Interactive checks also need Ego Browser. Use `gex-rs --help` for commands and `gex-rs board --help` for optional board integration. Only enable a board watcher after authorizing the external client to read requests and post notices.
 

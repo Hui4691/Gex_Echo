@@ -9,11 +9,18 @@ python3 -B tests/paired_outbox_cases.py
 target=$(realpath -m "${CARGO_TARGET_DIR:-target}")
 temp=$(mktemp -d /tmp/gex-restart.XXXXXXXX)
 trap 'rm -rf -- "$temp"' EXIT
-mkdir -p "$temp/debug/examples"
-cargo build --locked -p gex-cli --example pi_workflow
-cp "$target/debug/examples/pi_workflow" "$temp/debug/examples/"
+# The current default is Pi-only. Only the pre-cutover test example can
+# create historical checkpoints. Never use that build to read them back.
+source_ref=176d45ff2f2763278a058c3112354e7fc5b812ab
+mkdir -p "$temp/debug/examples" "$temp/source"
+git archive "$source_ref" | tar -x -C "$temp/source"
 cargo build --locked -p gex-cli --example pi_workflow --features pi-runtime
 cp "$target/debug/examples/pi_workflow" "$temp/reader"
+(
+  cd "$temp/source"
+  CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked --target-dir "$target/legacy-writer" -p gex-cli --example pi_workflow
+)
+cp "$target/legacy-writer/debug/examples/pi_workflow" "$temp/debug/examples/"
 export CARGO_TARGET_DIR="$temp" PAIRED_READER="$temp/reader"
 for gate in 2 3 4; do
   python3 -B tests/g1_lab.py "disk$gate"

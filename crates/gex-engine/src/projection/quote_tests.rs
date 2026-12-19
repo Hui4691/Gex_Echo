@@ -71,6 +71,10 @@ fn review_outcomes_are_scoped_and_keep_frozen_tasks_intact() {
             let (old, _) = project(&input).unwrap();
             input["source"]["product_version"] = json!(review_version());
             let (new, _) = project(&input).unwrap();
+            if phase == "R2" && gate == 3 {
+                assert_eq!(new["qualifications"], json!([]));
+                assert!(old.get("qualifications").is_none());
+            }
             let body = text(&new["contract"]).unwrap();
             assert_eq!(
                 body.contains(assurance::OUTCOMES),

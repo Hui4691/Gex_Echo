@@ -21,7 +21,11 @@ pub fn active_routes() -> Result<Value> {
     config::validate_pair(&pair)?;
     pair["transport"] = json!("paired-v1");
     pair["worker"]["harness"] = json!("codex");
-    pair["worker"]["family"] = json!("openai");
+    pair["worker"]["family"] = json!(match string(&pair["worker"]["model"])? {
+        "workbuddy/deepseek-v4.1-flash" => "deepseek",
+        "gpt-5.5" => "openai",
+        _ => return Err("WORKER_MODEL"),
+    });
     pair["reviewer"]["harness"] = json!("pi");
     pair["reviewer"]["family"] = json!(match string(&pair["reviewer"]["model"])? {
         "workbuddy/glm-5.3-flash" => "glm",

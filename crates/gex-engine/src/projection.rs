@@ -175,6 +175,8 @@ pub(super) fn project(inputs: &Value) -> Result<(Value, String)> {
         }
         if assured && let Some(rows) = inputs.get("qualifications") {
             ctx["qualifications"] = rows.clone();
+        } else if outcomes && gate == 3 {
+            ctx["qualifications"] = json!([]);
         }
         ctx["candidate"] = inputs["candidate"].clone();
         ctx["plan"] = view["plan"].clone();

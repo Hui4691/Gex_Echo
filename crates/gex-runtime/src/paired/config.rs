@@ -56,7 +56,7 @@ pub(super) fn validate_pair(v: &serde_json::Value) -> Result<(), &'static str> {
         .and_then(Value::as_str)
         .ok_or("ROUTE_CONFIG")?;
 
-    if w_model != "gpt-5.5" {
+    if !matches!(w_model, "gpt-5.5" | "workbuddy/deepseek-v4.1-flash") {
         return Err("WORKER_MODEL");
     }
     if !matches!(w_think, "low" | "medium" | "high" | "xhigh") {
@@ -140,6 +140,10 @@ mod tests {
         let mut v = ok.clone();
         v["reviewer"]["model"] = json!("agy-cli/gemini-4-neon");
         assert!(validate_pair(&v).is_ok());
+
+        let mut flash = ok.clone();
+        flash["worker"]["model"] = json!("workbuddy/deepseek-v4.1-flash");
+        assert!(validate_pair(&flash).is_ok());
 
         for role in ["worker", "reviewer"] {
             let mut v = ok.clone();

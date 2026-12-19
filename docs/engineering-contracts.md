@@ -198,7 +198,7 @@ The literal-v2 investigation cursor binds the ordered, trimmed ASCII-folded quer
 
 仅测试 offline/review 下的合成历史。使用现有 rusqlite 的 backup 与 serialize 功能，不增加运行服务。主管进程独立保管回执摘要，临时目录内仅保存独占写入的 SQLite 镜像和配套清单。再次启动时核对回执摘要、镜像字节、配置和路由，先只读解码，再恢复到新内存库。旧代次的任务、签封及两端路由按项校验，只在该连接重建临时映射。普通文件检查继续拒绝缺映射的迁移后副本。
 
-在构建 pi_workflow 后分别执行 python3 -B tests/g1_lab.py disk2、disk3、disk4。前两例在迁移前、迁移后、重新验收后三次结束进程，核对已签材料摘要不变、旧回复失效、原稿未重写、重复恢复不多生成代次。第三例验证归档包原始哈希、逐字节重建和截断拒绝。错误的清单摘要、错路由和截断镜像都须在模型请求前拒绝。该测试不提供正式库写入口，服务上线仍需正式密钥保管与部署授权。
+通过 scripts/check-paired-restart 分别执行 disk2、disk3、disk4。前两例在迁移前、迁移后、重新验收后三次结束进程，核对已签材料摘要不变、旧回复失效、原稿未重写、重复恢复不多生成代次。第三例验证归档包原始哈希、逐字节重建和截断拒绝。错误的清单摘要、错路由和截断镜像都须在模型请求前拒绝。该测试不提供正式库写入口，服务上线仍需正式密钥保管与部署授权。
 
 ### 工作端快照工具事件核对
 
@@ -219,7 +219,7 @@ Linux 隔离验证入口 worker_audit 只核对一次串行 Codex exec 事件，
 }
 ```
 
-- 仅 Linux，依赖 bubblewrap、Codex CLI 0.177.4、Pi 1.4.0 及与 Pi 同目录的 package.json。工作端支持 low、medium、high、xhigh。验收端另支持 off，允许的另一模型声明为 agy-cli/gemini-4-neon。标准四关的 Pi 超时沿用 reviewer.timeout_secs，取 1–900 秒整数。快速路径和联验仍按各自的调用期限执行。
+- 仅 Linux，依赖 bubblewrap、Codex CLI 0.177.4、Pi 1.4.0 及与 Pi 同目录的 package.json。工作端使用 gpt-5.5 或显式配置 workbuddy/deepseek-v4.1-flash，按实际配置分别登记 openai、deepseek。支持 low、medium、high、xhigh。验收端另支持 off，允许的另一模型声明为 agy-cli/gemini-4-neon。标准四关的 Pi 超时沿用 reviewer.timeout_secs，取 1–900 秒整数。快速路径和联验仍按各自的调用期限执行。
 - 每个进程只挂自己的本地 Responses 网关端点。网关负责上游鉴权和服务商核验，需要另行提供。示例配置沿用宿主披露，两端均不开工具。R1 的输入独立于工作稿，R2 另起进程。G3 经浏览器核验后传图，G4 另有盲复述。
 - doctor 检查本机文件、套接字和客户端版本。image_declared 表示声明，image_verified、provider_verified 保持 false。检查不发推理请求，不能证明远端可用、模型身份、视觉效果或资费。配置改变时禁止原地续跑。
 - 在仓库根运行 `python3 -B tests/paired_cli.py /绝对路径/gex-rs 4`，末尾分别用 1、2、4 测试签认次数，需要上述客户端、Node 及 ego-browser。测试仅用临时项目和本地合成响应，覆盖断线重试、过期回复、四关、截图、盲复述和旧端零调用。另跑 `cargo test --locked --workspace --features pi-runtime` 验证重启、看板锁、备份恢复和交付验真。默认构建仍须完整运行历史兼容检查。
@@ -245,7 +245,7 @@ Linux 隔离验证入口 worker_audit 只核对一次串行 Codex exec 事件，
 
 ### 跨构建恢复演练
 
-在 Linux 上运行 `scripts/check-paired-restart`。脚本将默认构建和 Pi 候选构建的 pi_workflow 示例分别保存到临时目录。前者用历史协议模拟器写入单任务合成副本，后者在新进程里检查独立传递的摘要、已签内容和原稿。检查期间用失败记录器替换原工作端和历史协议模拟器。
+在 Linux 上运行 `scripts/check-paired-restart`。需保留脚本内 source_ref 指向的切换前 Git 历史。脚本用 git archive 导出该提交的源码，单独构建历史 pi_workflow 示例写入合成副本。当前工作树的 Pi 示例在新进程里检查独立传递的摘要、已签内容和原稿。历史构建缓存位于 Cargo 目标目录的 legacy-writer 子目录，和当前版本分开。检查期间用失败记录器替换原工作端和历史协议模拟器。
 
 - G2 等待本人回复、G3 等待对稿验收。临时副本切换到新代次后从 R1 开始，旧回复失效，重复恢复不产生新代次。每关仅调用 Pi 两次，G3 重新回放并核对截图摘要。
 - G4 已结案。移除路由配置并指定不存在的 Pi 路径，校验归档摘要、重建相同字节，迁移请求返回 ARCHIVE_ONLY。

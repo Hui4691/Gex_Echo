@@ -147,9 +147,9 @@ Gex Echo 可以为开发 Agent 提供上游输入。产品团队先确认业务�
 
 ## 快速开始
 
-下载 [v0.0.9 安装包](https://github.com/Hui4691/Gex_Echo/releases/tag/v0.0.9)，适用于 Linux x64。按[安装说明](docs/install-rust.md)校验并解压即可使用。
+下载 [v0.0.10 安装包](https://github.com/Hui4691/Gex_Echo/releases/tag/v0.0.10)，适用于 Linux x64。按[安装说明](docs/install-rust.md)校验并解压即可使用。
 
-如需从源码构建，在 Linux 或搭载 Apple 芯片的 Mac 上安装 Rust 稳定版和本机 C 编译器，从仓库根目录执行以下命令。
+如需从源码构建，在 Linux x86_64 上安装 Rust 稳定版和本机 C 编译器，从仓库根目录执行以下命令。
 
 ```bash
 cargo test --locked -p gex-cli --test portable
@@ -159,7 +159,7 @@ gex-rs --help
 gex-rs doctor
 ```
 
-真实任务默认由 Codex CLI 起草，Pi 验收。按 [Linux 配置](docs/install-paired.md) 绑定独立网关后运行 `gex-rs doctor` 检查客户端。Linux 交互回放还需要 Node.js、Chromium 和 Ego Browser。
+真实任务默认由 Codex CLI 起草，Pi 验收。按 [Linux 配置](docs/install-rust.md) 绑定独立网关后运行 `gex-rs doctor` 检查客户端。Linux 交互回放还需要 Node.js、Chromium 和 Ego Browser。
 
 进入源码之外的业务项目目录，准备好 UTF-8 需求文件，再执行以下命令。初始化时可加 `--reviews 2` 或 `--reviews 1` 调整最低确认次数。
 
