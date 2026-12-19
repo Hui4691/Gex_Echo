@@ -221,55 +221,8 @@ impl Review<'_> {
     }
 }
 
-// Give a structural correction only on failure. Never choose a verdict or
-// amend a submitted plan on the reviewer's behalf.
-fn submission_error(ctx: &Value, payload: &Value, code: &str) -> Value {
-    let mut out = json!({"error":code,"field":"payload"});
-    if ctx["phase"] == "R1"
-        && ctx["gate"] == 1
-        && ctx["workflow"] == "v2"
-        && (code == "BAD_VERDICT"
-            || payload["verdict"] == "PASS"
-                && payload.as_object().is_some_and(|fields| {
-                    fields
-                        .keys()
-                        .any(|k| !matches!(k.as_str(), "verdict" | "plan" | "risk"))
-                }))
-    {
-        out["repair"] = json!(
-            "核对 payload.verdict。计划完成时仅提交 verdict=PASS、plan 数组和可选 risk，依据回执放在外层 evidence_refs。需澄清时按合同提交 NEEDS_INPUT 和 question。仅剩一次修正。"
-        );
-    }
-    out
-}
-
-#[test]
-fn plan_repair_preserves_the_error_and_never_supplies_a_verdict() {
-    let mut ctx = json!({"phase":"R1","gate":1,"workflow":"v2"});
-    let invalid = json!({"plan":[],"verified_facts":[]});
-    let err = submission_error(&ctx, &invalid, "BAD_VERDICT");
-    assert_eq!(err["error"], "BAD_VERDICT");
-    assert!(err["repair"].as_str().unwrap().contains("NEEDS_INPUT"));
-    assert!(err.get("verdict").is_none());
-    assert!(
-        submission_error(
-            &ctx,
-            &json!({"verdict":"PASS","plan":[],"extra":true}),
-            "FIELDS"
-        )["repair"]
-            .is_string()
-    );
-    assert!(
-        submission_error(&ctx, &json!({"verdict":"PASS","plan":[]}), "PLAN")
-            .get("repair")
-            .is_none()
-    );
-    ctx["phase"] = json!("R2");
-    assert_eq!(
-        submission_error(&ctx, &invalid, "BAD_VERDICT"),
-        json!({"error":"BAD_VERDICT","field":"payload"})
-    );
-}
+mod repair;
+use repair::submission_error;
 
 #[test]
 fn replay_guard_validates_terminal_receipt() {
