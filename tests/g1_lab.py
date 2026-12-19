@@ -2,6 +2,7 @@
 
 import os, socketserver, shutil, http.server, json, subprocess, sys, tempfile, threading, time
 from pathlib import Path
+from trial_replay import Replay
 
 dumps = lambda x: json.dumps(x, ensure_ascii=False)
 
@@ -49,17 +50,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
             model=o["model"],
         )
         send("response.created", response=resp)
-        answer = None
+        answer = arg = None
         if tools:
             if idx == faults.get(mode):
                 from trial_withdraw import withdraw
 
                 withdraw(private, "invalidated" if mode == "invalidated" else "revoked")
                 injected.append(idx)
-            position = idx - 3 if mode == "recovery" and idx > 3 else idx
+            position = replay.position(idx)
             kind = ["R1", "R2"][(position - 1) // turns]
-            step = (idx - 1) % turns
-            if step:
+            step = (position - 1) % turns
+            if step or (mode == "old-page" and idx == 5):
                 result = next(
                     x["output"]
                     for x in reversed(o["input"])
@@ -68,7 +69,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if isinstance(result, list):
                     result = result[0]["text"]
                 output = json.loads(result)
-            if mode in ("broken", "recovery") and idx == 3:
+                if replay.enabled:
+                    replay.observe(idx, output)
+            if (mode == "broken" or replay.restart) and idx == 3:
                 send(
                     "response.failed",
                     response=dict(
@@ -95,6 +98,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             else:
                 name = "mcp__gex__search_code"
                 arg = dict(queries=["booking"], purpose="查预约")
+            if replay.enabled:
+                answer = replay.inject(idx, answer, arg)
         else:
             answer = answers[idx - 1]
             if sys.argv[1:] == ["scope-retry"] and idx == 7:
@@ -226,14 +231,15 @@ for mode in sys.argv[1:] or ["P0"]:
         root = Path(tmp)
         cfg = root / ".gex"
         cfg.mkdir()
-        (root / "booking.ts").write_text("function booking() {}")
+        replay = Replay(mode)
+        files = replay.sources(root)
         policy = cfg / "research.json"
-        policy.write_text(dumps(dict(wiki=[], code=["booking.ts"], skills=True)))
+        policy.write_text(dumps(dict(wiki=[], code=files, skills=True)))
         policy.chmod(0o600)
         injected = []
         private = root / "tmp"
         private.mkdir(mode=0o700)
-        tools = mode in faults or mode in ("P2", "forged", "bridge", "broken", "cross", "recovery")
+        tools = replay.restart or mode in faults or mode in ("P2", "forged", "bridge", "broken", "cross")
         turns = 3 if tools and mode != "bridge" else 2
         reqs = []
         wire = []
@@ -263,13 +269,13 @@ for mode in sys.argv[1:] or ["P0"]:
             codex=os.path.realpath(shutil.which("codex")),
             mode="P2" if turns == 3 else "P0" if mode == "invalid" else mode,
             draft=draft,
-            recovery=mode == "recovery",
+            recovery=replay.restart,
             need=need,
         )
         start = time.monotonic()
         p = subprocess.run(
             [os.environ["LAB"]],
-            env={"TMPDIR": str(private), "HOME": tmpdir.name, "PATH": "/usr/bin:/bin"},
+            env={"TMPDIR": str(private), "HOME": str(private), "PATH": "/usr/bin:/bin"},
             cwd=root,
             input=dumps(args),
             capture_output=True,
@@ -291,6 +297,10 @@ for mode in sys.argv[1:] or ["P0"]:
                 and stages[-1]["state"] == "BLOCKED_RUNTIME"
                 and stages[-1]["detail"] == "BAD_FORMAT"
             )
+            continue
+        if replay.enabled:
+            assert p.returncode == 0
+            replay.verify(stages, reqs)
             continue
         if mode in faults:
             assert injected == [faults[mode]]
