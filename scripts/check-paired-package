@@ -27,3 +27,4 @@ cargo test --release --locked -p gex-platform
 cargo test --release --locked -p gex-cli --features pi-runtime --test portable
 python3 -B tests/paired_cli.py "$GEX_TEST_BINARY" 4
 python3 -B tests/paired_handoff.py "$GEX_TEST_BINARY"
+python3 -B tests/paired_preflight.py "$GEX_TEST_BINARY"

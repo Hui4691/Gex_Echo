@@ -15,6 +15,9 @@ pub(crate) fn review_pause(st: &Value) -> Option<&'static str> {
         return None;
     }
     match st["detail"].as_str()? {
+        "G3_SELF_CHECK_FAILED" => {
+            Some("原型自查未通过，工作端已尝试修复一次。独立验收尚未开始，请检查原型交互。")
+        }
         "MISSING_REVISION_BASIS" | "UNBOUND_REVISION" | "BAD_FINDING" => {
             Some("验收端的退回意见缺少可核对的依据。已保留本版稿件，重试时仅重新验收。")
         }

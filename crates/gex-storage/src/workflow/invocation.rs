@@ -207,6 +207,13 @@ impl Workflow {
         if context["gate"] == 3 && phase == "R2" && context.get("exercise").is_none() {
             manifest["preview"] = json!(preview_version);
         }
+        if phase == "W"
+            && context["gate"] == 3
+            && context["workflow"] == "v2"
+            && self.routes["transport"] == "paired-v1"
+        {
+            manifest["draft_preview"] = json!(preview_version);
+        }
         let mut media = vec![];
         for item in context["media"].as_array().ok_or(CHANGED)? {
             let key = text(&item["sha256"])?;
@@ -266,6 +273,15 @@ impl Workflow {
                 ensure(hash(files)?==capture["capture"] && hash(actual)?==capture["observation"] && actual["trace"]==capture["trace"] &&
                     actual["digest"]==hash(&call.context["candidate"])? && actual["plan"]==hash(&call.context["plan"])? &&
                     proof["image_sha256"].as_array().and_then(|a|a.last())==Some(&actual["screenshot"]),"STALE_BINDING")?;
+            }
+            if let Some(version)=call.manifest.get("draft_preview")
+                && output["verdict"]=="PASS" {
+                let draft=&proof["draft_preview"];
+                let candidate=objects.iter().find(|v|hash(v).is_ok_and(|id|output["candidate"]==id)).ok_or(CHANGED)?;
+                if candidate["files"].get("prototype.html").is_some(){
+                    ensure(draft["version"]==*version && draft["passed"]==true
+                        && draft["candidate"]==output["candidate"] && draft["trace"].is_string(),"STALE_BINDING")?;
+                }
             }
             let (role,route)=if phase==Phase::Work{("W","worker")}else{("R","reviewer")};
             let harness=&self.routes[route]["harness"];

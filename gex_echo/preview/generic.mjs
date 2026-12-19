@@ -13,6 +13,7 @@ await page.cdp('Network.setBlockedURLs', {urls:['http://*','https://*','ws://*',
 await page.cdp('Network.emulateNetworkConditions', {
   offline:true, latency:0, downloadThroughput:-1, uploadThroughput:-1
 })
+if (binding.operation==='preview.draft@1') await page.cdp('Runtime.enable')
 await page.trace({limit:500, redact:true})
 const policy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'"
 let contextId
@@ -213,5 +214,13 @@ const raw = await page.trace({limit:500,redact:true})
 if (raw.schema!=='ego-browser.trace.v1'||raw.count!==raw.shown) throw Error('incomplete trace')
 const network = raw.items.filter(e=>e.method==='Network.requestWillBeSent' && e.url!==shell &&
     !/^(about:blank$|about:srcdoc$|data:image\/|blob:null\/)/.test(e.url)).map(e=>e.requestId)
-await fs.writeFile(dir+'/report',JSON.stringify({space:task.spaceId,binding,clicks,network,layout,observed}))
+const report={space:task.spaceId,binding,clicks,network,layout,observed}
+if (binding.operation==='preview.draft@1') {
+  // Never echo arbitrary console text or URLs into the next model prompt.
+  report.diagnostics={
+    exceptions:raw.items.filter(e=>e.method==='Runtime.exceptionThrown').length,
+    errors:raw.items.filter(e=>e.method==='Runtime.consoleAPICalled' && e.type==='error').length
+  }
+}
+await fs.writeFile(dir+'/report',JSON.stringify(report))
 console.log({space:task.spaceId,observed:clicks.length,network:network.length})

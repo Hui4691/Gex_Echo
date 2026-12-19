@@ -7,6 +7,7 @@ pub use assurance::version as review_version;
 pub mod fast;
 mod media;
 mod output;
+mod preflight;
 mod projection;
 mod response;
 #[cfg(target_os = "linux")]
@@ -73,7 +74,11 @@ impl Engine<'_> {
             }
             return self.investigate(call, &mut scope, view, &images);
         }
-        for i in 0..scope.max_turns() {
+        let mut repair: Option<preflight::Repair> = None;
+        for i in 0..=scope.max_turns() {
+            if i == scope.max_turns() && repair.is_none() {
+                break;
+            }
             self.flow
                 .renew_call(call, now()?, 600.max(timeout + 120))
                 .map_err(|e| e.code())?;
@@ -86,6 +91,9 @@ impl Engine<'_> {
             if let Some(v) = capture {
                 payload["prototype_screenshot"] = json!({"image":images.len(),"sha256":v.actual["screenshot"],"layout":v.layout,"description":"同版末步截图。按轨迹判断操作。layout 是首屏、末步和窄屏初始页的几何提示。clips、covered 为 data-pm 元素序号（从0起），overlaps 为 SVG 文字相交数，broken 为缺失锚点数。结合任务判断影响。"});
             }
+            if let Some(fix) = &repair {
+                payload = fix.prompt();
+            }
             let prompt = encode(&payload, Encoding::Prompt).map_err(|_| "INVALID_JSON")?;
             let binding = hash(&json!([
                 call.manifest,
@@ -93,7 +101,7 @@ impl Engine<'_> {
                 i,
                 hash(&json!(trail))?
             ]))?;
-            let selected = if scope.awaiting_restatement() {
+            let selected = if scope.awaiting_restatement() || repair.is_some() {
                 &[][..]
             } else {
                 images.as_slice()
@@ -124,6 +132,12 @@ impl Engine<'_> {
             call.measured(&proof);
             let answer = response::parse(&response.text, &mut proof)?;
             proof["meter"]["action"] = json!(answer["verdict"].as_str().unwrap_or("UNKNOWN"));
+            let repairing = repair.is_some();
+            let answer = if let Some(fix) = repair.take() {
+                fix.apply(&answer)?
+            } else {
+                answer
+            };
             if matches!(
                 answer["verdict"].as_str(),
                 Some("READ" | "FRAME" | "RESTATE" | "SEARCH" | "OPEN")
@@ -131,7 +145,30 @@ impl Engine<'_> {
                 scope.expand(&answer)?;
                 trail.push(proof);
             } else {
+                let draft = call.manifest.get("draft_preview").is_some()
+                    && answer["verdict"] == "PASS"
+                    && answer["candidate"]["files"].get("prototype.html").is_some();
+                let original = draft.then(|| answer.clone());
                 let (output, objects) = assurance::complete(ctx, &mut scope, answer)?;
+                if repairing && output["verdict"] != "PASS" {
+                    return Err("G3_SELF_CHECK_FAILED");
+                }
+                if let Some(original) = original
+                    && output["verdict"] == "PASS"
+                {
+                    let candidate = objects.first().ok_or("RUN_MISMATCH")?;
+                    if let Some(fix) =
+                        preflight::inspect(self, call, original, candidate, &mut proof)?
+                    {
+                        if repairing {
+                            return Err("G3_SELF_CHECK_FAILED");
+                        }
+                        repair = Some(fix);
+                        proof["meter"]["action"] = json!("SELF_CHECK");
+                        trail.push(proof);
+                        continue;
+                    }
+                }
                 proof["previous"] = Value::Array(trail);
                 proof["usage"] = scope.usage();
                 if phase == "W" && ctx["gate"] == 1 && output["risk"]["track"] == "local" {

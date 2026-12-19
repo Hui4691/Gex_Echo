@@ -5,6 +5,8 @@ use gex_core::checks::{preview, text};
 use gex_platform::decode;
 use std::sync::LazyLock;
 
+mod draft;
+pub use draft::{DraftCheck, draft};
 const INVALID: &str = "PREVIEW_UNAVAILABLE";
 const DRIVER: &str = include_str!("../../../gex_echo/preview/generic.mjs");
 const FINISH: &str = r#"
@@ -19,7 +21,7 @@ pub static VERSION: LazyLock<String> = LazyLock::new(|| {
     sha256(
         format!(
             "click-path-v1\n{DRIVER}\n{}\n{}",
-            include_str!("preview.rs"),
+            concat!(include_str!("preview.rs"), include_str!("preview/draft.rs")),
             include_str!("../../gex-core/src/checks/preview.rs")
         )
         .as_bytes(),
@@ -153,15 +155,17 @@ fn run(input: &Value, cancel: &AtomicBool) -> Result<(Value, Vec<u8>)> {
 }
 
 pub fn capture(ctx: &Value, version: &Value, cancel: &AtomicBool) -> Result<Capture> {
+    check(version.as_str() == Some(VERSION.as_str()) && ctx["gate"] == 3 && ctx["phase"] == "R2")?;
+    observe(ctx, version, cancel, "preview.verify@1")
+}
+
+fn observe(ctx: &Value, version: &Value, cancel: &AtomicBool, operation: &str) -> Result<Capture> {
     let build = || {
-        check(
-            version.as_str() == Some(VERSION.as_str()) && ctx["gate"] == 3 && ctx["phase"] == "R2",
-        )?;
         let files = &ctx["candidate"]["files"];
         let actions = preview::actions(files)?;
         let mut random = [0u8; 32];
         getrandom::fill(&mut random).map_err(|_| INVALID)?;
-        let binding = json!({"operation":"preview.verify@1","version":version,
+        let binding = json!({"operation":operation,"version":version,
             "candidate":hash(&ctx["candidate"])?,"plan":hash(&ctx["plan"])?,"challenge":sha256(&random)});
         let input = json!({"html":text(&files["prototype.html"])?,"actions":actions,"binding":binding,"measures":ctx["invariants"]});
         let (record, screen) = run(&input, cancel)?;
@@ -180,8 +184,11 @@ pub fn capture(ctx: &Value, version: &Value, cancel: &AtomicBool) -> Result<Capt
             actual["observed"] = record["observed"].clone();
         }
         let files = json!({"trace":STANDARD.encode(bytes),"screenshot":STANDARD.encode(&screen)});
-        let proof = json!({"binding":version,"version":version,"capture":hash(&files)?,
+        let mut proof = json!({"binding":version,"version":version,"capture":hash(&files)?,
             "trace":actual["trace"],"observation":hash(&actual)?});
+        if operation == "preview.draft@1" {
+            proof["diagnostics"] = record["diagnostics"].clone();
+        }
         let layout = &record["layout"];
         for stage in ["initial", "terminal", "narrow"] {
             check(layout[stage]["width"].as_u64().is_some_and(|v| v > 0))?;
