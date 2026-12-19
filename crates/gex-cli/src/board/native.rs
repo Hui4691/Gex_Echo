@@ -105,6 +105,24 @@ fn timeouts(conn: &UnixStream, seconds: u64) -> Result<()> {
         .and_then(|_| conn.set_write_timeout(limit))
         .map_err(|_| "NATIVE_IO".into())
 }
+// Linux sockaddr_un limits the encoded pathname, even when the filename
+// fits. Keep the socket inside the already checked owner-only directory.
+// The pinned directory must stay open through the bind/connect system call.
+#[cfg(any(unix, windows))]
+fn socket_op<T>(path: &Path, op: impl FnOnce(&Path) -> std::io::Result<T>) -> std::io::Result<T> {
+    #[cfg(target_os = "linux")]
+    if path.as_os_str().as_encoded_bytes().len() >= 108 {
+        use std::os::fd::AsRawFd;
+        let bad = || std::io::Error::from(std::io::ErrorKind::InvalidInput);
+        let parent = path.parent().ok_or_else(bad)?;
+        let dir = fs::File::open(parent)?;
+        let short = PathBuf::from(format!("/proc/self/fd/{}", dir.as_raw_fd()))
+            .join(path.file_name().ok_or_else(bad)?);
+        return op(&short);
+    }
+    op(path)
+}
+
 #[cfg(any(unix, windows))]
 pub fn send(dir: &Path, id: &str, msg: &Value) -> Result<Option<Value>> {
     valid_uuid(id)?;
@@ -118,7 +136,7 @@ pub fn send(dir: &Path, id: &str, msg: &Value) -> Result<Option<Value>> {
     check_path(&path)?;
     #[cfg(windows)]
     gex_platform::check_socket(&path)?;
-    let mut conn = match UnixStream::connect(path) {
+    let mut conn = match socket_op(&path, |p| UnixStream::connect(p)) {
         Ok(c) => c,
         Err(e)
             if matches!(
@@ -236,7 +254,7 @@ fn serve(cfg: &config::Config, id: &str, agent: &str, stop: &AtomicBool) -> Resu
         gex_platform::check_socket(&path)?;
         fs::remove_file(&path).map_err(|_| "NATIVE_SOCKET")?;
     }
-    let server = UnixListener::bind(&path).map_err(|_| "NATIVE_SOCKET")?;
+    let server = socket_op(&path, |p| UnixListener::bind(p)).map_err(|_| "NATIVE_SOCKET")?;
     let run = || -> Result<String> {
         server.set_nonblocking(true).map_err(|_| "NATIVE_SOCKET")?;
         let ticket = dir.join(format!("{id}.ready"));
@@ -375,4 +393,33 @@ fn abandoned_ready_files_cannot_block_a_live_ticket() {
     let _inherited = lock.try_clone().unwrap();
     drop(TicketLock(lock));
     assert!(tickets(dir.path(), "agent").unwrap().is_empty());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn native_long_socket() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().join("x".repeat(110));
+    directory(&dir, false).unwrap();
+    let id = "11111111-1234-1234-1234-123456789abc";
+    let path = dir.join(format!("{id}.sock"));
+    let listener = socket_op(&path, |p| UnixListener::bind(p)).unwrap();
+    assert!(path.symlink_metadata().unwrap().file_type().is_socket());
+    let peer = std::thread::spawn(move || {
+        let (mut conn, _) = listener.accept().unwrap();
+        timeouts(&conn, 3).unwrap();
+        assert_eq!(
+            read(&mut BufReader::new(&conn)).unwrap()["action"],
+            "progress"
+        );
+        write(&mut conn, &json!({"ok":true})).unwrap();
+    });
+    assert!(
+        send(&dir, id, &json!({"action":"progress"}))
+            .unwrap()
+            .is_some()
+    );
+    peer.join().unwrap();
+    fs::remove_file(&path).unwrap();
+    assert!(send(&dir, id, &json!({})).unwrap().is_none());
 }
