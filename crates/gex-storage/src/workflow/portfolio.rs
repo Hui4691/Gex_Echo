@@ -3,6 +3,7 @@
 use super::*;
 use gex_core::workflow::portfolio;
 mod dispatch;
+mod group;
 mod pair;
 
 /// Both approvals refer to the same owner-visible G1 and ordered split offer.

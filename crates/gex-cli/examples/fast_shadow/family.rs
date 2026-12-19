@@ -95,7 +95,14 @@ pub(super) fn verify(
         "WAIT_UPSTREAM_DESIGN"
     );
     if std::env::args().nth(1).as_deref() == Some("linked") {
-        return linked(flow, &file, &profile, task, child("from"), child("to"), t);
+        return linked(
+            flow,
+            &file,
+            &profile,
+            task,
+            [child("from"), child("to"), child("partial")],
+            t,
+        );
     }
     let a = flow.issue(child("from"), t, 60)?;
     let b = flow.issue(child("partial"), t, 60)?;
@@ -142,10 +149,10 @@ fn linked(
     file: &std::path::Path,
     profile: &Value,
     task: &str,
-    from: &str,
-    to: &str,
+    ids: [&str; 3],
     t: i64,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let [from, to, _] = ids;
     use gex_engine::Engine;
     use gex_runtime::Client;
     use std::sync::atomic::AtomicBool;
@@ -220,7 +227,7 @@ fn linked(
             gex_delivery::portfolio::design(&st, &docs[1])?
         );
     }
-    finish::verify(file, profile, flow.routes(), task, from, to)?;
+    finish::verify(file, profile, flow.routes(), task, ids)?;
     let now = gex_platform::local::now()?;
     let upstream = flow.issue(from, now, 90)?;
     let downstream = flow.issue(to, now, 90)?;

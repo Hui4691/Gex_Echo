@@ -217,7 +217,7 @@ pub(super) fn report(db: &Connection, task: &str) -> Checked<Value> {
         }
     }
     ensure(found, "UNKNOWN_TASK")?;
-    if db.table_exists(None, "joint_review")? {
+    if db.table_exists(None, "joint_review")? || db.table_exists(None, "family_review")? {
         let mut linked=db.prepare("SELECT gen,context,manifest,phase FROM invocation WHERE task=? AND phase IN ('joint-R1','joint-R2','joint-G4') ORDER BY rowid")?;
         let mut cursor = linked.query([task])?;
         while let Some(row) = cursor.next()? {

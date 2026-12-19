@@ -167,6 +167,14 @@ impl Workflow {
             "changes":{},"decision_checks":null,"detail":paused.as_ref().map(|_|detail),
             "candidate":body["W"]["candidate"],"packet":a.packet,"action":action,"workflow":"v1"
         });
+        if state=="APPROVED" && a.gate==1 && let Some(packet)=a.packet.as_deref()
+            && self.db.prepare("SELECT 1 FROM challenge WHERE task=? AND gen=? AND packet=? AND reason LIKE 'split/1/%'")?.exists(params![task,a.generation,packet])? {
+            result["action"]=json!("REVIEW_FAMILY");
+            if let Some(summary)=self.signed_family(task,packet)?{
+                result["family"]=summary;
+                result["action"]=json!("READ_FAMILY_DELIVERY");
+            }
+        }
         if state == "CLOSED" {
             let delivery_rev: i64 = self.db.query_row(
                 "SELECT min(seq) FROM event WHERE task=? AND gen=? AND state='CLOSED'",

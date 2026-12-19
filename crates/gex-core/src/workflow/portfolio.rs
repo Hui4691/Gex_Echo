@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 type Result<T> = std::result::Result<T, &'static str>;
 type Set = BTreeSet<String>;
 mod design;
+pub mod family;
 mod handoff;
 pub use design::design;
 pub use handoff::handoffs;

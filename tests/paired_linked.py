@@ -49,7 +49,59 @@ def linked(servers, invoke, binary):
 
     reviewer.answers.insert(-1, dict(reviewer.answers[-1],resolved=False))
 
+    from shadow_fixture import shadow_answers
+    _, local, plans = shadow_answers(False)
+    _, drafts, audits = booking(4)
+    drafts[1]["candidate"]["rules"] = [rule]
+    drafts[1]["candidate"]["files"]["design.md"] = anchor
+    audits[2]["plan"][0].update(covers="U1",step="重复提交",expected="提示改期")
+    audits[3]["observations"][0]["evidence"][0]["quote"] = anchor
+    worker.answers.extend([local[0],drafts[1],*work])
+    reviewer.answers.extend([*plans[:2],*audits[2:4],*checks])
+
+    targets = {"P":"from","C1":"from","C2":"to","C3":"partial",
+               "D1C1":"from","D1C2":"to","D1C3":"partial"}
+    risks = [{"id":"F"+str(i), "goal":goal,"step":"访问冲突入口","expected":"能改期"}
+             for i,goal in enumerate(targets)]
+    observations = [{"id":risk["id"],"child":targets[risk["goal"]],"status":"match",
+                     "actual":"冲突提示含改期说明","quote":rule["behavior"]} for risk in risks]
+    audit = dict(observations=observations,journey=reviewer.answers[start+19]["journey"],
+                 resolved=True,result="用户可重选时段")
+    reviewer.answers.extend([{"plan":risks},dict(audit,resolved=False),audit])
+
     def inspect(role,index,request):
+        if role=="reviewer" and index>=start+29:
+            assert not request.get("tools")
+            msg = next(m for m in reversed(request["input"]) if m.get("role")=="user")
+            payload = json.loads(msg["content"][-1]["text"])
+            assert payload["step"]=="family" and payload["gate"]==4
+            ctx=payload["context"]
+            assert set(ctx["goals"])==set(targets)
+            assert "NEVER_SEND_07" not in repr(request)
+            if index==start+29:
+                assert payload["phase"]=="R1" and set(ctx)=={"goals"}
+                assert "时段号" not in repr(ctx)
+            else:
+                assert payload["phase"]=="R2" and ctx["plan"]==risks
+                assert set(ctx["files"])=={"from","to","partial"}
+                assert ctx["handoffs"]==[{"from":"from","to":"to"}]
+                assert "两端均可改选" not in repr(ctx)
+                assert "common" in ctx
+                restored={k:"\n\n".join(ctx["common"][p] if isinstance(p,int) else p for p in parts)
+                          for k,parts in ctx["files"].items()}
+                assert all(rule["behavior"] in body for body in restored.values())
+                assert "交给 | to" in restored["from"] and "来自 | from" in restored["to"]
+                assert "时段号" not in restored["partial"]
+                if index==start+30:
+                    compact=json.dumps({k:ctx[k] for k in ("common","files","format")},ensure_ascii=False,separators=(",",":")).encode()
+                    plain=json.dumps({"files":restored},ensure_ascii=False,separators=(",",":")).encode()
+                    assert len(compact)<len(plain)
+                    print("PASS parent files bytes",len(plain),len(compact),flush=True)
+            return
+        if role=="worker" and index>=7:
+            return inspect_request(role,index-7,request)
+        if role=="reviewer" and start+20<=index<start+29:
+            return inspect_request(role,index-start-20,request)
         if role=="worker" and index>=3:
             return inspect_request(role,2+(index-3)%2,request)
         if role=="reviewer" and start+8<=index<start+18:
@@ -78,6 +130,7 @@ def linked(servers, invoke, binary):
     worker.inspect = reviewer.inspect = inspect
     outcome=json.loads(invoke(binary,"linked"))
     assert outcome["state"]=="PAIR_RELEASED"
-    assert len(reviewer.calls)==start+20 and len(worker.calls)==7
+    assert len(reviewer.calls)==start+32 and len(worker.calls)==11
+    print("PASS parent G4, all goals, frozen retry and owner signature",flush=True)
     print("PASS linked G4 packages, sealed plan and open parent",flush=True)
     print("PASS linked G2 signatures, joint replay, G3 dispatch and revocation",flush=True)

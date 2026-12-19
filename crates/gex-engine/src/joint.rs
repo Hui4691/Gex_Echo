@@ -2,6 +2,7 @@
 //! consistent ledger view and must recheck it at each invocation boundary.
 //! Nothing here approves a child, writes a task, or closes the parent.
 use super::*;
+mod family;
 mod resume;
 use gex_core::{
     checks::{exact, ident},

@@ -21,7 +21,11 @@ impl Workflow {
         Ok(frozen)
     }
 
-    fn prior_terminal(&self, actor: &str, basis: &Value) -> Checked<Option<Value>> {
+    pub(in crate::workflow::portfolio) fn prior_terminal(
+        &self,
+        actor: &str,
+        basis: &Value,
+    ) -> Checked<Option<Value>> {
         let frozen = self.verify_terminal(actor, basis)?;
         if !self.db.table_exists(None, "joint_delivery")? {
             return Ok(None);

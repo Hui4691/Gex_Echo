@@ -241,7 +241,7 @@ impl Workflow {
 }
 
 mod terminal;
-fn registered(db: &Connection, run: &Value) -> Checked<()> {
+pub(super) fn registered(db: &Connection, run: &Value) -> Checked<()> {
     ensure(
         db.prepare(
             "SELECT 1 FROM call_record c JOIN pi_response p ON p.run=c.response_id
@@ -257,7 +257,7 @@ fn registered(db: &Connection, run: &Value) -> Checked<()> {
     Ok(())
 }
 impl Workflow {
-    fn register_joint(
+    pub(super) fn register_joint(
         &self,
         input: &Value,
         run: &Value,

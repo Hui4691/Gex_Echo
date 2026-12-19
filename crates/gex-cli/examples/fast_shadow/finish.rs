@@ -10,9 +10,9 @@ pub(super) fn verify(
     profile: &Value,
     routes: &Value,
     root: &str,
-    from: &str,
-    to: &str,
+    ids: [&str; 3],
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let [from, to, partial] = ids;
     let copy = file.with_file_name("end.sqlite");
     let mut target = Connection::open(&copy)?;
     Backup::new(&Connection::open(file)?, &mut target)?.run_to_completion(
@@ -112,5 +112,139 @@ pub(super) fn verify(
             .is_err()
     );
     assert_ne!(flow.status("local", root)?["state"], "CLOSED");
+    let mut files = std::collections::BTreeMap::from([
+        ("from".to_owned(), archives[0].clone()),
+        ("to".to_owned(), archives[1].clone()),
+    ]);
+    let receipts = [report["receipt"].as_str().unwrap().to_owned()];
+    let manifest = flow.family_manifest("local", root)?;
+    assert_eq!(manifest["members"]["partial"]["task"], partial);
+    assert_eq!(
+        restored.review_family("local", root, &files, &receipts),
+        Err("INCOMPLETE_SET")
+    );
+    assert!(
+        restored
+            .review_family("other", root, &files, &receipts)
+            .is_err()
+    );
+    for gate in 1..=4 {
+        for expected in ["PLAN", "REVIEW", "HUMAN"] {
+            let result = restored.step(partial)?;
+            let st = flow.status("local", partial)?;
+            assert_eq!(
+                st["state"], expected,
+                "partial {gate} {result} {}",
+                st["feedback"]
+            );
+        }
+        let st = flow.status("local", partial)?;
+        assert_eq!(st["gate"], gate);
+        flow.reply(
+            &Reply {
+                actor: "local",
+                task: partial,
+                generation: st["generation"].as_i64().unwrap(),
+                rev: st["rev"].as_i64().unwrap(),
+                request_id: &format!("partial-{gate}"),
+                message: "通过",
+                supply_input: false,
+            },
+            gex_platform::local::now()?,
+        )?;
+    }
+    let st = flow.status("local", partial)?;
+    assert_eq!(st["state"], "CLOSED");
+    let docs = flow.documents(partial, st["rev"].as_i64().unwrap())?;
+    files.insert("partial".to_owned(), gex_delivery::export(&st, &docs)?.0);
+    assert_eq!(receipts.len(), 1);
+    assert_eq!(files.len(), 3);
+    assert_eq!(flow.status("local", root)?["action"], "REVIEW_FAMILY");
+    assert_eq!(
+        restored.review_family("local", root, &files, &[]),
+        Err("INCOMPLETE_SET")
+    );
+    let mut swapped = files.clone();
+    swapped.insert("partial".to_owned(), files["from"].clone());
+    assert_eq!(
+        restored.review_family("local", root, &swapped, &receipts),
+        Err("PACKAGE_MISMATCH")
+    );
+    let failed = restored.review_family("local", root, &files, &receipts)?;
+    assert_eq!(failed["stopped"], "OPEN_GOAL", "{failed}");
+    let now = gex_platform::local::now()?;
+    assert!(
+        flow.confirm_family("local", root, "bad", failed["audit"].as_str().unwrap(), now)
+            .is_err()
+    );
+    let view = restored.review_family("local", root, &files, &receipts)?;
+    assert_eq!(view["state"], "HUMAN", "{view}");
+    let key = view["receipt"].as_str().unwrap();
+    assert!(flow.confirm_family("other", root, "bad", key, now).is_err());
+    assert!(
+        flow.confirm_family("local", root, "bad", &receipts[0], now)
+            .is_err()
+    );
+    let signed = flow.confirm_family("local", root, "done", key, now)?;
+    assert_eq!(signed["state"], "CLOSED");
+    assert_eq!(
+        flow.confirm_family("local", root, "done", key, now)?,
+        signed
+    );
+    assert!(
+        flow.confirm_family("local", root, "again", key, now)
+            .is_err()
+    );
+    let st = flow.status("local", root)?;
+    assert_eq!(st["family"]["seal"], signed["seal"]);
+    assert_eq!(st["action"], "READ_FAMILY_DELIVERY");
+    assert_eq!(st["state"], "APPROVED");
+    assert_eq!(
+        restored.review_family("local", root, &files, &receipts)?["approval"]["seal"],
+        signed["seal"]
+    );
+    assert_eq!(
+        restored.review_family("local", root, &swapped, &receipts),
+        Err("PACKAGE_MISMATCH")
+    );
+    let usage = history(
+        &copy,
+        profile["scope"].as_str().unwrap(),
+        History::Usage(root),
+    )?;
+    assert_eq!(usage["totals"]["calls"], 12);
+    assert_eq!(usage["gates"]["G4"]["calls"], 5);
+    drop(flow);
+    let reopened = Workflow::open(
+        Connection::open(&copy)?,
+        profile.clone(),
+        routes.clone(),
+        "parent-restart",
+    )?;
+    assert_eq!(
+        reopened.confirm_family("local", root, "done", key, now)?,
+        signed
+    );
+    let saved = reopened.status("local", root)?;
+    let corrected = reopened.reply(
+        &Reply {
+            actor: "local",
+            task: root,
+            generation: saved["generation"].as_i64().unwrap(),
+            rev: saved["rev"].as_i64().unwrap(),
+            request_id: "reopen-parent-after-close",
+            message: "更正G1：变更预约目标",
+            supply_input: false,
+        },
+        now + 1,
+    )?;
+    assert_eq!(corrected["state"], "WORK");
+    assert!(corrected.get("family").is_none());
+    assert!(
+        reopened
+            .confirm_family("local", root, "done", key, now + 2)
+            .is_err()
+    );
+    assert!(reopened.family_manifest("local", root).is_err());
     Ok(())
 }
