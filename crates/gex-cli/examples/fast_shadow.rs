@@ -167,6 +167,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
         return Ok(());
     }
+    if env::args().nth(1).as_deref() == Some("fallback") {
+        let mut trial = Shadow::start(&engine, actor, &task)?;
+        assert_eq!(trial.run()?, State::Standard(1));
+        let status = trial.recheck_standard()?;
+        assert_eq!(flow.status(actor, &task).map_err(|e| e.code())?, before);
+        println!("{status}");
+        return Ok(());
+    }
     if env::args().nth(1).as_deref() == Some("two-stops") {
         let mut preview = Shadow::with_policy(&engine, actor, &task, Policy::Both)?;
         let first = preview.lab().pin().to_owned();

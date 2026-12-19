@@ -85,6 +85,7 @@ fn store(db: &Connection, data: &Value) -> Checked<String> {
 }
 
 pub struct Workflow {
+    restart: Option<invocation::fallback::Restart>,
     db: Connection,
     profile: Value,
     pin: String,
@@ -214,6 +215,7 @@ impl Workflow {
             routes,
             fingerprint,
             poll_after: BTreeMap::new(),
+            restart: None,
         })
     }
     fn write<T>(&self, run: impl FnOnce() -> Checked<T>) -> Checked<T> {

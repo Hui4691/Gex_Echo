@@ -52,6 +52,7 @@ if [[ ${1:-all} != parity ]]; then
   "$python" -B tests/paired_choice.py
   "$python" -B tests/paired_trace.py
   git ls-files -z -- skills | tar --null -T - -cf - | tar -xf - -C "$archive"
+  "$python" -B tests/paired_fallback.py
   "$python" -B tests/paired_inquiry.py
   "$python" -B tests/paired_worker.py
   "$python" -B tests/paired_clarify.py

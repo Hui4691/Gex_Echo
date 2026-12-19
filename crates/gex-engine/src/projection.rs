@@ -106,6 +106,12 @@ pub(super) fn project(inputs: &Value) -> Result<(Value, String)> {
         }
         ctx["library"] = source.get("library").cloned().unwrap_or(json!({}));
         ctx["revision"] = json!(source["revision"] == true);
+        if gate == 1
+            && phase == "W"
+            && let Some(veto) = inputs["fast_veto"].as_str()
+        {
+            contract.push_str(&format!(" 局部改动升档（{veto}）。按原始需求重新查证影响范围、风险和证据缺口。原方案未获签认。"));
+        }
         if !prior.is_empty() && (phase != "R1" || inputs["approved"][0] == true) {
             let mut scope = json!({});
             for key in ["scope.md", "facts.md", "flow.md"] {

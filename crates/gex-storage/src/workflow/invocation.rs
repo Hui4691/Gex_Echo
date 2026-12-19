@@ -1,4 +1,5 @@
 mod excerpts;
+pub(super) mod fallback;
 mod guard;
 use super::*;
 
@@ -118,6 +119,9 @@ impl Workflow {
         }
         if let Some(rows) = measures {
             ctx["invariants"] = rows;
+        }
+        if let Some(restart) = &self.restart {
+            restart.project(task, &head, issued, &mut ctx)?;
         }
         if !excerpts.is_empty() {
             ctx["prior_excerpts"] = json!(excerpts);

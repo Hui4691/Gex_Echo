@@ -129,7 +129,11 @@ impl Scope {
             let mut record = select(&v, &["id", "path", "kind", "start", "end"]);
             record["action"] = json!("REUSE");
             record["origin"] = json!("research");
-            record["purpose"] = json!("同角色已批关卡原文复用");
+            record["purpose"] = if row["restart"] == true {
+                json!("快速流程升档后重查同角色原文")
+            } else {
+                json!("同角色已批关卡原文复用")
+            };
             record["gate"] = row["gate"].clone();
             record["sha256"] = file_hash;
             record["hash"] = json!(pin);

@@ -270,3 +270,39 @@ impl Shadow<'_> {
         Ok(sha256(&saved))
     }
 }
+
+impl Shadow<'_> {
+    /// Rehearse standard G1 only. No approval or delivery is performed.
+    pub fn recheck_standard(self) -> Result<Value> {
+        self.current()?;
+        let flow = self
+            .engine
+            .flow
+            .standard_trial(self.actor, self.task, self.policy, &self.lab, now()?)
+            .map_err(|e| e.code())?;
+        let engine = Engine {
+            flow: &flow,
+            client: gex_runtime::Client {
+                routes: flow.routes(),
+                isolated: true,
+                cancel: self.engine.client.cancel,
+            },
+        };
+        let mut status = flow.status(self.actor, self.task).map_err(|e| e.code())?;
+        for state in ["WORK", "PLAN", "REVIEW"] {
+            if status["state"] != state || status["gate"] != 1 {
+                break;
+            }
+            self.current()?;
+            status = engine.step(self.task)?;
+        }
+        self.current()?;
+        let event = self.lab.history().last().ok_or("STALE")?;
+        let body = &event["body"];
+        let detail = body["review"].get("reason").or_else(|| body.get("reason"));
+        status["fast_restart"] = json!({"simulation":true,"from":self.lab.pin(),
+            "reason":event["escalation"],"detail":detail,
+            "reopened":flow.restart_receipts(self.actor,self.task).map_err(|e|e.code())?});
+        Ok(status)
+    }
+}

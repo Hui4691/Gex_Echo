@@ -267,6 +267,7 @@ fn backoff_only_skips_notified_idle_native_cards() {
         routes: Value::Null,
         fingerprint: String::new(),
         poll_after: BTreeMap::new(),
+        restart: None,
     };
     let old = Some("mc_old".to_string());
     assert_eq!(w.current_card().unwrap(), old);
