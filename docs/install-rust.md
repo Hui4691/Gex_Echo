@@ -2,10 +2,10 @@
 
 ## 安装与试用
 
-从 [v0.0.10](https://github.com/Hui4691/Gex_Echo/releases/tag/v0.0.10) 下载 Linux x64 安装包和 `SHA256SUMS`。在下载目录执行以下命令，保留整个安装目录。
+从 [v0.0.11](https://github.com/Hui4691/Gex_Echo/releases/tag/v0.0.11) 下载 Linux x64 安装包和 `SHA256SUMS`。在下载目录执行以下命令，保留整个安装目录。
 
 ```sh
-pkg="gex-echo-community-v0.0.10-rust-x86_64-unknown-linux-gnu"
+pkg="gex-echo-community-v0.0.11-rust-x86_64-unknown-linux-gnu"
 sha256sum -c SHA256SUMS &&
 unzip -q "$pkg.zip" &&
 export GEX_ROOT="$PWD/$pkg" &&
@@ -56,7 +56,7 @@ gex-rs status
 
 ## Install and try it
 
-Download the [Linux x64 ZIP and SHA256SUMS](https://github.com/Hui4691/Gex_Echo/releases/tag/v0.0.10). Run the shell block above in your download directory to verify and extract the package. Keep the folder intact. Check the installation with `gex-rs --version` and `gex-rs doctor`. Set GEX_AGENT_ROUTES to the private JSON file shown above. Use independent endpoints. Codex also supports an explicit ChatGPT login with a dedicated TLS relay. The archive includes neither credentials nor gateways.
+Download the [Linux x64 ZIP and SHA256SUMS](https://github.com/Hui4691/Gex_Echo/releases/tag/v0.0.11). Run the shell block above in your download directory to verify and extract the package. Keep the folder intact. Check the installation with `gex-rs --version` and `gex-rs doctor`. Set GEX_AGENT_ROUTES to the private JSON file shown above. Use independent endpoints. Codex also supports an explicit ChatGPT login with a dedicated TLS relay. The archive includes neither credentials nor gateways.
 
 For real work, configure Codex CLI and Pi before running `gex-rs run`. Selected context is sent to the configured model providers. Interactive checks also need Ego Browser. Use `gex-rs --help` for commands and `gex-rs board --help` for optional board integration. Only enable a board watcher after authorizing the external client to read requests and post notices.
 
