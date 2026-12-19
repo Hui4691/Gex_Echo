@@ -136,10 +136,13 @@ impl<'a> Trial<'a> {
             hash(source)?,
             prompt_hash
         ]))?;
-        let answer =
-            self.engine
-                .client
-                .run(phase, &prompt, &binding, Duration::from_secs(90), &[])?;
+        let answer = self.engine.client.run(
+            phase,
+            &prompt,
+            &binding,
+            Duration::from_secs(self.engine.client.gate_secs(phase)),
+            &[],
+        )?;
         self.runs.push(answer.evidence);
         (self.current)()?;
         let proof = self.runs.last_mut().ok_or("MISSING_RECEIPT")?;

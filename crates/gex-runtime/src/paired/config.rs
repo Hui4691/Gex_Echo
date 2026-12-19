@@ -47,7 +47,16 @@ pub(super) fn validate_pair(v: &serde_json::Value) -> Result<(), &'static str> {
     if native && (worker["login"] != "chatgpt" || staged) {
         return Err("ROUTE_CONFIG");
     }
-    if worker.len() != 4 + usize::from(staged) + usize::from(native) {
+    let custom_timeout = worker.get("timeout_secs");
+    if custom_timeout.is_some_and(|v| {
+        !v.as_u64()
+            .is_some_and(|t| (1..=crate::MAX_GATE_SECS).contains(&t))
+    }) {
+        return Err("WORKER_TIMEOUT");
+    }
+    if worker.len()
+        != 4 + usize::from(staged) + usize::from(native) + usize::from(custom_timeout.is_some())
+    {
         return Err("ROUTE_CONFIG");
     }
 
@@ -168,6 +177,17 @@ mod tests {
             v["reviewer"]["timeout_secs"] = json!(t);
             assert!(validate_pair(&v).is_ok());
             let cancel = std::sync::atomic::AtomicBool::new(false);
+            assert_eq!(
+                crate::Client {
+                    routes: &v,
+                    isolated: true,
+                    cancel: &cancel
+                }
+                .gate_secs("W"),
+                900
+            );
+            v["worker"]["timeout_secs"] = json!(300);
+            validate_pair(&v).unwrap();
             let client = crate::Client {
                 routes: &v,
                 isolated: true,
@@ -208,6 +228,8 @@ mod tests {
             ("reviewer", "timeout_secs", json!(901)),
             ("reviewer", "timeout_secs", json!("180")),
             ("reviewer", "timeout_secs", json!(180.5)),
+            ("worker", "timeout_secs", json!(0)),
+            ("worker", "timeout_secs", json!(901)),
             ("worker", "credential", json!("secret")),
             ("worker", "binary", json!("opt/w")),
             ("reviewer", "socket", json!("run/r")),

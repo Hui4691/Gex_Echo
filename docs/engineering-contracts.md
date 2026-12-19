@@ -219,7 +219,7 @@ Linux 隔离验证入口 worker_audit 只核对一次串行 Codex exec 事件，
 }
 ```
 
-- 仅 Linux，依赖 bubblewrap、Codex CLI 0.177.4、Pi 1.4.0 及与 Pi 同目录的 package.json。分别修改 worker 与 reviewer 的 model、thinking。工作端识别 gpt-*、deepseek-*，验收端使用 服务商/模型名，另识别 gemini-*、glm-*、qwen-*、kimi-*。两端须不同家族，选择端点实际提供的型号。支持 low、medium、high、xhigh，验收端另支持 off。标准四关起草统一等待最多 900 秒，Pi 超时沿用 reviewer.timeout_secs，取 1–900 秒整数。快速路径和联验仍按各自的调用期限执行。
+- 仅 Linux，依赖 bubblewrap、Codex CLI 0.177.4、Pi 1.4.0 及与 Pi 同目录的 package.json。分别修改 worker 与 reviewer 的 model、thinking。工作端识别 gpt-*、deepseek-*，验收端使用 服务商/模型名，另识别 gemini-*、glm-*、qwen-*、kimi-*。两端须不同家族，选择端点实际提供的型号。支持 low、medium、high、xhigh，验收端另支持 off。标准四关、快车道、联验、快照调查和评测统一读取各自角色的 timeout_secs（1–900 秒整数）。工作端省略时使用 900 秒，验收端须显式填写。
 - 每个进程只挂自己的端点。默认模式下，网关负责上游鉴权和服务商核验，需要另行提供。示例配置沿用宿主披露，两端均不开工具。R1 的输入独立于工作稿，R2 另起进程。G3 经浏览器核验后传图，G4 另有盲复述。
 - 可选 Codex 官方登录。给 worker 添加 `"login":"chatgpt"`，仅用于 gpt-*。此时 worker.socket 必须直通 chatgpt.com:443 的 TLS 字节流（例如 systemd-socket-proxyd chatgpt.com:443）。仅向工作端只读挂载本人权限 0600 的 ~/.codex/auth.json，不读取个人指令或插件。到期后在宿主更新登录。此模式使用宿主查证，工作端的 g1-mcp-v1 需要可校验工具请求的 Responses 网关。Pi 仍走单独的 Responses 端点。
 - 配置在账本创建时绑定。切换模型前留存旧配置与账本，用新账本接新任务。若保留历史 Multica 单，在新 multica 配置的 archived_issues 数组中填写旧单 UUID，避免重复接单。

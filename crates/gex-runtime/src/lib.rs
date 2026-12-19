@@ -65,14 +65,11 @@ pub struct Client<'a> {
 pub const MAX_GATE_SECS: u64 = 900;
 impl Client<'_> {
     pub fn gate_secs(&self, phase: &str) -> u64 {
-        if matches!(phase, "R1" | "R2") {
-            self.routes["reviewer"]["timeout_secs"]
-                .as_u64()
-                .unwrap_or(300)
-                .min(MAX_GATE_SECS)
-        } else {
-            300
-        }
+        let role = if phase == "W" { "worker" } else { "reviewer" };
+        self.routes[role]["timeout_secs"]
+            .as_u64()
+            .unwrap_or(MAX_GATE_SECS)
+            .min(MAX_GATE_SECS)
     }
     #[cfg(target_os = "linux")]
     pub fn run_snapshot<'h>(

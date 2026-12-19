@@ -92,9 +92,13 @@ impl Engine<'_> {
             if read()? != view {
                 return Err("STALE_PARENT");
             }
-            let reply = self
-                .client
-                .run(phase, &prompt, &binding, Duration::from_secs(90), &[])?;
+            let reply = self.client.run(
+                phase,
+                &prompt,
+                &binding,
+                Duration::from_secs(self.client.gate_secs(phase)),
+                &[],
+            )?;
             let mut run = reply.evidence;
             run["meter"]["prompt_bytes"] = json!(prompt.len());
             let checked = receipts::verified(

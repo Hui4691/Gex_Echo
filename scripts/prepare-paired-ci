@@ -37,6 +37,10 @@ ln -s ../pi/pi bin/pi
 ln -s ../ego/package/ego-linux/bin/ego-browser.mjs bin/ego-browser
 for name in codex pi ego-browser; do test -x "bin/$name"; done
 mkdir "$root/doctor-home"
-HOME="$root/doctor-home" EGO_LINUX_HEADLESS=1 EGO_LINUX_TASK_SPACE_STORAGE=isolated \
-    "$root/bin/ego-browser" --doctor
+doctor() {
+    HOME="$root/doctor-home" EGO_LINUX_HEADLESS=1 EGO_LINUX_TASK_SPACE_STORAGE=isolated \
+        "$root/bin/ego-browser" --doctor
+}
+# Hosted runners occasionally time out on the first cold browser version probe.
+doctor || { sleep 2; doctor; }
 printf '%s\n' "$root/bin" >>"$GITHUB_PATH"

@@ -62,7 +62,13 @@ impl Repeat<'_> {
         let entry = if new {
             let client = self.client.ok_or("BAD_RECEIPT")?;
             let start = Instant::now();
-            let res = match client.run(phase, &prompt, &binding, Duration::from_secs(300), &[]) {
+            let res = match client.run(
+                phase,
+                &prompt,
+                &binding,
+                Duration::from_secs(client.gate_secs(phase)),
+                &[],
+            ) {
                 Ok(r) => r,
                 Err(code) => {
                     if self.log.get("failed").is_none() {

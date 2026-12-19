@@ -130,10 +130,13 @@ impl<'a> Shadow<'a> {
         let (proof, raw) = if let Some((proof, raw)) = saved {
             (proof.clone(), raw.to_owned())
         } else {
-            let answer =
-                self.engine
-                    .client
-                    .run(phase, &prompt, &binding, Duration::from_secs(90), &[])?;
+            let answer = self.engine.client.run(
+                phase,
+                &prompt,
+                &binding,
+                Duration::from_secs(self.engine.client.gate_secs(phase)),
+                &[],
+            )?;
             (answer.evidence, answer.text)
         };
         self.runs.push(proof);

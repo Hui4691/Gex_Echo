@@ -161,9 +161,13 @@ impl<'a> Evolution<'a> {
     fn model(&self, phase: &str, payload: &Value) -> Result<(Value, Value)> {
         let prompt = format!("{payload:#}\n");
         let binding = hash(&json!([phase, prompt]))?;
-        let res = self
-            .client
-            .run(phase, &prompt, &binding, Duration::from_secs(300), &[])?;
+        let res = self.client.run(
+            phase,
+            &prompt,
+            &binding,
+            Duration::from_secs(self.client.gate_secs(phase)),
+            &[],
+        )?;
         let proof = res.evidence;
         let role = if phase == "W" { "worker" } else { "reviewer" };
         ensure(

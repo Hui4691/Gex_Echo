@@ -60,11 +60,7 @@ impl Engine<'_> {
         let phase = text(&ctx["phase"])?;
         let mut scope = Scope::new(ctx)?;
         let mut trail = vec![];
-        let timeout = if phase == "W" {
-            gex_runtime::MAX_GATE_SECS as i64
-        } else {
-            self.client.gate_secs(phase) as i64
-        };
+        let timeout = self.client.gate_secs(phase) as i64;
         let (mut images, numbers) = media::unique(&call.media);
         // The last image is always the independently captured G3 evidence.
         if let Some(v) = capture {
