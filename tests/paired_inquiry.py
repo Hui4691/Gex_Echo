@@ -40,6 +40,11 @@ def reviewer_setup(servers, mode, change_route=None):
             return
         group, step = divmod(index, 4)
         phase = ("R1","R2")[group]
+        system, = [m["content"] for m in request["input"] if m.get("role") == "system"]
+        assert f"独立产品验收员 {phase}" in system and f"kind={phase}" in system
+        assert "mcp__gex__submit_gate" in system and "coding assistant" not in system
+        assert ("独立制定验收计划" in system) == (phase == "R1")
+        assert ("按冻结计划逐项独立验收" in system) == (phase == "R2")
         assert {t["name"] for t in request["tools"]} == TOOLS
         assert "LIVE_CANARY" not in str(request)
         raw = next(v["text"] for m in request["input"] if m.get("role") == "user"
