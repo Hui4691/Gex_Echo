@@ -176,6 +176,16 @@ pub(crate) fn approvals(
         lines.push(format!("建议{label}。{reply}「通过」认可此结论，或「退回：修改意见」。也可明确回复「暂缓：恢复条件」或「终止：原因」。"));
         return Ok(());
     }
+    if st["gate"] == 1 {
+        match st["risk"]["intake_track"].as_str() {
+            Some("separate") => lines
+                .push("有可独立处理的事项。回复「通过」会按原单继续，不会另行建单。".to_owned()),
+            Some("parent") => {
+                lines.push("请先确认总体需求和共用规则。回复「通过」会按原单继续设计。".to_owned())
+            }
+            _ => {}
+        }
+    }
     let mut action = format!("请核对文件，{reply}「通过」或「退回：修改意见」。");
     if st["disposition"] == "proceed" {
         action.push_str("也可回复「暂缓：恢复条件」或「终止：原因」。");

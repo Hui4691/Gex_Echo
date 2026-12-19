@@ -253,7 +253,7 @@ impl Workflow {
         )
     }
     pub(super) fn route_review(&self, task: &str, mut a: Attempt) -> Checked<()> {
-        let Some((minimum, current, _)) = self.path(task)? else {
+        let Some((minimum, current, trial)) = self.path(task)? else {
             return self.update(task, &a, "HUMAN");
         };
         let mut required = current.required(a.gate, &a.body);
@@ -273,6 +273,30 @@ impl Workflow {
             .map(|row| json!([row.gate, row.generation, row.body["W"]["candidate"]]))
             .collect();
         a.body["review"] = json!({"count":required.count(),"opinions":opinions,"minimum":minimum,"snapshots":snapshots});
+        // Keep the existing review floor for the remaining gates. Ordinary
+        // grouping must not consume a pending decision to split this request.
+        let mut scope_stop = false;
+        if a.gate == 1
+            && !trial
+            && self.routes["transport"] == "paired-v1"
+            && a.body["W"]["disposition"] == "proceed"
+            && ["W", "R1"].iter().any(|role| {
+                matches!(
+                    a.body[role]["risk"]["track"].as_str(),
+                    Some("mixed" | "coupled")
+                )
+            })
+        {
+            let source = object(&self.db, &self.version(task)?)?;
+            if source.get("family").is_none()
+                && !self.amending(task)?
+                && let Some(route) =
+                    gex_core::workflow::routing::intake_route(&a.body, &source["entries"])
+            {
+                a.body["review"]["intake_track"] = route["track"].clone();
+                scope_stop = true;
+            }
+        }
         if required > current {
             self.db.execute(
                 "UPDATE review_path SET required=? WHERE task=?",
@@ -289,7 +313,7 @@ impl Workflow {
                 );
             }
         }
-        if required.stops_at(a.gate) {
+        if scope_stop || required.stops_at(a.gate) {
             return self.update(task, &a, "HUMAN");
         }
         self.update(task, &a, "BUNDLED")?;

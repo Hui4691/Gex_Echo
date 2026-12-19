@@ -37,12 +37,12 @@ fn split(r: &Value) -> Option<BTreeSet<&str>> {
 // Compare independent quotes, then derive their order from the original request.
 // An attachment, an ambiguous occurrence or overlapping spans cannot establish
 // two separate owner requests.
-fn separate_items(body: &Value) -> Option<Vec<&str>> {
+fn separate_items<'a>(body: &Value, entries: &'a Value) -> Option<Vec<&'a str>> {
     let requested = split(&body["W"]["risk"])?;
     if requested != split(&body["R1"]["risk"])? {
         return None;
     }
-    let request = text(&body["entries"]["row1"]).ok()?;
+    let request = text(&entries["row1"]).ok()?;
     let mut spans = Vec::new();
     for item in requested {
         let start = request.find(item)?;
@@ -58,26 +58,38 @@ fn separate_items(body: &Value) -> Option<Vec<&str>> {
     Some(spans.into_iter().map(|(i, j)| &request[i..j]).collect())
 }
 
+fn veto(check: &Value) -> bool {
+    !check.is_null()
+        && (Reviews::risk(check) != Reviews::Final
+            || !matches!(check.get("track"), None | Some(Value::String(_)))
+            || check.get("track").is_some_and(|v| v != "local"))
+}
+
+/// A scope decision precedes detailed design. It never approves a split.
+pub fn intake_route(body: &Value, entries: &Value) -> Option<Value> {
+    let w = &body["W"]["risk"]["track"];
+    let plan = &body["R1"]["risk"]["track"];
+    if w == "coupled" || plan == "coupled" {
+        return Some(json!({"track":"parent","split_after":"approved_G1"}));
+    }
+    if w == "mixed" && plan == "mixed" && !veto(&body["R2"]["risk"]) {
+        let items = separate_items(body, entries)?;
+        return Some(json!({"track":"separate","items":items,"requires_owner":true}));
+    }
+    None
+}
+
 /// The plan and draft come from independently frozen calls, never a W vote
 /// copied into the review prompt. Uncertain or conflicting opinions are costly.
 pub fn shadow(body: &Value, policy: Policy) -> Value {
     let w = &body["W"]["risk"];
     let plan = &body["R1"]["risk"];
     let check = &body["R2"]["risk"];
-    let veto = !check.is_null()
-        && (Reviews::risk(check) != Reviews::Final
-            || !matches!(check.get("track"), None | Some(Value::String(_)))
-            || check.get("track").is_some_and(|v| v != "local"));
+    let veto = veto(check);
     let high = Reviews::Final.required(1, body) == Reviews::Each
         || [w, plan, check].iter().any(|r| r["track"] == "sensitive");
-    let result = if !veto
-        && w["track"] == "mixed"
-        && plan["track"] == "mixed"
-        && let Some(items) = separate_items(body)
-    {
-        json!({"track":"separate","items":items,"requires_owner":true})
-    } else if w["track"] == "coupled" || plan["track"] == "coupled" {
-        json!({"track":"parent","split_after":"approved_G1"})
+    let result = if let Some(route) = intake_route(body, &body["entries"]) {
+        route
     } else if policy != Policy::RequireAllGates
         && !veto
         && body["W"]["disposition"] == "proceed"

@@ -317,6 +317,8 @@ def locked_rounds():
 
 
 if __name__ == "__main__":
+    from paired_intake import grouped_rounds
+    grouped_rounds()
     locked_rounds()
     exercise(False, joint=True)
     exercise(True, joint=True)
