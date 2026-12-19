@@ -16,6 +16,7 @@ fn digests(v: &Value) -> Option<&[Value]> {
     .then_some(ids)
 }
 
+pub(super) mod fast;
 mod responses;
 pub(super) use responses::{register_pi_response, validate_journal};
 
@@ -126,6 +127,10 @@ fn summarize(task: &str, mut rows: Vec<Value>) -> Value {
             gates[format!("G{gate}")] = gate_totals;
         }
     }
+    let fast: Vec<_> = rows.iter().filter(|r| r["gate"] == "F2").collect();
+    if !fast.is_empty() {
+        gates["F2"] = totals(&fast);
+    }
     let all = rows.iter().collect::<Vec<_>>();
     json!({"task":task,"totals":totals(&all),"gates":gates,"phases":phases,"calls":rows})
 }
@@ -142,6 +147,9 @@ pub(super) fn report(db: &Connection, task: &str) -> Checked<Value> {
     while let Some(row) = rows.next()? {
         found = true;
         let body = parse(&row.get::<_, String>(3)?)?;
+        if let Some(keys) = body.get("fast_meter") {
+            fast::read(db, task, row.get(0)?, keys, &mut settled, &mut calls)?;
+        }
         // Inherited evidence is metered once on the approved parent.
         if body.get("inheritance").is_some() {
             continue;
@@ -166,31 +174,7 @@ pub(super) fn report(db: &Connection, task: &str) -> Checked<Value> {
                     "retry":row.get::<_,i64>(2)?,"phase":phase,"round":idx+1,
                     "client":run["harness"],"elapsed_ms":run["elapsed_ms"],
                     "outcome":body[phase]["verdict"]});
-                for field in ["requested_model", "declared_family", "provider_verified"] {
-                    call[field] = run[field].clone();
-                }
-                for field in [
-                    "requests",
-                    "tools",
-                    "model",
-                    "reasoning_effort",
-                    "action",
-                    "input_tokens",
-                    "uncached_input_tokens",
-                    "cache_read_tokens",
-                    "cache_write_tokens",
-                    "output_tokens",
-                    "reasoning_tokens",
-                    "cost_usd",
-                    "images",
-                    "image_bytes",
-                    "prompt_bytes",
-                ] {
-                    call[field] = run["meter"][field].clone();
-                }
-                call["snapshot_reads"] = json!(run["tools"].as_array().map_or(0, |events| {
-                    events.iter().filter(|e| e["tool"] != "submit_gate").count()
-                }));
+                project_meter(&mut call, run);
                 // Compare the host payload and ordered attachments, never infer
                 // identical reasoning, billing or outcomes from the fingerprint.
                 call["repeated_input"] = match (
@@ -376,4 +360,32 @@ mod tests {
             "PI_RECEIPT"
         );
     }
+}
+
+fn project_meter(call: &mut Value, run: &Value) {
+    for field in ["requested_model", "declared_family", "provider_verified"] {
+        call[field] = run[field].clone();
+    }
+    for field in [
+        "requests",
+        "tools",
+        "model",
+        "reasoning_effort",
+        "action",
+        "input_tokens",
+        "uncached_input_tokens",
+        "cache_read_tokens",
+        "cache_write_tokens",
+        "output_tokens",
+        "reasoning_tokens",
+        "cost_usd",
+        "images",
+        "image_bytes",
+        "prompt_bytes",
+    ] {
+        call[field] = run["meter"][field].clone();
+    }
+    call["snapshot_reads"] = json!(run["tools"].as_array().map_or(0, |events| {
+        events.iter().filter(|e| e["tool"] != "submit_gate").count()
+    }));
 }

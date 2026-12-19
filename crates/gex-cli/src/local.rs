@@ -142,7 +142,8 @@ impl Local {
         if self.flow.current_card().map_err(|e| e.code())?.is_some() {
             return Err("ACTIVE_TASK".into());
         }
-        let (title, source) = self.snapshot(&request)?;
+        let (title, mut source) = self.snapshot(&request)?;
+        freeze_fast(&self.project, &mut source);
         let mut bytes = [0u8; 8];
         getrandom::fill(&mut bytes).map_err(|_| "NO_ENTROPY")?;
         let cid = format!("local_{:016x}", u64::from_le_bytes(bytes));
@@ -190,6 +191,63 @@ pub(crate) fn open_flow(dir: &Path, scope: &str, binding: &str) -> Result<Workfl
     let flow = Workflow::open(db, profile, routes, &boot()?).map_err(|e| e.code())?;
     flow.bind_board(binding).map_err(|e| e.code())?;
     Ok(flow)
+}
+
+// Only an explicit project opt-in in the isolated Linux build can start this lane.
+pub(crate) fn freeze_fast(p: &Project, source: &mut Value) {
+    if cfg!(all(target_os = "linux", feature = "fast-trial"))
+        && !p.require_all_gates
+        && source["trial_g2"] != true
+        && source["revision"] != true
+        && let Some(mode) = &p.fast_review
+    {
+        source["fast_review"] = json!(mode);
+    }
+}
+
+pub(crate) fn auto_fast(st: &Value) -> bool {
+    matches!(st["state"].as_str(), Some("FAST_READY" | "FAST_RUN"))
+        && st.get("fast_review").is_some()
+}
+
+pub(crate) fn dispatch(
+    flow: &Workflow,
+    st: &Value,
+    home: &Path,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Result<Value, String> {
+    #[cfg(all(target_os = "linux", feature = "fast-trial"))]
+    {
+        use gex_core::workflow::routing::Policy;
+        let policy = match st["fast_review"].as_str() {
+            Some("final") => Policy::FinalOnly,
+            Some("both") => Policy::Both,
+            _ => return Err("BAD_REVIEW_POLICY".into()),
+        };
+        let dir = home.join("fast-journal");
+        gex_platform::directory(&dir, false)?;
+        let engine = gex_engine::Engine {
+            flow,
+            client: gex_runtime::Client {
+                routes: flow.routes(),
+                isolated: true,
+                cancel,
+            },
+        };
+        engine
+            .dispatch_fast(
+                st["task_id"].as_str().ok_or("NO_TASK")?,
+                st["rev"].as_i64().ok_or("STALE")?,
+                policy,
+                &dir,
+            )?
+            .ok_or_else(|| "STANDARD_REQUIRED".into())
+    }
+    #[cfg(not(all(target_os = "linux", feature = "fast-trial")))]
+    {
+        let _ = (flow, st, home, cancel);
+        Err("FAST_TRIAL_REQUIRED".into())
+    }
 }
 
 pub(crate) fn freeze(

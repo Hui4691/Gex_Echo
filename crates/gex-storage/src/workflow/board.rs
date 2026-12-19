@@ -66,13 +66,16 @@ impl Workflow {
             FROM board_link b JOIN attempt a USING(task) JOIN task t ON t.id=b.task
             WHERE t.paused IS NOT 'WAIT_RELATED' AND a.head=1 AND a.state!='DEFERRED' AND (NOT b.settled OR a.state IN ('WORK','PLAN','REVIEW'))
             ORDER BY CASE WHEN b.card GLOB 'local_*' THEN b.rowid END,
-                     a.state IN ('WORK','PLAN','REVIEW') DESC,b.rowid")?;
+                     a.state IN ('WORK','PLAN','REVIEW','FAST_READY','FAST_RUN') DESC,b.rowid")?;
         let mut rows = q.query([])?;
         while let Some(row) = rows.next()? {
             let cid: String = row.get(0)?;
             let state: String = row.get(1)?;
             if cid.starts_with("mc_")
-                && matches!(state.as_str(), "NEEDS_INPUT" | "HUMAN" | "ARBITRATION")
+                && matches!(
+                    state.as_str(),
+                    "NEEDS_INPUT" | "HUMAN" | "ARBITRATION" | "FAST_F1" | "FAST_F2"
+                )
                 && row.get::<_, Option<bool>>(2)? == Some(true)
                 && self
                     .poll_after

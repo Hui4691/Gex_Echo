@@ -319,6 +319,22 @@ impl Workflow {
                 );
             }
         }
+        if a.gate == 1 && !scope_stop && !trial && self.routes["transport"] == "paired-v1" {
+            use gex_core::workflow::routing::{Policy, shadow};
+            let source = object(&self.db, &self.version(task)?)?;
+            if matches!(source["fast_review"].as_str(), Some("final" | "both"))
+                && source["require_all_gates"] != true
+                && source["revision"] != true
+                && source.get("family").is_none()
+                && !self.amending(task)?
+            {
+                let mut projection = a.body.clone();
+                projection["entries"] = source["entries"].clone();
+                if shadow(&projection, Policy::Legacy)["route"]["track"] == "fast" {
+                    return self.update(task, &a, "FAST_READY");
+                }
+            }
+        }
         if scope_stop || required.stops_at(a.gate) {
             return self.update(task, &a, "HUMAN");
         }

@@ -552,3 +552,10 @@ R1 提交 scope_changed 停止原因，W 提交带 scope_changed 和 reason 的�
 ### 快速路径否决后的标准复审
 
 可信调度器提交升档时，在一个事务里复核当前任务修订、快速历史和运行凭据，写入独立归档并重新启动标准 G1。先前的范围确认不签署新的标准任务。复审按角色重新打开冻结证据，每个角色仅可复用自己的原文定位，工作端单独接收升档原因。缺失升档记录时停止。隔离验证入口为 tests/paired_fallback.py 中的 durable 用例。正式分流启用条件保持不变。
+
+### Linux fast dispatch candidate
+Build with fast-trial and set project.fast_review to final or both before intake.
+Local and Multica freeze this preference on the task. Explicit all-gate review,
+amendments and linked work retain standard routing. F2 receipts settle with
+delivery review, a scope stop or escalation. Usage counts them separately as F2.
+An interrupted client without a committed receipt remains unpriced.

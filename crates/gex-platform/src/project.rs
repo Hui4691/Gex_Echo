@@ -8,6 +8,7 @@ pub struct Project {
     pub workflow: String,
     pub reviews: u8,
     pub require_all_gates: bool,
+    pub fast_review: Option<String>,
     pub output: PathBuf,
 }
 impl Project {
@@ -83,6 +84,13 @@ impl Project {
             workflow: workflow.into(),
             reviews: reviews as u8,
             require_all_gates,
+            fast_review: match p.get("fast_review") {
+                None => None,
+                Some(value) => match value.as_str() {
+                    Some(mode @ ("final" | "both")) if workflow == "v2" => Some(mode.to_owned()),
+                    _ => return Err("BAD_REVIEW_POLICY"),
+                },
+            },
         })
     }
 

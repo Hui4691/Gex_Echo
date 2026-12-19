@@ -24,7 +24,10 @@ impl Workflow {
     // Never move the live head, reopen a job or manufacture an owner stop.
     pub(super) fn fast_basis_attempt(&self, task: &str) -> Checked<Attempt> {
         let head = self.head(task)?;
-        if head.gate == 1 && (head.state == "HUMAN" || head.body.get("fast_path").is_some()) {
+        if head.gate == 1
+            && (matches!(head.state.as_str(), "HUMAN" | "FAST_READY")
+                || head.body.get("fast_path").is_some())
+        {
             return Ok(head);
         }
         ensure(
@@ -96,7 +99,7 @@ impl Workflow {
                         })
                     && st["gate"] == 1)
                     || (st["gate"] == 1
-                        && st["state"] == "HUMAN"
+                        && matches!(st["state"].as_str(), Some("HUMAN" | "FAST_READY"))
                         && st["route_preview"]["route"]["track"] == "fast")
                     || (st["gate"] == 2
                         && st["state"] == "WORK"
@@ -104,6 +107,15 @@ impl Workflow {
                         && self.routes["transport"] == "paired-v1")),
             "STANDARD_REQUIRED",
         )?;
+        if let Some(mode) = st.get("fast_review") {
+            ensure(
+                matches!(
+                    (mode.as_str(), policy),
+                    (Some("both"), Policy::Both) | (Some("final"), Policy::FinalOnly)
+                ),
+                "BAD_REVIEW_POLICY",
+            )?;
+        }
         let head = self.fast_basis_attempt(task)?;
         let generation = head.generation;
         let decisions = if inherit {
@@ -277,10 +289,16 @@ impl Workflow {
             };
             result["review_count"] = json!(required.count());
             result["trial_g2"] = json!(trial);
+            if matches!(state, "FAST_READY" | "FAST_RUN")
+                && let Some(mode) = source.get("fast_review")
+            {
+                result["fast_review"] = mode.clone();
+                result["action"] = json!("RUN_FAST");
+            }
             result["review_gates"] = json!([]);
             result["risk"] = body["review"].clone();
             if a.gate == 1
-                && state == "HUMAN"
+                && matches!(state, "HUMAN" | "FAST_READY")
                 && !trial
                 && ["W", "R1", "R2"]
                     .iter()

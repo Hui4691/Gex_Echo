@@ -64,11 +64,17 @@ impl Local {
                 cancel: &cancel,
             },
         };
-        while Phase::for_state(st["state"].as_str().ok_or("INVALID_STATE")?).is_some() {
+        while auto_fast(&st)
+            || Phase::for_state(st["state"].as_str().ok_or("INVALID_STATE")?).is_some()
+        {
             if self.flow.current_card().map_err(|e| e.code())?.as_deref() != Some(cid) {
                 return Err("WRONG_CARD".into());
             }
-            let updated = engine.step(st["task_id"].as_str().ok_or("NO_TASK")?)?;
+            let updated = if auto_fast(&st) {
+                dispatch(&self.flow, &st, &self.project.root.join(".gex"), &cancel)?
+            } else {
+                engine.step(st["task_id"].as_str().ok_or("NO_TASK")?)?
+            };
             if updated["rev"] == st["rev"] {
                 return Err("NO_PROGRESS".into());
             }

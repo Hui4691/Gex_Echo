@@ -10,6 +10,7 @@ name = "gex-rs"
 path = "src/main.rs"
 
 [features]
+fast-trial = ["pi-runtime"]
 pi-runtime = ["gex-runtime/pi-runtime", "gex-storage/pi-runtime"]
 
 [dependencies]

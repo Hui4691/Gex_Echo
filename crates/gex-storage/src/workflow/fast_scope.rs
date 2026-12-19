@@ -12,6 +12,7 @@ impl Workflow {
         task: &str,
         rev: i64,
         trial: &FastLab,
+        runs: &[Value],
         now: i64,
     ) -> Checked<Value> {
         self.write(|| {
@@ -35,6 +36,7 @@ impl Workflow {
             let policy=if active.state=="FAST_RUN"{Policy::Both}else{Policy::FinalOnly};
             let lab = self.fast_projection_inner(actor,task,policy,true)?
                 .resume_verified(trial.history(),trial.pin()).map_err(Failure)?;
+            fast_owner::check_runs(task,lab.history(),runs,policy==Policy::FinalOnly)?;
             let notice = lab.scope_notice().map_err(Failure)?;
             let audit = store(&self.db, &json!(lab.history()))?;
             source["fast_restart_history"] = json!(audit);
@@ -58,6 +60,7 @@ impl Workflow {
                 params![task, next.generation],
             )?;
             ensure(n == 1, "BAD_CHAIN")?;
+            usage::fast::record(self,task,&mut next,runs)?;
             next.body["fast_scope"] = json!({"head":lab.pin(),"archive":audit,"phase":notice["phase"],
                 "detail":notice["detail"]});
             self.update(task, &next, "NEEDS_INPUT")?;

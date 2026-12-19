@@ -4,8 +4,8 @@ set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."
 case "${1:-all}" in
-  all|parity|entry|runtime|shadow|family) ;;
-  *) echo "usage: scripts/check-paired [all|parity|entry|runtime|shadow|family]" >&2; exit 2 ;;
+  all|parity|entry|runtime|shadow|family|auto) ;;
+  *) echo "usage: scripts/check-paired [all|parity|entry|runtime|shadow|family|auto]" >&2; exit 2 ;;
 esac
 reference=265b203f127bea1f3a8664653b14e83d1b6163ea
 archive=$(mktemp -d /tmp/gex-paired.XXXXXXXX)
@@ -30,13 +30,20 @@ ln -s "$(python -c 'import sys; print(sys.prefix)')" "$archive/py"
 python="$archive/py/bin/python"
 "$python" -c 'assert __debug__'
 target=$(realpath -m "${CARGO_TARGET_DIR:-target}")
-cargo build --locked --workspace --features pi-runtime --bin gex-rs --example client --example fast_shadow
+features=pi-runtime
+if [[ ${1:-all} == auto ]]; then features=fast-trial; fi
+cargo build --locked --workspace --features "$features" --bin gex-rs --example client --example fast_shadow
 # Keep the pair stable even if later tests build the default feature set.
 mkdir -p "$archive/debug/examples"
 cp "$target/debug/gex-rs" "$archive/debug/"
 cp "$target/debug/examples/client" "$archive/debug/examples/"
 cp "$target/debug/examples/fast_shadow" "$archive/debug/examples/"
 export CARGO_TARGET_DIR="$archive" PYTHONPATH="$archive:$archive/tests"
+if [[ ${1:-all} == auto ]]; then
+  git ls-files -z -- skills | tar --null -T - -cf - | tar -xf - -C "$archive"
+  "$python" -B tests/paired_auto.py
+  exit 0
+fi
 if [[ ${1:-all} == all || ${1:-all} == shadow || ${1:-all} == entry ]]; then
   "$python" -B tests/paired_shadow.py
   if [[ ${1:-all} == shadow ]]; then exit 0; fi

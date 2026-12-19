@@ -316,7 +316,9 @@ impl Multica {
         let (title, column) = report::display(st, text(&st["title"])?)?;
         let status = match column {
             "doing" => "in_progress",
-            "review" if st["state"] == "HUMAN" => "in_review",
+            "review" if matches!(st["state"].as_str(), Some("HUMAN" | "FAST_F1" | "FAST_F2")) => {
+                "in_review"
+            }
             "review" => "blocked",
             _ if st["state"] == "CANCELLED" => "cancelled",
             _ => "done",

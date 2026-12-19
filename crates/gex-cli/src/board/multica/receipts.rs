@@ -130,6 +130,7 @@ impl Multica {
         let issue = cid.strip_prefix("mc_").ok_or("MULTICA_ID")?;
         let state = text(&st["state"])?;
         let title = match state {
+            "FAST_READY" => "准备快速验收",
             "WORK" => "工作端正在处理",
             "PLAN" => "独立验收端制定检查计划",
             "REVIEW" => "独立验收端核对交付物",
@@ -147,7 +148,7 @@ impl Multica {
             format!("第{}关 · V{} · {title}", st["gate"], st["generation"])
         };
         if !pending {
-            if self.agent.is_some() && working(state) {
+            if self.agent.is_some() && (working(state) || local::auto_fast(st)) {
                 native::send(
                     &self.inbox,
                     issue,

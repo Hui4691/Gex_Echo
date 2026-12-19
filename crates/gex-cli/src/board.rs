@@ -94,7 +94,7 @@ fn idle(c: &Value) -> bool {
     matches!(c["chat"]["status"].as_str(), Some("idle" | "done"))
 }
 fn working(s: &str) -> bool {
-    Phase::for_state(s).is_some()
+    s == "FAST_READY" || Phase::for_state(s).is_some()
 }
 fn end(s: &str) -> bool {
     matches!(s, "CLOSED" | "TRIAL_ENDED" | "CANCELLED" | "FAST_DONE")

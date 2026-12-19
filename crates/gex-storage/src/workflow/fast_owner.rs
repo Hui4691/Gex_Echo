@@ -137,10 +137,12 @@ impl Workflow {
             ensure(self.status_inner(task)?["rev"] == rev, "STALE")?;
             let lab = self.fast_projection_inner(actor, task, trial.policy(), true)?;
             let (verified, receipts) = match a.state.as_str() {
-                "HUMAN" if lab.state() == State::F1Confirmation && trial.pin() == lab.pin() => {
+                "HUMAN" | "FAST_READY"
+                    if lab.state() == State::F1Confirmation && trial.pin() == lab.pin() =>
+                {
                     (lab, json!([]))
                 }
-                "HUMAN"
+                "HUMAN" | "FAST_READY"
                     if trial.policy() == Policy::FinalOnly
                         && trial.state() == State::F2Confirmation =>
                 {
@@ -164,6 +166,7 @@ impl Workflow {
                 runs,
                 verified.policy() == Policy::FinalOnly,
             )?;
+            usage::fast::record(self, task, &mut a, runs)?;
             a.body["fast_path"] = json!({"evidence":store(&self.db,&json!(runs))?});
             self.persist_fast(task, a, &verified, receipts, now)
         })

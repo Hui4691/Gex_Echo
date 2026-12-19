@@ -276,6 +276,7 @@ pub fn present(p: &Project, flow: &Workflow, st: &mut Value) -> Result<()> {
     let name = gate_name(v2, gate)?;
     let heading = match state {
         "WORK" if st["revisions"] != 0 => "退回修改",
+        "FAST_READY" => "准备快速验收",
         "WORK" => "工作中",
         "PLAN" => "独立列验收计划",
         "REVIEW" => "独立验收中",

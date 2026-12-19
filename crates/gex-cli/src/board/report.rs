@@ -18,7 +18,9 @@ pub fn display(st: &Value, title: &str) -> Result<(String, &'static str)> {
                 number(&st["generation"])?,
                 local::plain_title(title)?
             ),
-            if state == "FAST_DONE" {
+            if local::auto_fast(st) {
+                "doing"
+            } else if state == "FAST_DONE" {
                 "done"
             } else {
                 "review"
@@ -27,6 +29,7 @@ pub fn display(st: &Value, title: &str) -> Result<(String, &'static str)> {
     }
     let label = match state {
         "WORK" if st["revisions"] != 0 || st["reason"] == "returned" => "退回修改",
+        "FAST_READY" => "准备快速验收",
         "WORK" => "工作中",
         "PLAN" => "制定验收计划",
         "REVIEW" => "独立验收",

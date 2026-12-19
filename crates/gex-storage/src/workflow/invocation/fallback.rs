@@ -119,7 +119,7 @@ impl Workflow {
             ensure(self.status_inner(task)?["rev"] == rev, "STALE")?;
             let old = self.active(task)?;
             let policy = match old.state.as_str() {
-                "HUMAN" => Policy::FinalOnly,
+                "HUMAN" | "FAST_READY" => Policy::FinalOnly,
                 "FAST_RUN" => Policy::Both,
                 _ => return Err(Failure("NOT_READY")),
             };
@@ -147,6 +147,7 @@ impl Workflow {
                 "final_only":policy==Policy::FinalOnly
             });
             let mut next = self.head(task)?;
+            usage::fast::record(self, task, &mut next, runs)?;
             next.body["veto_archive"] = json!(store(&self.db, &record)?);
             self.reseal(task, &next, &next.state)?;
             self.status_inner(task)

@@ -1,5 +1,6 @@
-//! Opt-in shadow replay. Never writes task state or treats a simulated stop as approval.
+//! Isolated fast review. Only the host can stage changes. Simulations cannot sign.
 use super::*;
+mod dispatch;
 mod once;
 use gex_core::{
     checks::exact,

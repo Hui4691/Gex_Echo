@@ -130,6 +130,9 @@ impl Board {
                 &mut prepared.source,
                 &local::New::default(),
             )?;
+            if matches!(d, Driver::Multica(_)) {
+                local::freeze_fast(&self.project, &mut prepared.source);
+            }
             if card != d.card(&cid)? {
                 continue;
             }
@@ -174,7 +177,7 @@ impl Board {
         let mut current = d.sync(&card, &st)?;
         ensure(pane(&current)? == pane(&card)?, "WRONG_PANE")?;
         let state = text(&st["state"])?;
-        if working(state) {
+        if working(state) || local::auto_fast(&st) {
             return Ok((current, st, false));
         }
         let rev = number(&st["rev"])?;
@@ -301,6 +304,25 @@ impl Board {
     fn process(&self, cid: &str) -> Result<Value> {
         let d = self.driver(cid)?;
         let (card, st, pending) = self.present(cid)?;
+        if local::auto_fast(&st) {
+            ensure(
+                self.current()?.as_deref() == Some(cid) && matches!(d, Driver::Multica(_)),
+                "WRONG_CARD",
+            )?;
+            let material = self.material(&card, text(&st["title"])?)?;
+            ensure(
+                !self
+                    .flow
+                    .material_changed(text(&st["task_id"])?, &material.source)
+                    .map_err(|e| e.code())?,
+                "SOURCE_CHANGED",
+            )?;
+            if let Driver::Multica(m) = d {
+                m.observe(self, &st, false)?;
+            }
+            local::dispatch(&self.flow, &st, &self.home, &self.stop)?;
+            return self.status(&card);
+        }
         if let Driver::Multica(m) = d
             && let Some(decision) = m.observe(self, &st, pending)?
         {

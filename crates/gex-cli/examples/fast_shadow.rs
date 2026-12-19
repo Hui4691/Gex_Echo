@@ -268,7 +268,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         let hold = |v| trial.stage_owner(v, gex_platform::local::now()?);
         assert_eq!(hold(rev - 1), Err("STALE"));
-        let status = hold(rev)?;
+        let dir = root.join("owner-journal");
+        if mode == "finish" {
+            assert_eq!(
+                engine.dispatch_fast(&task, rev, Policy::Legacy, &dir),
+                Err("STALE")
+            );
+        } else {
+            for disabled in [Policy::Legacy, Policy::RequireAllGates] {
+                assert_eq!(engine.dispatch_fast(&task, rev, disabled, &dir)?, None);
+            }
+        }
+        let status = engine
+            .dispatch_fast(&task, rev, policy, &dir)?
+            .ok_or("no fast path")?;
         assert_eq!(hold(rev), Err("STALE"));
         assert_eq!(status["fast_head"], trial.lab().pin());
         assert_eq!(status["rev"], rev + 1);
@@ -298,7 +311,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             trial.stage_owner(rev - 1, gex_platform::local::now()?),
             Err("STALE")
         );
-        let next = trial.stage_owner(rev, gex_platform::local::now()?)?;
+        let next = engine
+            .dispatch_fast(&task, rev, Policy::FinalOnly, &dir)?
+            .ok_or("no veto")?;
         assert!(trial.stage_owner(rev, gex_platform::local::now()?).is_err());
         assert_eq!(next["state"], "WORK");
         assert_eq!(next["rev"], rev + 1);
@@ -307,11 +322,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if env::args().nth(1).as_deref() == Some("hold") {
         let mut trial = Shadow::start(&engine, actor, &task)?;
-        assert_eq!(trial.run()?, State::ScopeDecision);
+        let dir = root.join("scope-journal");
+        gex_platform::directory(&dir, false)?;
+        while matches!(
+            trial.lab().state(),
+            State::F2Plan | State::F2 | State::F2Review
+        ) {
+            trial.step_once(&dir)?;
+        }
+        assert_eq!(trial.lab().state(), State::ScopeDecision);
         let rev = before["rev"].as_i64().ok_or("rev")?;
         let now = gex_platform::local::now()?;
         let hold = |v| {
-            flow.hold_fast_scope(actor, &task, v, trial.lab(), now)
+            flow.hold_fast_scope(actor, &task, v, trial.lab(), trial.runs(), now)
                 .map_err(|e| e.code())
         };
         assert_eq!(hold(rev - 1), Err("STALE"));
@@ -336,7 +359,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         fault.execute_batch("DROP TRIGGER fail_hold")?;
         assert_eq!(snapshot()?, prior);
         assert_eq!(flow.status(actor, &task).map_err(|e| e.code())?, before);
-        let pending = hold(rev)?;
+        let pending = engine
+            .dispatch_fast(&task, rev, Policy::FinalOnly, &dir)?
+            .ok_or("no scope")?;
         assert_eq!(hold(rev), Err("STALE"));
         assert_eq!(pending["scope_head"], trial.lab().pin());
         assert_eq!(pending["state"], "NEEDS_INPUT");
