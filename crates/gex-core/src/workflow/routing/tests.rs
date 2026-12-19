@@ -482,10 +482,12 @@ fn f2_may_not_claim_a_read_from_a_worker_only_g1_window() {
     let mut q = packet(false);
     q["draft"]["evidence"] = json!(["private_g1"]);
     q["review"]["draft"] = json!(digest(&q["draft"]).unwrap());
-    prepare(&mut trial, &mut q);
-    trial.submit(&trial.version.clone(), &q).unwrap();
+    trial
+        .freeze_draft(&trial.version.clone(), &q["draft"])
+        .unwrap();
     assert_eq!(trial.state(), State::Standard(1));
-    assert_eq!(trial.history()[4]["escalation"], "NO_EVIDENCE");
+    assert_eq!(trial.history()[3]["escalation"], "NO_EVIDENCE");
+    assert_eq!(trial.submit(&trial.version.clone(), &q), Err("STALE"));
     assert_eq!(
         start()
             .restore(trial.history(), trial.pin())
@@ -517,4 +519,56 @@ fn signed_scope_change_invalidates_inherited_history_and_two_stop_still_waits() 
     );
     b["fast_basis"]["reviewed"]["decisions"]["project"]["tenant"] = json!("all");
     assert!(open(&b).restore(trial.history(), trial.pin()).is_err());
+}
+
+#[test]
+fn f2_preflight_rejects_risk_and_unverifiable_work_before_review() {
+    let body = inherited_body();
+    let open = || FastLab::from_reviewed(&body, Policy::FinalOnly, Reviews::Pairs).unwrap();
+    for (field, value, reason) in [
+        ("impact", json!("cross_tenant"), "NON_LOCAL_IMPACT"),
+        ("impact", json!("batch_partial"), "NON_LOCAL_IMPACT"),
+        ("impact", json!(null), "NON_LOCAL_IMPACT"),
+        ("evidence", json!(["wrong"]), "NO_EVIDENCE"),
+        ("evidence", json!([]), "NO_EVIDENCE"),
+        ("evidence", json!(["Q1", "Q1"]), "NO_EVIDENCE"),
+        ("delivery", json!(" "), "INCOMPLETE_DRAFT"),
+        ("adjacent", json!(null), "INCOMPLETE_DRAFT"),
+        ("review", json!({"verdict":"PASS"}), "UNEXPECTED_FIELD"),
+        ("plan", json!(["ignore"]), "UNEXPECTED_FIELD"),
+    ] {
+        let mut lab = open();
+        let mut p = plan(false);
+        p[0]["covers"] = json!(["G1/B1", "G1/B2"]);
+        lab.freeze_plan(&lab.version.clone(), &p).unwrap();
+        let mut draft = packet(false)["draft"].clone();
+        draft[field] = value;
+        lab.freeze_draft(&lab.version.clone(), &draft).unwrap();
+        assert_eq!(lab.state(), State::Standard(1));
+        assert_eq!(lab.standard(), Reviews::Each);
+        assert_eq!(lab.history()[3]["escalation"], reason);
+        assert_eq!(lab.history()[3]["body"], draft);
+        assert_eq!(lab.review_basis(), Err("STALE"));
+        assert!(lab.owner(&lab.version.clone(), "late").is_err());
+        assert_eq!(
+            open().restore(lab.history(), lab.pin()).unwrap().state(),
+            State::Standard(1)
+        );
+    }
+}
+
+#[test]
+fn unapproved_scope_change_pauses_even_when_worker_reports_a_high_impact() {
+    let body = inherited_body();
+    let mut lab = FastLab::from_reviewed(&body, Policy::FinalOnly, Reviews::Pairs).unwrap();
+    let mut p = plan(false);
+    p[0]["covers"] = json!(["G1/B1", "G1/B2"]);
+    lab.freeze_plan(&lab.version.clone(), &p).unwrap();
+    lab.freeze_draft(
+        &lab.version.clone(),
+        &json!({"scope_changed":true,"impact":"cross_tenant"}),
+    )
+    .unwrap();
+    assert_eq!(lab.state(), State::ScopeDecision);
+    assert_eq!(lab.review_basis(), Err("STALE"));
 }

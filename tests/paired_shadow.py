@@ -141,6 +141,23 @@ def exercise(board, export=False):
             assert snapshot() == initial and json.loads(local("status")) == stop
             assert all(not s.errors for s in servers.values())
             print("PASS export missing second rule stops before W", flush=True)
+            for changes, state, reason in [
+                ({"impact": "cross_tenant"}, "Standard(1)", "NON_LOCAL_IMPACT"),
+                ({"evidence": []}, "Standard(1)", "NO_EVIDENCE"),
+                ({"scope_changed": True}, "ScopeDecision", None),
+            ]:
+                offsets.update(worker=len(worker), reviewer=len(reviewer))
+                worker.append({"draft": dict(cases[0][1], **changes)})
+                reviewer.append({"plan": cases[0][0]})
+                pos = len(phases)
+                early = json.loads(invoke(binary))
+                assert early["state"] == state and early["events"] == 4, early["state"]
+                assert early["escalation"] == reason
+                assert phases[pos:] == ["R1", "W"]
+                assert [r["phase"] for r in early["runs"]] == phases[pos:]
+                assert all(not s.errors for s in servers.values())
+                assert snapshot() == initial and json.loads(local("status")) == stop
+                print("PASS before R2", reason or state, flush=True)
             return
         if not board:
             # Reuse G1's first response ID on F2 and prove W is never called.

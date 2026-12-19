@@ -128,7 +128,7 @@ impl<'a> Shadow<'a> {
         let w = self.invoke("W", WORK, &context)?;
         exact(&w, &["draft"])?;
         self.lab.freeze_draft(&pin, &w["draft"])?;
-        if self.lab.state() == State::ScopeDecision {
+        if self.lab.state() != State::F2Review {
             return Ok(self.lab.state());
         }
         let basis = self.lab.review_basis()?;

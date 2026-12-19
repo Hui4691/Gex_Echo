@@ -7,6 +7,15 @@ use crate::{
 };
 use std::collections::BTreeSet;
 mod review;
+const F2_FIELDS: &[&str] = &[
+    "before",
+    "after",
+    "design",
+    "verification",
+    "adjacent",
+    "prd",
+    "delivery",
+];
 type Result<T> = std::result::Result<T, &'static str>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -186,6 +195,21 @@ impl FastLab {
         self.state = next;
         Ok(())
     }
+    fn valid_evidence(&self, w: &Value, first: bool) -> bool {
+        let mut used = BTreeSet::new();
+        w["evidence"].as_array().is_some_and(|a| {
+            !a.is_empty()
+                && a.iter().all(|v| {
+                    ident(v).is_ok_and(|id| {
+                        self.disclosed.contains(id)
+                            && (first
+                                || self.reviewed_scope.is_none()
+                                || self.entries.get(id).is_some())
+                            && used.insert(id)
+                    })
+                })
+        })
+    }
     pub fn submit(&mut self, pin: &str, packet: &Value) -> Result<()> {
         if pin != self.pin() || !matches!(self.state, State::F1Review | State::F2Review) {
             return Err("STALE");
@@ -208,33 +232,13 @@ impl FastLab {
                 },
             );
         }
-        let mut used = BTreeSet::new();
-        if !w["evidence"].as_array().is_some_and(|a| {
-            !a.is_empty()
-                && a.iter().all(|v| {
-                    ident(v).is_ok_and(|id| {
-                        self.disclosed.contains(id)
-                            && (first
-                                || self.reviewed_scope.is_none()
-                                || self.entries.get(id).is_some())
-                            && used.insert(id)
-                    })
-                })
-        }) {
+        if !self.valid_evidence(w, first) {
             return self.escalate(packet, "NO_EVIDENCE");
         }
         let fields: &[&str] = if first {
             &["current", "goal", "change", "boundary", "risk", "rollback"]
         } else {
-            &[
-                "before",
-                "after",
-                "design",
-                "verification",
-                "adjacent",
-                "prd",
-                "delivery",
-            ]
+            F2_FIELDS
         };
         for key in fields {
             text(&w[key])?;

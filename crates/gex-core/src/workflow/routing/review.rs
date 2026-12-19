@@ -106,7 +106,37 @@ impl FastLab {
         if draft["scope_changed"] == true {
             return self.record(State::ScopeDecision, draft);
         }
+        // Reviewed F2 has a fixed, narrow payload. Never ask R2 to rescue
+        // an out-of-scope draft or pass through untrusted side channels.
+        if self.state == State::F2
+            && self.reviewed_scope.is_some()
+            && let Some(reason) = self.preflight(draft)
+        {
+            return self.escalate(draft, reason);
+        }
         self.record(next, draft)
+    }
+
+    fn preflight(&self, draft: &Value) -> Option<&'static str> {
+        if draft.get("impact").and_then(Value::as_str) != Some("local") {
+            return Some("NON_LOCAL_IMPACT");
+        }
+        if !self.valid_evidence(draft, false) {
+            return Some("NO_EVIDENCE");
+        }
+        for &key in F2_FIELDS {
+            if text(&draft[key]).is_err() {
+                return Some("INCOMPLETE_DRAFT");
+            }
+        }
+        const ALLOWED: &[&str] = &["impact", "evidence", "scope_changed"];
+        if draft.as_object().is_none_or(|obj| {
+            obj.keys()
+                .any(|k| !ALLOWED.contains(&k.as_str()) && !F2_FIELDS.contains(&k.as_str()))
+        }) {
+            return Some("UNEXPECTED_FIELD");
+        }
+        None
     }
 
     /// Only R2 receives both the pinned plan and the current frozen draft.
