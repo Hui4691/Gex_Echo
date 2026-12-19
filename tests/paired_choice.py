@@ -126,8 +126,70 @@ def exercise(board):
         print("PASS arbitration repair", "board" if board else "local", counts(), flush=True)
 
 
+
+def selected_file_only():
+    """A selected draft is available by ID to W but is not a signed input."""
+    with ExitStack() as stack:
+        root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        _, _, _, env, project, need, servers, _, _ = deployment(root, stack, 4)
+        worker, reviewer = servers["worker"], servers["reviewer"]
+        original = worker.answers[1]
+        repaired = deepcopy(original)
+        files = original["candidate"]["files"]
+        files["sequence.md"] += "\nSEQUENCE_ONLY"
+        files["design.md"] += "\nLARGE_ONLY_" + "x" * 12288
+        final = repaired["candidate"]["files"]
+        final["sequence.md"] = final["sequence.md"].replace(CLAIM, CLAIM + FINAL)
+        r = reviewer.answers
+        configure(servers)
+        worker.answers = [worker.answers[0], original, None, repaired]
+        reviewer.answers = [*reviewer.answers[:4], r[2], r[3]]
+
+        def inspect(role, index, request):
+            limit = 2 if role == "worker" else 4
+            inspect_request(role, index if index < limit else (1 if role == "worker" else index-2), request)
+            if index < limit:
+                return
+            texts = [v["text"] for m in request["input"] if m.get("role") == "user"
+                     for v in m["content"] if v["type"] == "input_text"]
+            payload = json.loads(texts[-1])
+            assert "LARGE_ONLY_" not in texts[-1]
+            answer, = payload["clarifications"]
+            assert CLAIM in answer["answer"] and ALT not in answer["answer"]
+            if role == "reviewer":
+                assert "returned" not in payload and "SEQUENCE_ONLY" not in texts[-1]
+                assert "本关上版稿" not in str(payload.get("directory", []))
+            elif index == 2:
+                assert "returned" not in payload and "SEQUENCE_ONLY" not in texts[-1]
+                key, = [row["id"] for row in payload["directory"]
+                        if row["title"] == "本关上版稿 sequence.md"]
+                worker.answers[index] = dict(verdict="READ", ids=[key])
+            else:
+                assert payload["returned"]["files"] == {"sequence.md": files["sequence.md"]}
+
+        worker.inspect = reviewer.inspect = inspect
+
+        def invoke(*args):
+            result = subprocess.run([RUST, "--project", project, *args], cwd=root, env=env,
+                                    capture_output=True, text=True, timeout=120)
+            assert not any(s.errors for s in servers.values())
+            assert result.returncode == 0, result.stderr
+            return result.stdout
+
+        invoke("init", "--reviews", "4")
+        invoke("new", need)
+        first = json.loads(invoke("run"))
+        st = json.loads(invoke("reply", first["card"], str(first["rev"]), "通过"))
+        assert st["state"] == "ARBITRATION"
+        after = json.loads(invoke("reply", st["card"], str(st["rev"]), "选择当前方案"))
+        assert (after["state"], after["gate"]) == ("HUMAN", 2), str(after)[:400]
+        assert (len(worker.calls), len(reviewer.calls)) == (4, 6)
+        print("PASS selected draft read one of three files, no review exposure", flush=True)
+
+
 if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Assertions required")
+    selected_file_only()
     exercise(False)
     exercise(True)

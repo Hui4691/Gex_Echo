@@ -105,6 +105,17 @@ impl Workflow {
         retries: u8,
         feedback: Option<&str>,
     ) -> Checked<()> {
+        self.begin_with_draft(task, gate, input, retries, feedback, None)
+    }
+    pub(super) fn begin_with_draft(
+        &self,
+        task: &str,
+        gate: u8,
+        input: &str,
+        retries: u8,
+        feedback: Option<&str>,
+        selected_draft: Option<&str>,
+    ) -> Checked<()> {
         ensure(
             (1..=4).contains(&gate) && !input.trim().is_empty(),
             "MISSING_INPUT",
@@ -162,6 +173,10 @@ impl Workflow {
                     state = "PLAN";
                 }
             }
+        }
+        if let Some(key) = selected_draft {
+            ensure(v2 && gate <= 2 && state == "WORK", "BAD_ACTION")?;
+            body["selected_draft"] = json!(key);
         }
         if let Some(message) = feedback {
             body["feedback"] = json!(message);

@@ -140,6 +140,13 @@ impl Workflow {
             ctx["findings"] = self.outstanding(task, &head)?;
         }
         if phase == "W"
+            && let Some(key) = head.body.get("selected_draft")
+        {
+            // As with a clarified requirement, the former files are revision
+            // material for W alone, never approved facts or a substitute plan.
+            ctx["returned"] = object(&self.db, text(key)?)?;
+            ctx["answered"] = json!(true);
+        } else if phase == "W"
             && (issued["view"]["feedback"].is_string()
                 || source["clarifications"]
                     .as_array()

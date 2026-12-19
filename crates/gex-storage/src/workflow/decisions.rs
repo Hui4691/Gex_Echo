@@ -17,6 +17,7 @@ struct Choice {
     action: String,
     picks: Vec<String>,
     reason: String,
+    selected_draft: Option<String>,
 }
 
 impl Workflow {
@@ -83,7 +84,8 @@ impl Workflow {
                 )?;
                 self.inspect_for_owner(task, &a)?;
                 let items = self.proposed(task)?;
-                let (action, picks, reason) = if let Some(key) = replies::direction(message) {
+                let direction = replies::direction(message);
+                let (action, picks, reason) = if let Some(key) = direction {
                     let chosen = status["directions"][key]
                         .as_str()
                         .ok_or(Failure("BAD_ACTION"))?;
@@ -96,7 +98,16 @@ impl Workflow {
                     replies::parse(message, &items.keys().cloned().collect::<Vec<_>>())
                         .map_err(Failure)?
                 };
+                // Only an exact, version-bound selection of the existing
+                // direction grants W access to the old candidate. Never
+                // infer authority from a matching free-form reason.
+                let selected_draft = if direction == Some(replies::CURRENT) {
+                    Some(text(&a.body["W"]["candidate"])?.to_owned())
+                } else {
+                    None
+                };
                 let mut choice = Choice {
+                    selected_draft,
                     action,
                     picks,
                     reason,
@@ -234,7 +245,14 @@ impl Workflow {
                     params![task, a.generation],
                 )?;
                 let next = hash(&json!([a.input()?, choice.reason, packet]))?;
-                self.begin(task, a.gate, &next, 0, Some(&choice.reason))?;
+                self.begin_with_draft(
+                    task,
+                    a.gate,
+                    &next,
+                    0,
+                    Some(&choice.reason),
+                    choice.selected_draft.as_deref(),
+                )?;
                 let mut source = object(&self.db, &self.version(task)?)?;
                 if source.get("clarifications").is_none() {
                     source["clarifications"] = json!([]);
