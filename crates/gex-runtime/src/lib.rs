@@ -109,7 +109,7 @@ pub struct Client<'a> {
 }
 impl Client<'_> {
     #[cfg(target_os = "linux")]
-    pub fn review_snapshot<'h>(
+    pub fn run_snapshot<'h>(
         &self,
         phase: &str,
         prompt: &str,
@@ -121,8 +121,9 @@ impl Client<'_> {
         {
             check(
                 self.routes["transport"] == "paired-v1"
-                    && self.routes["reviewer"]["investigation"] == "g1-mcp-v1"
-                    && matches!(phase, "R1" | "R2"),
+                    && self.routes[if phase == "W" { "worker" } else { "reviewer" }]["investigation"]
+                        == "g1-mcp-v1"
+                    && matches!(phase, "W" | "R1" | "R2"),
             )?;
             paired::run(
                 self,

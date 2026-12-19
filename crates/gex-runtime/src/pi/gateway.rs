@@ -1,22 +1,37 @@
 //! Inside the private network namespace, Pi can reach only the owner-provided
 //! gateway socket. No user credentials, agent files or external TCP access.
+mod permit;
 use std::{
     io,
     net::{Shutdown, TcpListener},
     os::unix::net::UnixStream,
     process::Command,
+    sync::Arc,
     thread,
 };
 pub fn gateway() -> io::Result<()> {
+    let worker = std::env::var_os("GEX_WORKER_GATEWAY");
+    let permits = if worker.as_deref() == Some(std::ffi::OsStr::new("snapshot")) {
+        Some(Arc::new(permit::Permits::new(UnixStream::connect(
+            "/agent/permit",
+        )?)))
+    } else {
+        None
+    };
     let listener = TcpListener::bind("127.0.0.1:17773")?;
     thread::spawn(move || {
         for mut local in listener.incoming().take(16).flatten() {
+            let grants = permits.clone();
             thread::spawn(move || -> io::Result<()> {
                 let mut gateway = UnixStream::connect("/endpoint")?;
                 let mut rx = local.try_clone()?;
                 let mut tx = gateway.try_clone()?;
                 thread::spawn(move || {
-                    let _ = io::copy(&mut rx, &mut tx);
+                    if let Some(g) = grants {
+                        let _ = g.forward(rx, &mut tx);
+                    } else {
+                        let _ = io::copy(&mut rx, &mut tx);
+                    }
                     let _ = tx.shutdown(Shutdown::Write);
                 });
                 io::copy(&mut gateway, &mut local)?;
@@ -24,12 +39,14 @@ pub fn gateway() -> io::Result<()> {
             });
         }
     });
-    let program =
-        if std::env::var_os("GEX_WORKER_GATEWAY").as_deref() == Some(std::ffi::OsStr::new("1")) {
-            "/opt/codex"
-        } else {
-            "/opt/pi/pi"
-        };
+    let program = if matches!(
+        worker.as_deref().and_then(|s| s.to_str()),
+        Some("1" | "snapshot")
+    ) {
+        "/opt/codex"
+    } else {
+        "/opt/pi/pi"
+    };
     let status = Command::new(program)
         .args(std::env::args_os().skip(2))
         .status()?;

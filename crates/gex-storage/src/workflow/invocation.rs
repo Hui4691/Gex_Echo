@@ -1,3 +1,4 @@
+mod excerpts;
 mod guard;
 use super::*;
 
@@ -105,18 +106,8 @@ impl Workflow {
                 && let Some(key) = a.body[phase]["evidence"].as_str()
             {
                 let proof = object(&self.db, key)?;
-                if proof["source"] == issued["source"]
-                    && proof["phase"] == phase
-                    && let Some(reads) = proof["usage"]["reads"].as_array()
-                {
-                    for r in reads {
-                        if r["origin"] == "research"
-                            && r["action"] == "OPEN"
-                            && matches!(r["kind"].as_str(), Some("wiki" | "code"))
-                        {
-                            excerpts.push(json!({"gate":a.gate,"id":r["id"],"start":r["start"],"end":r["end"],"hash":r["hash"]}));
-                        }
-                    }
+                if proof["source"] == issued["source"] && proof["phase"] == phase {
+                    excerpts::collect(&proof, a.gate, &mut excerpts);
                 }
             }
         }
@@ -283,14 +274,16 @@ impl Workflow {
                 let run_id=text(&run["run_id"])?;
                 let n=self.db.execute("INSERT OR IGNORE INTO call_record VALUES(?,?,?)",params![hash(&json!(run_id))?,hash(run)?,token])?;
                 ensure(n==1,"RUN_MISMATCH")?;
-                if phase!=Phase::Work && self.routes["transport"]=="paired-v1" {
-                    if run.get("tools").is_some() {
-                        ensure(call.context["gate"]==1 && call.context["assured"]==true &&
-                            call.context["library"]["frame_trial"]==false &&
-                            call.context["library"].get("research").is_some() &&
-                            proof["previous"]==json!([]),"PI_RECEIPT")?;
+                if self.routes["transport"]=="paired-v1" {
+                    let staged=self.uses_snapshot(call);
+                    ensure(staged==run.get("tools").is_some() && (!staged || proof["previous"]==json!([])),"RUN_MISMATCH")?;
+                    if phase!=Phase::Work {
+                        usage::register_pi_response(&self.db,run,&self.routes[route])?;
+                    } else if staged {
+                        ensure(run["transport"]=="paired-v1" && run["requested_model"]==self.routes[route]["model"] &&
+                            run["declared_family"]==self.routes[route]["family"],"WORKER_RECEIPT")?;
+                        usage::validate_journal(run,&self.routes[route],"WORKER_RECEIPT")?;
                     }
-                    usage::register_pi_response(&self.db,run,&self.routes[route])?;
                 }
             }
             if phase==Phase::Work && output.get("changes").is_some(){

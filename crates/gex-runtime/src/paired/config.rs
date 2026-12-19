@@ -13,7 +13,12 @@ pub(super) fn validate_pair(v: &serde_json::Value) -> Result<(), &'static str> {
         .get("reviewer")
         .and_then(Value::as_object)
         .ok_or("ROUTE_CONFIG")?;
-    if worker.len() != 4 {
+    let staged = match worker.get("investigation") {
+        None => false,
+        Some(mode) if mode == "g1-mcp-v1" => true,
+        _ => return Err("ROUTE_CONFIG"),
+    };
+    if worker.len() != 4 + usize::from(staged) {
         return Err("ROUTE_CONFIG");
     }
 
@@ -114,6 +119,8 @@ mod tests {
         let mut staged = ok.clone();
         staged["reviewer"]["investigation"] = json!("g1-mcp-v1");
         validate_pair(&staged).unwrap();
+        staged["worker"]["investigation"] = json!("g1-mcp-v1");
+        validate_pair(&staged).unwrap();
         staged["reviewer"]["unknown"] = json!(true);
         assert!(validate_pair(&staged).is_err());
         for t in [1, 300] {
@@ -131,6 +138,8 @@ mod tests {
             assert!(validate_pair(&v).is_err());
         }
         for (role, key, invalid) in [
+            ("worker", "investigation", json!(true)),
+            ("worker", "investigation", json!("all")),
             ("reviewer", "investigation", json!(true)),
             ("reviewer", "investigation", json!("all")),
             ("reviewer", "investigation", json!(null)),

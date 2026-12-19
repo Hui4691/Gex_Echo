@@ -17,7 +17,7 @@ fn digests(v: &Value) -> Option<&[Value]> {
 }
 
 mod responses;
-pub(super) use responses::register_pi_response;
+pub(super) use responses::{register_pi_response, validate_journal};
 
 fn totals(rows: &[&Value]) -> Value {
     let conflict = rows.iter().any(|r| r["request_conflict"] == true);

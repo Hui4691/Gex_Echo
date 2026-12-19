@@ -27,7 +27,17 @@ def reviewer_setup(servers, mode, change_route=None):
 
     def inspect(role, index, request):
         if index >= 8:
-            return inspect_request(role, index-6, request)
+            inspect_request(role, index-6, request)
+            if index in (8,9):
+                raw = next(v["text"] for m in request["input"] if m.get("role") == "user"
+                           for v in m["content"] if v["type"] == "input_text")
+                g2 = json.loads(raw)
+                rows = g2.get("investigation", [])
+                assert len(rows)==1 and rows[0]["id"]=="C1", ("missing G2 original", g2["phase"],len(rows))
+                assert "pinned-original" in rows[0]["text"] and "LIVE_CANARY" not in raw
+                assert not any(ref in raw for ref in refs)
+                print("PASS G2 same-phase original",g2["phase"],flush=True)
+            return
         group, step = divmod(index, 4)
         phase = ("R1","R2")[group]
         assert {t["name"] for t in request["tools"]} == TOOLS
@@ -156,6 +166,10 @@ def exercise(mode):
         if mode=="local":
             assert status["state"]=="HUMAN" and status["gate"]==1, str(status)[:350]
             verify(db,report)
+            def worker_only(role,index,request):
+                inspect_request(role,index,request)
+                assert "pinned-original" not in str(request)
+            servers["worker"].inspect = worker_only
             next_gate=run("reply",status["card"],str(status["rev"]),"通过")
             assert (next_gate["gate"],next_gate["state"])==(2,"HUMAN"),str(next_gate)[:350]
             assert len(servers["reviewer"].calls)==10

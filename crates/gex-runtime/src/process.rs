@@ -22,7 +22,21 @@ pub(super) fn stream(
     payload: &[u8],
     deadline: Instant,
     cancel: &AtomicBool,
+    line: Option<LineHandler<'_>>,
+) -> Result<Vec<u8>> {
+    pump(cmd, payload, deadline, cancel, line, false)
+}
+
+// Codex exec waits for EOF on stdin before producing its first event.
+// Pi RPC keeps stdin open until its terminal event.
+#[cfg(unix)]
+pub(super) fn pump(
+    cmd: &mut Command,
+    payload: &[u8],
+    deadline: Instant,
+    cancel: &AtomicBool,
     mut line: Option<LineHandler<'_>>,
+    close_after_send: bool,
 ) -> Result<Vec<u8>> {
     let mut offset = 0;
     use rustix::{
@@ -91,7 +105,7 @@ pub(super) fn stream(
                     Err(_) => return Err(BLOCKED),
                 }
             }
-            if sent >= payload.len() && line.is_none() {
+            if sent >= payload.len() && (line.is_none() || close_after_send) {
                 stdin.take();
             }
         }

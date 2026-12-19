@@ -127,7 +127,7 @@ mod receipt_tests {
     }
 }
 
-// Separate offline audit. The ordinary no-tools decoder above stays closed.
+// Staged worker audit. The ordinary no-tools decoder above stays closed.
 #[cfg(target_os = "linux")]
 mod worker;
 #[cfg(target_os = "linux")]

@@ -5,6 +5,7 @@ from typing import NamedTuple
 class ToolCall(NamedTuple):
     name: str
     arguments: dict
+    namespace: str | None = None
 
 
 def emit_response(handler, model: str, sequence: int, answer: dict | ToolCall):
@@ -40,6 +41,8 @@ def emit_response(handler, model: str, sequence: int, answer: dict | ToolCall):
     if isinstance(answer, ToolCall):
         item_done = dict(type="function_call", id=f"fc_{sequence}", call_id=f"call_{sequence}",
                          name=answer.name, arguments="", status="in_progress")
+        if answer.namespace:
+            item_done["namespace"] = answer.namespace
         send("response.output_item.added", dict(output_index=0, item=item_done))
         args = json.dumps(answer.arguments, ensure_ascii=False)
         send("response.function_call_arguments.delta", dict(item_id=item_done["id"], output_index=0, delta=args))

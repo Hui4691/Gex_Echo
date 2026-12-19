@@ -11,7 +11,10 @@ impl Workflow {
         let lease = call.lease();
         let task = text(&lease["task"])?;
         let (head, phase) = self.live(lease, now)?;
-        if self.scope == "offline/g1" || self.routes["reviewer"]["investigation"] == "g1-mcp-v1" {
+        if self.scope == "offline/g1"
+            || self.routes["reviewer"]["investigation"] == "g1-mcp-v1"
+            || self.routes["worker"]["investigation"] == "g1-mcp-v1"
+        {
             self.access("local", task)?;
         }
         let original: Option<String> = self
@@ -53,17 +56,27 @@ impl Workflow {
         self.recheck_reply(call, now)
     }
 
-    pub fn check_review_reply(&self, call: &Invocation, now: i64) -> Checked<()> {
-        ensure(
-            cfg!(feature = "pi-runtime")
-                && !self.scope.starts_with("offline/")
-                && self.routes["transport"] == "paired-v1"
-                && self.routes["reviewer"]["investigation"] == "g1-mcp-v1"
-                && call.context["gate"] == 1
-                && call.context["assured"] == true
-                && matches!(call.context["phase"].as_str(), Some("R1" | "R2")),
-            "WRONG_DEPLOYMENT",
-        )?;
+    /// The same eligibility decision is used before dispatch, before
+    /// returning each result, and in the atomic commit of the final draft.
+    pub fn uses_snapshot(&self, call: &Invocation) -> bool {
+        let ctx = &call.context;
+        let role = match ctx["phase"].as_str() {
+            Some("W") => "worker",
+            Some("R1" | "R2") => "reviewer",
+            _ => return false,
+        };
+        cfg!(feature = "pi-runtime")
+            && !self.scope.starts_with("offline/")
+            && self.routes["transport"] == "paired-v1"
+            && self.routes[role]["investigation"] == "g1-mcp-v1"
+            && ctx["gate"] == 1
+            && ctx["assured"] == true
+            && ctx["library"]["research"].is_object()
+            && ctx["library"]["frame_trial"] == false
+    }
+
+    pub fn check_snapshot_reply(&self, call: &Invocation, now: i64) -> Checked<()> {
+        ensure(self.uses_snapshot(call), "WRONG_DEPLOYMENT")?;
         self.recheck_reply(call, now)
     }
 

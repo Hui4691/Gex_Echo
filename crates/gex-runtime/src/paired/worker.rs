@@ -1,8 +1,9 @@
 //! Same Responses transport as the review client, with a separate, pinned
 //! endpoint and read-only scratch profile. No user HOME, host config or OAuth.
 use super::*;
+mod inquiry;
 
-fn command(w: &Value, home: &Path) -> Result<Command> {
+fn command(w: &Value, home: &Path, staged: bool) -> Result<Command> {
     let mut cmd = Command::new("/usr/bin/bwrap");
     cmd.env_clear()
         .args([
@@ -47,7 +48,7 @@ fn command(w: &Value, home: &Path) -> Result<Command> {
             "/agent",
             "--setenv",
             "GEX_WORKER_GATEWAY",
-            "1",
+            if staged { "snapshot" } else { "1" },
             "--setenv",
             "GEX_LOCAL",
             "offline",
@@ -66,7 +67,7 @@ fn command(w: &Value, home: &Path) -> Result<Command> {
 pub(super) fn probe(w: &Value, cancel: &AtomicBool, deadline: Instant) -> Result<()> {
     let tmp = tempfile::tempdir().map_err(|_| BLOCKED)?;
     let version = process::invoke(
-        command(w, tmp.path())?.arg("--version"),
+        command(w, tmp.path(), false)?.arg("--version"),
         b"",
         deadline.min(Instant::now() + Duration::from_secs(6)),
         cancel,
@@ -77,11 +78,16 @@ pub(super) fn probe(w: &Value, cancel: &AtomicBool, deadline: Instant) -> Result
     Ok(())
 }
 
-fn configure(w: &Value, root: &Path) -> Result<()> {
+fn configure(w: &Value, root: &Path, staged: bool) -> Result<()> {
+    let system = if staged {
+        "Use only the five gex snapshot tools. Submit the payload via submit_gate and return only its receipt JSON. Do not use resource interfaces."
+    } else {
+        SYSTEM
+    };
     let id = string(&w["model"])?;
     let effort = string(&w["thinking"])?;
     let catalog = json!({"models":[{
-        "slug":id,"display_name":id,"base_instructions":SYSTEM,"priority":0,"visibility":"list","supported_in_api":true,
+        "slug":id,"display_name":id,"base_instructions":system,"priority":0,"visibility":"list","supported_in_api":true,
         "shell_type":"shell_command","support_verbosity":true,
         "supported_reasoning_levels":(["low","medium","high","xhigh"].map(|level|json!({"effort":level,"description":level}))),
         "default_reasoning_level":effort,"experimental_supported_tools":[],
@@ -90,13 +96,13 @@ fn configure(w: &Value, root: &Path) -> Result<()> {
         "truncation_policy":{"mode":"tokens","limit":10000}
     }]});
     create_once(&root.join("catalog.json"), catalog.to_string().as_bytes())?;
-    let config = format!(
+    let mut config = format!(
         r#"model="{id}"
 model_reasoning_effort="{effort}"
 model_catalog_json="/agent/catalog.json"
 model_provider="gex"
 check_for_update_on_startup=false
-developer_instructions="{SYSTEM}"
+developer_instructions="{system}"
 project_doc_max_bytes=0
 web_search="disabled"
 approval_policy="never"
@@ -131,21 +137,25 @@ apply_patch_freeform=false
 goals=false
 "#
     );
+    if staged {
+        config.push_str(inquiry::CONFIG);
+    }
     create_once(&root.join("config.toml"), config.as_bytes())
 }
 
-pub(super) fn invoke(
+pub(super) fn invoke<'h>(
     w: &Value,
     cancel: &AtomicBool,
     prompt: &str,
     binding: &str,
     deadline: Instant,
     images: &[&[u8]],
+    handler: Option<&'h mut pi::Handler<'h>>,
 ) -> Result<Reply> {
     let hashes = protocol::manifest(images, false)?;
     let tmp = tempfile::tempdir().map_err(|_| BLOCKED)?;
-    configure(w, tmp.path())?;
-    let mut cmd = command(w, tmp.path())?;
+    configure(w, tmp.path(), handler.is_some())?;
+    let mut cmd = command(w, tmp.path(), handler.is_some())?;
     cmd.args([
         "exec",
         "--ephemeral",
@@ -161,8 +171,20 @@ pub(super) fn invoke(
         create_once(&tmp.path().join(&name), image)?;
         cmd.arg("-i").arg(format!("/agent/{name}"));
     }
-    let raw = process::invoke(cmd.arg("-"), prompt.as_bytes(), deadline, cancel)?;
-    let (text, meter) = protocol::response(&raw, "codex")?;
+    let (text, meter) = if let Some(dispatch) = handler {
+        let mut socket = pi::Bridge::listen(tmp.path(), dispatch)?;
+        inquiry::run(
+            cmd.arg("-"),
+            prompt,
+            deadline,
+            cancel,
+            &mut socket,
+            tmp.path(),
+        )?
+    } else {
+        let raw = process::invoke(cmd.arg("-"), prompt.as_bytes(), deadline, cancel)?;
+        protocol::response(&raw, "codex")?
+    };
     if !meter["uncached_input_tokens"].is_u64()
         || !meter["output_tokens"].is_u64()
         || !meter["model"].is_null() && meter["model"] != w["model"]

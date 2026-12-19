@@ -13,7 +13,7 @@ fn parse(v: &Value) -> Result<Value> {
     decode(field(v)?.as_bytes()).map_err(|_| BLOCKED)
 }
 
-/// Only the host supplies attempts (trial/session.rs) and the staged receipt.
+/// Only the host supplies attempts (session.rs) and the staged receipt.
 /// Require one completed turn, paired calls and a single terminal receipt.
 pub fn worker_trace(raw: &[u8], attempts: &[Value], receipt: &Value) -> Result<Value> {
     check(raw.len() <= 8 * 1024 * 1024 && (1..=14).contains(&attempts.len()))?;

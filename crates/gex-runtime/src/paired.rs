@@ -94,6 +94,7 @@ pub(super) fn run<'h>(
                 binding,
                 deadline,
                 images,
+                handler,
             )?
         }
         "R1" | "R2" => {

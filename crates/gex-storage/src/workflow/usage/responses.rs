@@ -14,35 +14,10 @@ pub(in crate::workflow) fn register_pi_response(
         "PI_RECEIPT",
     )?;
     let ids = digests(&run["meter"]["requests"]).ok_or(Failure("PI_RECEIPT"))?;
-    if let Some(log) = run.get("tools") {
-        let events = log.as_array().ok_or(Failure("PI_RECEIPT"))?;
-        let terminal = hash(&run["terminal"])?;
+    if run.get("tools").is_some() {
+        let count = validate_journal(run, route, "PI_RECEIPT")?;
         ensure(
-            route["investigation"] == "g1-mcp-v1"
-                && matches!(run["phase"].as_str(), Some("R1" | "R2"))
-                && digests(&json!([run["candidate_hash"], run["terminal"]["receipt"]])).is_some()
-                && run["terminal"].as_object().is_some_and(|v| v.len() == 1)
-                && (1..=14).contains(&events.len())
-                && events.iter().all(|e| {
-                    matches!(
-                        e["tool"].as_str(),
-                        Some(
-                            "search_code"
-                                | "search_knowledge"
-                                | "read_skill"
-                                | "read_source"
-                                | "submit_gate"
-                        )
-                    )
-                })
-                && run["meter"]["tools"] == events.len()
-                && ids.len() == events.len() + 1
-                && events.last().is_some_and(|e| {
-                    e["tool"] == "submit_gate"
-                        && e["result"].is_string()
-                        && e["result"] == terminal
-                        && e["error"].is_null()
-                }),
+            matches!(run["phase"].as_str(), Some("R1" | "R2")) && ids.len() == count + 1,
             "PI_RECEIPT",
         )?;
     } else {
@@ -63,6 +38,43 @@ pub(in crate::workflow) fn register_pi_response(
         ensure(inserted == 1, "PI_RESPONSE_REUSED")?;
     }
     Ok(())
+}
+
+pub(in crate::workflow) fn validate_journal(
+    run: &Value,
+    route: &Value,
+    reason: &'static str,
+) -> Checked<usize> {
+    let log = &run["tools"];
+    let events = log.as_array().ok_or(Failure(reason))?;
+    let terminal = hash(&run["terminal"])?;
+    ensure(
+        route["investigation"] == "g1-mcp-v1"
+            && digests(&json!([run["candidate_hash"], run["terminal"]["receipt"]])).is_some()
+            && run["terminal"].as_object().is_some_and(|v| v.len() == 1)
+            && (1..=14).contains(&events.len())
+            && events.iter().all(|e| {
+                matches!(
+                    e["tool"].as_str(),
+                    Some(
+                        "search_code"
+                            | "search_knowledge"
+                            | "read_skill"
+                            | "read_source"
+                            | "submit_gate"
+                    )
+                )
+            })
+            && run["meter"]["tools"] == events.len()
+            && events.last().is_some_and(|e| {
+                e["tool"] == "submit_gate"
+                    && e["result"].is_string()
+                    && e["result"] == terminal
+                    && e["error"].is_null()
+            }),
+        reason,
+    )?;
+    Ok(events.len())
 }
 
 fn prepare_index(db: &Connection) -> Checked<()> {

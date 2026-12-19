@@ -122,7 +122,7 @@ impl Review<'_> {
                     {
                         return Err("ROUTE_CHANGED");
                     }
-                    flow.check_review_reply(call, now()?)
+                    flow.check_snapshot_reply(call, now()?)
                 }
             }
             .map_err(|e| e.code())
@@ -182,7 +182,7 @@ impl Review<'_> {
             Self::Paired { engine, images } => {
                 engine
                     .client
-                    .review_snapshot(phase, prompt, binding, images, &mut handle)?
+                    .run_snapshot(phase, prompt, binding, images, &mut handle)?
             }
         };
         call.measured(&reply.evidence);
@@ -258,6 +258,17 @@ impl Engine<'_> {
             "{}已知需多项时合并查阅，依赖前一项结果再分轮。按 read_contract 使用工具。",
             projection::BASE_REQUIREMENT
         ));
+        if ctx["phase"] == "W"
+            && view["preferences"]
+                .as_array()
+                .is_some_and(|p| !p.is_empty())
+        {
+            view["required"] = json!(format!(
+                "{}{}",
+                text(&view["required"])?,
+                projection::PREFERENCE
+            ));
+        }
         view["read_contract"] = json!(
             "可用本阶段授权的快照工具批量查阅。目录项可直接用 read_source，搜索摘要不能作为原文。read_skill 的 installed:技能名先看 L1 条件，触发必读时取 L2 原文和引用。将本关合同要求的完整结果放入 submit_gate.payload，kind 等于当前阶段，evidence_refs 只填本会话采用的 evidence_ref。最终只返回该工具给出的 receipt JSON。"
         );
@@ -295,6 +306,9 @@ impl Engine<'_> {
             .collect::<Vec<_>>();
         let (out, objects) = assurance::finish(ctx, answer, &originals)?;
         proof["usage"] = scope.usage();
+        if ctx["phase"] == "W" && out["risk"]["track"] == "local" {
+            proof["fast_originals"] = fast_originals(&ctx["entries"], &originals)?;
+        }
         Ok((out, proof, objects))
     }
 }

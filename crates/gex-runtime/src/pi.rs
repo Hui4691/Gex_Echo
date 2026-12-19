@@ -4,6 +4,8 @@ use super::*;
 use gex_platform::decode;
 mod events;
 mod tools;
+#[cfg(feature = "pi-runtime")]
+pub(crate) use tools::Bridge;
 pub use tools::{Handler, TOOLS};
 mod gateway;
 pub use gateway::gateway;

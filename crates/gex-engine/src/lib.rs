@@ -66,13 +66,7 @@ impl Engine<'_> {
             images.push(&v.screen);
         }
         #[cfg(target_os = "linux")]
-        if ctx["gate"] == 1
-            && ctx["assured"] == true
-            && matches!(phase, "R1" | "R2")
-            && self.client.routes["reviewer"]["investigation"] == "g1-mcp-v1"
-            && ctx["library"].get("research").is_some()
-            && ctx["library"]["frame_trial"] == false
-        {
+        if self.flow.uses_snapshot(call) {
             let mut view = scope.compact(true)?;
             if numbers.len() != images.len() {
                 media::remap(&mut view, &numbers)?;

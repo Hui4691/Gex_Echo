@@ -29,8 +29,6 @@ impl<'a> Bridge<'a> {
         stage: bool,
         phase: &str,
     ) -> Result<Self> {
-        let socket = UnixListener::bind(root.join("scope")).map_err(|_| BAD)?;
-        socket.set_nonblocking(true).map_err(|_| BAD)?;
         let exit = if stage { "stage" } else { "final" };
         let servers = json!({"mcpServers":{"gex":{"command":"/trial","args":["snapshot",phase,exit],"cwd":"/agent","exposure":"direct"}}});
         create_once(&root.join("mcp.json"), servers.to_string().as_bytes())?;
@@ -41,6 +39,11 @@ impl<'a> Bridge<'a> {
             .collect::<Vec<_>>()
             .join(",");
         cmd.args(["-e", "builtin:mcp", "--tools", &names]);
+        Self::listen(root, dispatch)
+    }
+    pub(crate) fn listen(root: &Path, dispatch: &'a mut Handler<'a>) -> Result<Self> {
+        let socket = UnixListener::bind(root.join("scope")).map_err(|_| BAD)?;
+        socket.set_nonblocking(true).map_err(|_| BAD)?;
         Ok(Self {
             socket,
             peer: None,
@@ -58,6 +61,20 @@ impl<'a> Bridge<'a> {
             .and_then(|s| s.strip_prefix("mcp__gex__"))
             .filter(|s| TOOLS.contains(s))
             .ok_or(BAD)?;
+        let (_, answer) = self.deliver(name, &event["args"], cancel, deadline)?;
+        Ok(sha256(answer.to_string().as_bytes()))
+    }
+
+    pub(crate) fn deliver(
+        &mut self,
+        name: &str,
+        args: &Value,
+        cancel: &AtomicBool,
+        deadline: Instant,
+    ) -> Result<(Value, Value)> {
+        if !TOOLS.contains(&name) {
+            return Err(BAD);
+        }
         let until = deadline.min(Instant::now() + Duration::from_secs(3));
         while self.peer.is_none() {
             if cancel.load(Ordering::Relaxed) {
@@ -88,12 +105,12 @@ impl<'a> Bridge<'a> {
             return Err(BAD);
         }
         let call = decode(&buf)?;
-        if call["name"] != name || call["args"] != event["args"] || call["request"].is_null() {
+        if call["name"] != name || call["args"] != *args || call["request"].is_null() {
             return Err(BAD);
         }
         let answer = (self.dispatch)(&call["request"], name, &call["args"])?;
         let wire = answer.to_string();
         writeln!(conn.get_mut(), "{wire}").map_err(|_| BAD)?;
-        Ok(sha256(wire.as_bytes()))
+        Ok((call["request"].clone(), answer))
     }
 }
