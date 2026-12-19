@@ -28,6 +28,22 @@ impl Attempt {
     pub fn input(&self) -> Checked<&str> {
         text(&self.body["input"])
     }
+    pub fn directions(&self) -> Option<Value> {
+        use gex_core::replies::{CURRENT, OTHER};
+        let review = &self.body["R2"];
+        if self.state != "ARBITRATION"
+            || !self.v2()
+            || !matches!(self.gate, 1 | 2)
+            || review["verdict"] != "ARBITRATION"
+            || review["reason"] != self.body["feedback"]
+            || text(&review["basis"]["version"]).is_err()
+        {
+            return None;
+        }
+        let current = text(&review["claim"]).ok()?;
+        let other = text(&review["alternative"]).ok()?;
+        (current.trim() != other.trim()).then(|| json!({(CURRENT):current,(OTHER):other}))
+    }
     pub fn v2(&self) -> bool {
         self.body["workflow"] == "v2"
     }

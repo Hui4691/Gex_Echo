@@ -7,6 +7,20 @@ fn space(c: char) -> bool {
     c.is_whitespace() || ('\x1c'..='\x1f').contains(&c)
 }
 
+pub const CURRENT: &str = "选择当前方案";
+pub const OTHER: &str = "选择另一方向";
+
+/// A direction never signs off a gate. Both entry points require the same
+/// exact command and an active pair from the host, never free-form feedback.
+pub fn direction(reply: &str) -> Option<&'static str> {
+    let message = reply.trim_matches(space);
+    match message.strip_suffix('。').unwrap_or(message) {
+        CURRENT => Some(CURRENT),
+        OTHER => Some(OTHER),
+        _ => None,
+    }
+}
+
 pub fn correction(reply: &str) -> Option<(u8, String)> {
     let target = reply
         .trim_matches(space)

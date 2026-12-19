@@ -6,6 +6,9 @@ mod batch;
 #[path = "pi_workflow/checkpoint.rs"]
 mod checkpoint;
 #[cfg(target_os = "linux")]
+#[path = "pi_workflow/choice.rs"]
+mod choice;
+#[cfg(target_os = "linux")]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     use gex_engine::Engine;
     use gex_knowledge::catalog::policy_versions;
@@ -100,8 +103,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         origin.clone(),
         "lab",
     )?;
+    let choice = env::var("TEST_CHOICE").ok();
+    let (choice_gate, reviews) = match choice.as_deref() {
+        Some("choice-one") => (1, 1),
+        Some("choice-pair") => (1, 2),
+        _ => (2, 4),
+    };
     let source = json!({"workflow":"v2","product_version":gex_engine::review_version(),"method_versions":policy_versions("v2")?,
-    "scope":"fixture","entries":{"row1":"访客提交预约，值班员需要避免重复占用。现在各窗口分别登记，无法及时看到彼此的占用情况。已有共享日历，可在确认前统一核对时段。"},"preferences":[],"media":[],"review_count":4,"library":{}});
+    "scope":"fixture","entries":{"row1":"访客提交预约，值班员需要避免重复占用。现在各窗口分别登记，无法及时看到彼此的占用情况。已有共享日历，可在确认前统一核对时段。"},"preferences":[],"media":[],"review_count":reviews,"library":{}});
     let status = flow.create("local", "example", "sample", "create", &source, now()?)?;
     let task = status["task_id"].as_str().ok_or("NO_TASK")?;
     let engine = Engine {
@@ -123,6 +132,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if sample == Some(gate) && (st["state"] == "HUMAN" || st["state"] != expected) {
                 println!("isolated gate result {}", st["state"]);
                 return Ok(());
+            }
+            if gate == choice_gate
+                && expected == "HUMAN"
+                && let Some(mode) = choice.as_deref()
+            {
+                assert!(!recovery && sample.is_none() && legacy.is_none());
+                return choice::verify(&engine, task, &st, &profile, mode);
             }
             if gate == 2 && expected == "HUMAN" && env::var_os("TEST_SCOPE_RETRY").is_some() {
                 assert!(!recovery && sample.is_none() && legacy.is_none());

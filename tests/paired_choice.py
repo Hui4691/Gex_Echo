@@ -1,0 +1,133 @@
+"""Owner selection, deliberate breach and repair, using only synthetic responses."""
+from contextlib import ExitStack
+from copy import deepcopy
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+from uuid import uuid4
+
+from paired_board import attach
+from paired_cli import deployment, inspect_request
+from test_rust_board import Watcher
+from test_rust_compat import RUST
+from trial_choice import ALT, CLAIM, FINAL
+
+
+def configure(servers):
+    worker, reviewer = servers["worker"], servers["reviewer"]
+    w, r = worker.answers, reviewer.answers
+    arb = dict(verdict="ARBITRATION", claim=CLAIM, alternative=ALT,
+               source="row1", quote="已有共享日历",
+               tradeoff="仅提交时检查会延迟告知冲突，提前预查需多读一次。",
+               counterexample="两个窗口先后选择同一时段。", switch_when="重复尝试成本高时增加预查。")
+    # The first redraft still omits the selected check. R2 must cite the
+    # owner's actual selection, not the alternative it proposed earlier.
+    missed = deepcopy(w[1])
+    fixed = deepcopy(w[1])
+    for draft, step in [(missed, CLAIM), (fixed, ALT)]:
+        files = draft["candidate"]["files"]
+        assert CLAIM in files["sequence.md"]
+        files["sequence.md"] = files["sequence.md"].replace(CLAIM, step + FINAL)
+    worker.answers = [w[0], w[1], missed, fixed]
+    issue = dict(base="T1", source="answer/1", quote=ALT, failure="已占用的时段到提交时才提示冲突，选择时没有预查")
+    revise = dict(verdict="REVISE", findings=[issue])
+    plan = deepcopy(r[2])
+    plan["plan"][0]["step"] = "选择已占用时段，再提交"
+    plan["plan"][0]["expected"] = "选择时预查，提交时再次核对并保留首单"
+    reviewer.answers = [*r[:3], arb, plan, revise, plan, deepcopy(r[3])]
+
+    def inspect(role, index, request):
+        prior = 1 if role == "worker" else 2
+        inspect_request(role, index if index < prior else prior + index % prior, request)
+        if index < 2 * prior:
+            return
+        texts = [v["text"] for m in request["input"] if m.get("role") == "user"
+                 for v in m["content"] if v["type"] == "input_text"]
+        payload = json.loads(texts[-1])
+        answer, = payload["clarifications"]
+        assert ALT in answer["answer"] and CLAIM not in answer["answer"]
+        if payload["phase"] == "R1":
+            assert "两个窗口先后选择" not in texts[-1] and CLAIM not in texts[-1]
+        if payload["phase"] != "R2":
+            return
+        assert payload["plan"] == plan["plan"]
+        seq = payload["candidate"]["files"]["sequence.md"]
+        if index == 5:
+            assert CLAIM in seq and ALT not in seq
+        else:
+            assert index == 7 and ALT in seq and CLAIM not in seq
+            (key, finding), = payload["findings"].items()
+            assert "answer/1" in finding and ALT in finding
+            reviewer.answers[index]["rechecks"] = {
+                key: dict(observation="T1", actual="预查有提示，提交复核后仅首单生效")}
+
+    worker.inspect = reviewer.inspect = inspect
+
+
+def exercise(board):
+    with ExitStack() as stack:
+        if board:
+            w = Watcher()
+            stack.callback(w.doCleanups)
+            w.setUp()
+            _, counts = attach(w, 4, stack, configure)
+            w.save()
+            first = w.wait()
+            assert first["state"] == "HUMAN" and first["gate"] == 1
+            w.comment("通过")
+            w.cli()
+            st = w.wait()
+        else:
+            root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+            _, _, _, env, project, need, servers, _, _ = deployment(root, stack, 4)
+            configure(servers)
+
+            def counts():
+                assert not any(s.errors for s in servers.values())
+                return tuple(len(s.calls) for s in servers.values())
+
+            def invoke(*args, error=None):
+                result = subprocess.run([RUST, "--project", project, *args],
+                                        cwd=root, env=env, capture_output=True, text=True, timeout=120)
+                if error:
+                    assert result.returncode and result.stderr.strip() == error, result.stderr
+                else:
+                    assert result.returncode == 0, result.stderr
+                    return result.stdout
+
+            invoke("init", "--reviews", "4")
+            invoke("new", need)
+            first = json.loads(invoke("run"))
+            assert first["state"] == "HUMAN" and first["gate"] == 1
+            st = json.loads(invoke("reply", first["card"], str(first["rev"]), "通过"))
+        assert (st["state"], st["gate"], counts()) == ("ARBITRATION", 2, (2, 4)), str(st)[:400]
+        assert st["directions"] == {"选择当前方案": CLAIM, "选择另一方向": ALT}
+        if board:
+            assert "选择另一方向" in w.state["comments"][-1]["content"]
+            old = next(reversed(w.state["sent"].values()))
+            w.comment("选择另一方向", author_id=str(uuid4()))
+            w.comment("通过")
+            assert w.cli() == st and counts() == (2, 4)
+            w.comment("选择另一方向")
+            assert w.cli()["state"] == "WORK"
+            final = w.wait()
+            w.comment("通过", parent_id=old)
+            assert w.cli() == final
+        else:
+            reply = ("reply", st["card"], str(st["rev"]))
+            invoke(*reply, "通过", error="BAD_ACTION")
+            assert json.loads(invoke("status")) == st and counts() == (2, 4)
+            final = json.loads(invoke(*reply, "选择另一方向"))
+            invoke(*reply, "选择当前方案", error="STALE")
+            assert json.loads(invoke("status")) == final
+        assert (final["state"], final["gate"], counts()) == ("HUMAN", 2, (4, 8)), str(final)[:400]
+        assert final["generation"] == st["generation"] + 2 and "directions" not in final
+        print("PASS arbitration repair", "board" if board else "local", counts(), flush=True)
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise SystemExit("Assertions required")
+    exercise(False)
+    exercise(True)

@@ -181,6 +181,11 @@ impl Workflow {
         }
         if let Some((_, required, trial)) = self.path(task)? {
             result["workflow"] = json!("v2");
+            if state == "ARBITRATION"
+                && let Some(options) = a.directions()
+            {
+                result["directions"] = options;
+            }
             result["review_count"] = json!(required.count());
             result["trial_g2"] = json!(trial);
             result["review_gates"] = json!([]);

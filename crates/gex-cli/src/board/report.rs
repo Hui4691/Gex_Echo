@@ -117,6 +117,18 @@ fn approval(st: &Value, lines: &mut Vec<String>) -> Result<()> {
     }
     Ok(())
 }
+// A masked URL or changed character must never be selected sight unseen.
+pub(super) fn show_directions(st: &Value) -> bool {
+    use gex_core::replies::{CURRENT, OTHER};
+    st["state"] == "ARBITRATION"
+        && st["workflow"] == "v2"
+        && matches!(st["gate"].as_u64(), Some(1 | 2))
+        && [CURRENT, OTHER].into_iter().all(|key| {
+            st["directions"][key]
+                .as_str()
+                .is_some_and(|s| !s.is_empty() && clean(s) == s)
+        })
+}
 pub fn render(st: &Value) -> Result<String> {
     let state = text(&st["state"])?;
     let gate = number(&st["gate"])?;
@@ -163,10 +175,18 @@ pub fn render(st: &Value) -> Result<String> {
             clean(text(&st["question"])?),
             "直接回复本条通知补充，或在本卡评论「补充：具体内容」。".into(),
         ]),
-        "ARBITRATION" => lines.extend([
-            clean(text(&st["feedback"])?),
-            "请回复「调整范围：具体说明」或「终止：原因」。".into(),
-        ]),
+        "ARBITRATION" => {
+            if show_directions(st) {
+                use gex_core::replies::{CURRENT, OTHER};
+                lines.extend(text(&st["feedback"])?.lines().map(clean));
+                lines.push(format!(
+                    "回复「{CURRENT}」或「{OTHER}」，本关将按选定方向重新起草并独立验收。"
+                ));
+            } else {
+                lines.push(clean(text(&st["feedback"])?));
+            }
+            lines.push("可回复「调整范围：具体说明」或「终止：原因」。".into());
+        }
         "TRIAL_ENDED" => lines.push("两关试验已结束。".into()),
         "CANCELLED" => lines.push("本单已停止处理。".into()),
         "BLOCKED_RUNTIME" if progress::review_pause(st).is_some() => {

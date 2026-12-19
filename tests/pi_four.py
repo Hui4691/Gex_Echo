@@ -77,9 +77,11 @@ def scoped_reviews(root, answers):
     return answers[:3] + [invalid, revision, answers[2], answers[3]]
 
 
-def run(root, requests, recovery=False, legacy=None, scoped=False, disk=False, fast=False):
+def run(root, requests, recovery=False, legacy=None, scoped=False, disk=False, fast=False, choice=None):
     env = dict(HOME=str(root), PATH=f"{root}/bin:/usr/bin:/bin",
                TEST_PI=os.path.realpath(shutil.which("pi")))
+    if choice:
+        env["TEST_CHOICE"] = choice
     if fast:
         env["TEST_FAST"]="1"
     if scoped:
@@ -136,6 +138,12 @@ def run(root, requests, recovery=False, legacy=None, scoped=False, disk=False, f
             from paired_restart import verify_reader
             verify_reader(root,legacy,sink)
     print(p.stdout, p.stderr, len(requests), flush=True)
+    if choice:
+        assert p.returncode == 0 and "verified arbitration " + choice in p.stdout
+        assert not (root / "bin/claude.called").exists()
+        expected = "2" if choice in ("choice-one", "choice-pair") else "3"
+        assert (root / "responses/codex").read_text().strip() == expected
+        return
     if scoped:
         assert p.returncode == 0 and "scoped revision verified" in p.stdout
         assert not (root / "bin/claude.called").exists()

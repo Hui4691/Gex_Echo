@@ -45,6 +45,7 @@ if [[ ${1:-all} != parity ]]; then
   PM_VERIFY_BROWSER=1 bash scripts/check-test-count 7 "$python" -B tests/paired_runtime.py
   if [[ ${1:-all} == runtime ]]; then exit 0; fi
   "$python" -B tests/paired_board.py
+  "$python" -B tests/paired_choice.py
 fi
 if [[ ${1:-all} != entry ]]; then
   touch "$archive/scratch-only"

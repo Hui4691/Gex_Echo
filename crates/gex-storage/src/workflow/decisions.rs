@@ -83,9 +83,19 @@ impl Workflow {
                 )?;
                 self.inspect_for_owner(task, &a)?;
                 let items = self.proposed(task)?;
-                let (action, picks, reason) =
+                let (action, picks, reason) = if let Some(key) = replies::direction(message) {
+                    let chosen = status["directions"][key]
+                        .as_str()
+                        .ok_or(Failure("BAD_ACTION"))?;
+                    (
+                        "CHANGE_SCOPE".to_owned(),
+                        vec![],
+                        format!("本人{key}「{chosen}」"),
+                    )
+                } else {
                     replies::parse(message, &items.keys().cloned().collect::<Vec<_>>())
-                        .map_err(Failure)?;
+                        .map_err(Failure)?
+                };
                 let mut choice = Choice {
                     action,
                     picks,
@@ -108,7 +118,7 @@ impl Workflow {
     fn inspect_for_owner(&self, task: &str, head: &Attempt) -> Checked<()> {
         let version = self.version(task)?;
         object(&self.db, &version)?;
-        if head.state == "ARBITRATION" {
+        if head.state == "ARBITRATION" && head.directions().is_none() {
             return Ok(());
         }
         for a in self.chain(task)? {

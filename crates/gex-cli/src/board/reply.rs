@@ -105,6 +105,11 @@ fn command(
             .then(|| reply("reply", message))
             .flatten();
     }
+    if replies::direction(message).is_some() {
+        return (state == "ARBITRATION" && super::report::show_directions(st))
+            .then(|| reply("reply", message))
+            .flatten();
+    }
     if state == "NEEDS_INPUT" {
         if let Some(s) = message
             .strip_prefix("补充")
@@ -199,4 +204,83 @@ pub fn pick(
         }
     }
     Ok(found.into_iter().min_by_key(|v| v.0).map(|(_, d)| d))
+}
+
+#[test]
+fn directions_need_a_current_choice_notice_and_never_answer_a_question() {
+    let mut st = serde_json::json!({"state":"ARBITRATION","workflow":"v2","gate":2,
+        "title":"预约","generation":2,"rev":9,"changes":{},"feedback":"两次未修复"});
+    for message in ["选择当前方案", "选择另一方向"] {
+        assert!(command(message, "ARBITRATION", true, &st, false).is_none());
+        assert!(!super::report::render(&st).unwrap().contains(message));
+    }
+    st["directions"] = serde_json::json!({"选择当前方案":"提交时检查。","选择另一方向":"选择时预查，提交时复核。"});
+    st["feedback"] =
+        serde_json::json!("当前方案　提交时检查。\n另一方向　选择时预查，提交时复核。");
+    let notice = super::report::render(&st).unwrap();
+    assert_eq!(local::describe(&st)["directions"], st["directions"]);
+    for message in ["选择当前方案", "选择另一方向"] {
+        assert!(notice.contains(message));
+        assert_eq!(
+            command(message, "ARBITRATION", true, &st, false)
+                .unwrap()
+                .command,
+            "reply"
+        );
+        for state in ["NEEDS_INPUT", "HUMAN", "WORK"] {
+            assert!(command(message, state, true, &st, false).is_none());
+        }
+    }
+    for message in [
+        "通过",
+        "选第二个",
+        "选择当前方案，直接通过",
+        "选择另一方向\n终止：改选",
+    ] {
+        assert!(command(message, "ARBITRATION", true, &st, false).is_none());
+    }
+    for message in [
+        "调整范围：统一在提交前核对",
+        "终止：暂不安排",
+        "更正G1：允许排队",
+    ] {
+        assert!(command(message, "ARBITRATION", true, &st, false).is_some());
+    }
+}
+
+#[test]
+fn only_the_owner_may_select_from_the_matching_notice() {
+    let owner = "11111111-1234-1234-1234-123456789abc";
+    let issue = "22222222-1234-1234-1234-123456789abc";
+    let spec = json!({"owner":owner,"project":"33333333-1234-1234-1234-123456789abc","workspace":"44444444-1234-1234-1234-123456789abc"});
+    let mc = Multica::new(&spec, PathBuf::new(), Arc::new(AtomicBool::new(false))).unwrap();
+    let root = json!({"id":"55555555-1234-1234-1234-123456789abc","issue_id":issue,"created_at":"2026-01-01T00:00:00Z"});
+    let answer = json!({"id":"66666666-1234-1234-1234-123456789abc","issue_id":issue,"author_type":"member","author_id":owner,
+     "type":"comment","revision":1,"created_at":"2026-01-01T00:00:01Z","updated_at":"2026-01-01T00:00:01Z",
+     "parent_id":root["id"],"content":"选择另一方向","attachments":[]});
+    let mut st = json!({"state":"ARBITRATION","workflow":"v2","gate":1,"generation":3,"rev":7,"title":"测试","feedback":"当前方案　提交时检查。\n另一方向　预查。","directions":{"选择当前方案":"提交时检查。","选择另一方向":"预查。"}});
+    let choose = |c: &Value, status: &Value| {
+        pick(std::slice::from_ref(c), &root, &mc, status, false).unwrap()
+    };
+    assert_eq!(choose(&answer, &st).unwrap().message, "选择另一方向");
+    for (field, value) in [
+        ("parent_id", json!(issue)),
+        ("author_id", json!(issue)),
+        ("revision", json!(2)),
+        ("author_type", json!("agent")),
+        ("parent_id", Value::Null),
+    ] {
+        let mut changed = answer.clone();
+        changed[field] = value;
+        assert!(choose(&changed, &st).is_none());
+    }
+    let mut loose = answer.clone();
+    loose["parent_id"] = Value::Null;
+    for (stamp, ok) in [("V3 R7", true), ("V2 R7", false), ("V3 R6", false)] {
+        loose["content"] = json!(format!("{stamp} 选择当前方案"));
+        assert_eq!(choose(&loose, &st).is_some(), ok);
+    }
+    st["directions"]["选择另一方向"] = json!("参考 https://example.org/");
+    assert!(choose(&answer, &st).is_none());
+    assert!(!super::report::render(&st).unwrap().contains("选择另一方向"));
 }

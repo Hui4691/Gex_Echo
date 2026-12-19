@@ -41,6 +41,9 @@ fn main() {
         .unwrap()
         .parse::<usize>()
         .unwrap();
+    if name == "codex" && dir.join("inspect-choice").is_file() {
+        fs::write(dir.join(format!("prompt-{i}")),bytes).unwrap();
+    }
     let body = fs::read_to_string(dir.join(format!("{name}-{i}"))).unwrap();
     fs::write(cursor, (i + 1).to_string()).unwrap();
     println!("{body}");

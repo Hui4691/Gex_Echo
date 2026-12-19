@@ -71,10 +71,12 @@ def verify_rounds(w, reviews, counts):
     return after
 
 
-def attach(w, reviews, stack):
+def attach(w, reviews, stack, configure=None):
     """Use only the checkout simulator for board traffic, never a user profile."""
     temp = stack.enter_context(tempfile.TemporaryDirectory())
     _, _, routes, env, _, need, servers, cfg, _ = deployment(Path(temp), stack, reviews)
+    if configure:
+        configure(servers)
     assert (w.fx.bin / "multica").is_file() and (
         w.home / ".local/bin/multica"
     ).is_file()

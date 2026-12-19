@@ -250,6 +250,7 @@ pub(crate) fn describe(st: &Value) -> Value {
         "title",
         "folder",
         "feedback",
+        "directions",
         "workflow",
         "disposition",
         "review_count",

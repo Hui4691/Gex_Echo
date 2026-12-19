@@ -206,7 +206,7 @@ for i, field in enumerate(("current", "feasibility"), 1):
         id=f"A{i}", base="T1", claim=claim, source="row1", quote=claim,
         kind="verified", step="核实需求出处", expected="有明确依据", actual="本人原文确认",
     ))
-if sys.argv[1:] in (["fast"], ["four"], ["recover-four"], ["cutover2"], ["cutover3"], ["archive4"], ["scope-retry"], ["disk2"], ["disk3"], ["disk4"]):
+if sys.argv[1:] in (["choice-current"], ["choice-other"], ["choice-one"], ["choice-pair"], ["fast"], ["four"], ["recover-four"], ["cutover2"], ["cutover3"], ["archive4"], ["scope-retry"], ["disk2"], ["disk3"], ["disk4"]):
     import pi_four
 
     tools, reqs, wire = False, [], []
@@ -214,7 +214,12 @@ if sys.argv[1:] in (["fast"], ["four"], ["recover-four"], ["cutover2"], ["cutove
     recovery=sys.argv[1]=="recover-four"
     if recovery:
         answers=answers[:4]+answers[2:4]+answers[4:5]+answers[4:6]+answers[5:]
-    if sys.argv[1] == "scope-retry":
+    if sys.argv[1].startswith("choice-"):
+        import trial_choice
+        answers = trial_choice.prepare(Path(tmpdir.name), answers, sys.argv[1])
+        pi_four.run(Path(tmpdir.name), reqs, choice=sys.argv[1])
+        trial_choice.verify(Path(tmpdir.name), reqs, sys.argv[1])
+    elif sys.argv[1] == "scope-retry":
         answers = pi_four.scoped_reviews(Path(tmpdir.name), answers)
         pi_four.run(Path(tmpdir.name), reqs, scoped=True)
     elif sys.argv[1][-1].isdigit():
