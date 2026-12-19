@@ -11,11 +11,48 @@ from shadow_fixture import shadow_answers
 from test_rust_compat import RUST
 
 
-def exercise():
+def extra_rules(work, review):
+    for key, behavior, test in (
+        ("B2", "显示改期指引。", "冲突后可查看改期说明。"),
+        ("B3", "保留原提示。", "首次提示仍有冲突说明。"),
+    ):
+        work["candidate"]["rules"].append(dict(id=key, source="row1", behavior=behavior, test=test))
+        quote = f"[{key}] " + behavior
+        work["candidate"]["files"]["scope.md"] += "\n" + quote
+        review["observations"][0]["evidence"].append(dict(rule=key, file="scope.md", quote=quote))
+
+
+def check_branches(family):
+    def child(key, rule, deps, result):
+        return dict(id=key, rules=[rule], requires=deps, track="standard", independent=True,
+                    result=result, owner="访客", success=result + "可验证")
+
+    rows = [child("a", "B1", [], "提示冲突"), child("b", "B2", ["a"], "改选时段"),
+            child("c", "B3", [], "保留说明")]
+    offer = family("offer", data=rows)
+    group = family("split", offer["binding"]["parent"]["candidate"], offer["id"], "request-1", data=rows)
+    original = family("list")
+    assert group["selection"] == original["selection"]
+    for key, scope, outside in (("B1", {"a","b"}, {"c"}), ("B2", {"b"}, {"a","c"}), ("B3", {"c"}, {"a","b"})):
+        impact = family("impact", key)
+        assert impact["state"] == "PREVIEW" and not impact["expanded"]
+        assert set(impact["affected"]) == scope and set(impact["outside"]) == outside
+        assert set(impact["conservative"]) == {"a","b","c"}
+        assert impact["handoffs"] == ([] if key == "B3" else [{"from":"a","to":"b","gates":[2,4]}])
+        if key == "B1":
+            row = impact["affected"]["b"]
+            assert row["basis"] == "handoff" and row["via"] == ["a"]
+        assert family("impact", key) == impact
+    assert family("list") == original
+
+
+def exercise(branches=False):
     with ExitStack() as stack:
         root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
         home, _, _, env, project, _, servers, _, _ = deployment(root, stack, 4)
         need, w, r = shadow_answers(False)
+        if branches:
+            extra_rules(w[0], r[1])
         servers["worker"].answers = w
         servers["reviewer"].answers = r
         (home / "AGENTS.md").write_text("NEVER_SEND_07")
@@ -35,12 +72,19 @@ def exercise():
         cli("new", need)
         st = cli("run")
         assert st["state"] == "HUMAN" and st["gate"] == 1
-        worker, reviewer, start = prepare(servers)
         card = st["card"]
 
         def family(*args, **kw):
             return cli("family", card, *args, **kw)
 
+        if branches:
+            check_branches(family)
+            worker, reviewer = servers["worker"], servers["reviewer"]
+            assert len(worker.calls) == 1 and len(reviewer.calls) == 2
+            assert not worker.errors and not reviewer.errors
+            print("PASS three parent rules, directed impact, unaffected sibling and unchanged approvals", flush=True)
+            return
+        worker, reviewer, start = prepare(servers)
         current = r[1]["analysis"]
         rule = w[0]["candidate"]["rules"][0]
         first = dict(id="from", rules=["B1"], requires=[], track="standard", independent=True,
@@ -60,6 +104,13 @@ def exercise():
         family("split", candidate, offer["id"], "request1", data=rows[:-1], error="CONFLICT")
         assert group["selection"] == family("list")["selection"]
         print("PASS explicit owner split at signed G1", flush=True)
+
+        family("impact","missing",error="UNKNOWN_CONTENT")
+        before = family("impact","B1")
+        assert before == family("impact","B1") and before["state"] == "PREVIEW"
+        assert set(before["affected"]) == {"from","to","partial"} and not before["expanded"]
+        assert before["handoffs"] == [{"from":"from","to":"to","gates":[2,4]}]
+        assert before["rule"]["version"] == candidate and not before["parent"]["existing_seal"]
 
         def step(key, gate):
             current = family("run", key)
@@ -129,10 +180,22 @@ def exercise():
         assert signed == family("confirm", view["receipt"], "finish")
         assert len(reviewer.calls) == start+31 and len(worker.calls) == 11
         assert not reviewer.errors and not worker.errors
+        after = family("impact","B1")
+        assert after["binding"] != before["binding"] and after == family("impact","B1")
+        assert after["parent"]["existing_seal"] == signed["seal"]
+        assert {"B1","P1","S1"}.issubset(after["affected"]["from"]["linked_items"]),after["affected"]["from"]
+        assert "linked_items" not in after["affected"]["partial"]
+        assert all(row["action"]=="review_revision_keep_archive" and len(row["chain"])==4
+                   for row in after["affected"].values())
+        assert cli("status")["family"]["seal"] == signed["seal"] and path.read_bytes() == original
+        assert len(reviewer.calls) == start+31 and len(worker.calls) == 11
+        print("PASS signed parent rule preview, local G1 isolation and archived seal",flush=True)
         cli("new","另一张合成单")
+        family("impact","B1",error="WRONG_CARD")
         family("issues",error="WRONG_CARD")
         print("PASS CLI family review, tamper rejection, signature and next intake",flush=True)
 
 
 if __name__ == "__main__":
     exercise()
+    exercise(branches=True)

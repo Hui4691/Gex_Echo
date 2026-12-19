@@ -3,6 +3,7 @@
 use super::*;
 use portfolio::family;
 mod approval;
+mod impact;
 pub(super) mod issues;
 
 impl Workflow {

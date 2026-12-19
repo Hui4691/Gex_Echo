@@ -193,6 +193,19 @@ pub(super) fn verify(
         flow.confirm_family("local", root, "bad", &receipts[0], now)
             .is_err()
     );
+    let preview = flow.family_impact("local", root, "B1")?;
+    assert!(preview["parent"]["existing_seal"].is_null());
+    assert!(flow.family_impact("other", root, "B1").is_err());
+    assert!(
+        flow.confirm_family(
+            "local",
+            root,
+            "wrong",
+            preview["binding"].as_str().unwrap(),
+            now
+        )
+        .is_err()
+    );
     let signed = flow.confirm_family("local", root, "done", key, now)?;
     assert_eq!(signed["state"], "CLOSED");
     assert_eq!(
@@ -203,6 +216,11 @@ pub(super) fn verify(
         flow.confirm_family("local", root, "again", key, now)
             .is_err()
     );
+    let full = flow.family_impact("local", root, "B1")?;
+    assert_ne!(full["binding"], preview["binding"]);
+    assert_eq!(full["parent"]["existing_seal"], signed["seal"]);
+    assert_eq!(full["affected"]["to"]["earliest"], 1);
+    assert!(full["affected"]["partial"].get("linked_items").is_none());
     let st = flow.status("local", root)?;
     assert_eq!(st["family"]["seal"], signed["seal"]);
     assert_eq!(st["action"], "READ_FAMILY_DELIVERY");
@@ -254,6 +272,7 @@ pub(super) fn verify(
             .is_err()
     );
     assert!(reopened.family_manifest("local", root).is_err());
+    assert!(reopened.family_impact("local", root, "B1").is_err());
     assert!(reopened.family_issues("local", root).is_err());
     Ok(())
 }
