@@ -43,7 +43,7 @@ fn schema(name: &str, phase: &str) -> Value {
     let description = match name {
         "read_skill" => "id 必须为 installed:技能名，L1 查条件，L2 取原文与引用。",
         "read_source" => {
-            "目录用 id。代码及 Wiki 命中用 id + start + end（含首尾，最多80行）。唯一短代码文件可单项 {code:文件名} 直读。"
+            "目录或本次已搜到的短代码单项用 id。其他代码和 Wiki 用 id + start + end（含首尾，最多80行）。唯一短代码可用 {code:文件名} 直读。"
         }
         "submit_gate" => {
             "只暂存当前阶段候选。evidence_refs 仅用本阶段有内容的 evidence_ref，最终原样返回 receipt 对象。"

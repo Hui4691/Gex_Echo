@@ -214,7 +214,12 @@ pub(super) fn short_code(docs: &Archive, term: &Value, purpose: &str) -> Result<
         return Err(DENY);
     };
     let id = text(&hit["id"])?;
-    let body = text(&docs.get(id).ok_or(DENY)?["body"])?;
+    short_range(docs, id)
+}
+
+pub(super) fn short_range(docs: &Archive, id: &str) -> Result<Value> {
+    let doc = docs.get(id).filter(|d| d["kind"] == "code").ok_or(DENY)?;
+    let body = text(&doc["body"])?;
     if body.len() > 1024 || body.lines().count() > 80 {
         return Err(DENY);
     }

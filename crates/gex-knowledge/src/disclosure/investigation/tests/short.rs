@@ -76,3 +76,47 @@ fn short_code_cannot_bypass_seen_scope_or_budget() {
     assert!(q.originals().is_empty());
     assert_eq!(q.receipts.last().unwrap()["bytes"], 0);
 }
+
+#[test]
+fn short_code_id_requires_this_sessions_delivered_search_hit() -> Result<()> {
+    let mut first = scope("R1");
+    let mut second = scope("R2");
+    let mut docs = fixture();
+    docs.insert(
+        "C4".into(),
+        doc("code", &format!("long_source{}", "x".repeat(1024))),
+    );
+    docs.insert(
+        "C5".into(),
+        doc("code", &format!("many_lines{}", "\nx".repeat(80))),
+    );
+    docs.insert("K1".into(), doc("wiki", "wiki_only"));
+    for s in [&mut first, &mut second] {
+        s.research.as_mut().unwrap().test_docs(docs.clone());
+    }
+    let mut r = Inquiry::new(&mut first, "first")?;
+    let mut other = Inquiry::new(&mut second, "second")?;
+    let read = |id: &str| json!({"purpose":"核对","items":[{"id":id}]});
+    let search = json!({"purpose":"查找","queries":["/booking","long_source","many_lines"]});
+    assert_eq!(r.read("read_source", &read("C1")), Err(DENY));
+    r.spent = lookup::BYTES;
+    assert_eq!(r.read("search_code", &search)?["outcome"], "LIMIT");
+    r.spent = 0;
+    assert_eq!(r.read("read_source", &read("C1")), Err(DENY));
+    let result = r.read("search_code", &search)?;
+    assert_eq!(result["hits"].as_array().unwrap().len(), 4);
+    assert_eq!(other.read("read_source", &read("C1")), Err(DENY));
+    for id in ["C3", "C4", "C5", "K1", "missing"] {
+        assert_eq!(r.read("read_source", &read(id)), Err(DENY));
+    }
+    let full = r.read("read_source", &read("C1"))?;
+    let hit = &full["hits"][0];
+    assert_eq!(hit["text"], "/booking\na\nb\nc");
+    assert_eq!(hit["start"], 1);
+    assert_eq!(hit["end"], 4);
+    assert_eq!(r.originals()[0]["receipt"], full["evidence_ref"]);
+    assert_eq!(r.read("read_source", &read("C1"))?["outcome"], "NO_NEW");
+    r.revoke();
+    assert_eq!(r.read("read_source", &read("C2")), Err(STALE));
+    Ok(())
+}

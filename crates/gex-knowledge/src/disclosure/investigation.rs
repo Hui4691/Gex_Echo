@@ -55,6 +55,7 @@ pub struct Inquiry<'a> {
     cursors: BTreeMap<String, (String, [usize; 5], Instant)>,
     seen: Set,
     misses: BTreeMap<String, u8>,
+    disclosed_code: Set,
     pub receipts: Vec<Value>,
     spent: usize,
     calls: usize,
@@ -88,6 +89,7 @@ impl<'a> Inquiry<'a> {
             binding,
             cursors: BTreeMap::new(),
             seen: Set::new(),
+            disclosed_code: Set::new(),
             misses: BTreeMap::new(),
             receipts: vec![],
             spent: 0,
@@ -230,6 +232,13 @@ impl<'a> Inquiry<'a> {
                         }
                     } else if fields(item, &["id", "start", "end"]) {
                         sources::read_lines(docs, item, purpose, id, &mut covered, &mut out)?;
+                    } else if items.len() == 1
+                        && fields(item, &["id"])
+                        && self.disclosed_code.contains(id)
+                        && !self.scope.index.iter().any(|r| r.id == id)
+                    {
+                        let row = sources::short_range(docs, id)?;
+                        sources::read_lines(docs, &row, purpose, id, &mut covered, &mut out)?;
                     } else if fields(item, &["id"]) {
                         let mut next = Some(id);
                         while let Some(key) = next {
@@ -373,6 +382,13 @@ impl<'a> Inquiry<'a> {
                     self.scope.originals.push(hit);
                 }
             }
+        } else if name == "search_code" {
+            // Only IDs actually delivered on this connection, never a
+            // lookahead hit, over-budget page or directory entry.
+            self.disclosed_code.extend(
+                hits.iter()
+                    .filter_map(|h| h["id"].as_str().map(str::to_owned)),
+            );
         }
         self.receipts.push(row);
         Ok(out)
