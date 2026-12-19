@@ -53,6 +53,7 @@ if [[ ${1:-all} != parity ]]; then
   git ls-files -z -- skills | tar --null -T - -cf - | tar -xf - -C "$archive"
   "$python" -B tests/paired_inquiry.py
   "$python" -B tests/paired_worker.py
+  "$python" -B tests/paired_clarify.py
 fi
 if [[ ${1:-all} != entry ]]; then
   touch "$archive/scratch-only"
