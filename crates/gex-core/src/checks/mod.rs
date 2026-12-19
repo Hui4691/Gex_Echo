@@ -279,6 +279,10 @@ pub fn plan(items: &Value, ctx: &Value) -> Result<Value> {
             )?;
             keys.push("counterexample");
         }
+        if ctx["assured"] == true && ctx["gate"] == 3 && item.get("case").is_some() {
+            ident(&item["case"])?;
+            keys.push("case");
+        }
         if item.get("hypothesis").is_some() {
             ensure(
                 ctx["assured"] == true

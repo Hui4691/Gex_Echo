@@ -6,21 +6,26 @@ const BAD: &str = "PREVIEW_UNAVAILABLE";
 const FAILED: &str = "INTERACTION_FAILED";
 const UNSAFE: &str = "OFFLINE_HTML_ONLY";
 
-static PATH: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?m)^ *(S[1-9]\d*) *[:：] *([a-z0-9@ -]+) *$").unwrap());
+static PATH: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?m)^ *(S[1-9]\d*) *[:：] *([a-z0-9@-]+(?:(?: +| *[,，] *)[a-z0-9@-]+)*) *$")
+        .unwrap()
+});
 fn routes(map: &str) -> Vec<(String, Vec<String>)> {
     PATH.captures_iter(map)
         .map(|m| {
             (
                 m[1].into(),
-                m[2].split_whitespace().map(str::to_string).collect(),
+                m[2].split([',', '，'])
+                    .flat_map(str::split_whitespace)
+                    .map(str::to_string)
+                    .collect(),
             )
         })
         .collect()
 }
 
 fn check_steps(steps: &[String], controls: &Controls) -> Result<()> {
-    ensure((1..=16).contains(&steps.len()), "CHECK_CONTROLS")?;
+    ensure(!steps.is_empty(), "CHECK_CONTROLS")?;
     for step in steps {
         let name = if let Some((verb, target)) = step.split_once('@') {
             ensure(
@@ -33,13 +38,21 @@ fn check_steps(steps: &[String], controls: &Controls) -> Result<()> {
         } else {
             step
         };
-        ensure(controls.labels.get(name) == Some(&1), "CHECK_CONTROLS")?;
+        // Template literals are only candidates. The browser checks the live DOM at every step.
+        ensure(
+            match controls.labels.get(name) {
+                Some(n) => *n == 1,
+                None => controls.templates.contains(name),
+            },
+            "CHECK_CONTROLS",
+        )?;
     }
     Ok(())
 }
 
 #[derive(Default)]
 struct Controls {
+    templates: BTreeSet<String>,
     ids: BTreeMap<String, usize>,
     labels: BTreeMap<String, usize>,
 }
@@ -58,6 +71,9 @@ fn inspect(page: &str) -> Result<Controls> {
     // Visible labels may say "Location". Keep navigation blocked in executable
     // text and event handlers, including decoded HTML character references.
     static LOCATION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\blocation\b").unwrap());
+    static TEMPLATE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"(?i:\sdata-pm)\s*=\s*(?:"([a-z0-9-]+)"|'([a-z0-9-]+)')"#).unwrap()
+    });
     let mut in_script = false;
     let mut emitter = DefaultEmitter::<()>::default();
     emitter.naively_switch_states(true);
@@ -71,10 +87,13 @@ fn inspect(page: &str) -> Result<Controls> {
                 continue;
             }
             Token::String(s) if in_script => {
-                ensure(
-                    !LOCATION.is_match(std::str::from_utf8(&s.value.0).map_err(|_| UNSAFE)?),
-                    UNSAFE,
-                )?;
+                let body = std::str::from_utf8(&s.value.0).map_err(|_| UNSAFE)?;
+                for m in TEMPLATE.captures_iter(body) {
+                    if let Some(name) = m.get(1).or_else(|| m.get(2)) {
+                        controls.templates.insert(name.as_str().to_owned());
+                    }
+                }
+                ensure(!LOCATION.is_match(body), UNSAFE)?;
                 continue;
             }
             _ => continue,
@@ -313,6 +332,24 @@ mod offline_tests {
             "S1: @q",
         ] {
             files["map.md"] = json!(bad);
+            assert!(actions(&files).is_err());
+        }
+    }
+
+    #[test]
+    fn dynamic_routes_keep_order_and_reject_empty_steps() {
+        let mut files = json!({"prototype.html":r#"<html><button data-pm="open"></button><script>let template='<button data-pm="retry">Retry</button>'</script></html>"#,"map.md":"S1: open, retry，open","controls.md":"controls"});
+        assert_eq!(actions(&files).unwrap(), ["S1:open", "S1:retry", "S1:open"]);
+        files["map.md"] = json!(format!("S1: {}", ["open"; 19].join(", ")));
+        assert_eq!(actions(&files).unwrap().len(), 19);
+        for bad in [
+            "open,,retry",
+            "open,",
+            ",open",
+            "open, missing",
+            "open, foo@retry",
+        ] {
+            files["map.md"] = json!(format!("S1: {bad}"));
             assert!(actions(&files).is_err());
         }
     }

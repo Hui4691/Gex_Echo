@@ -284,7 +284,7 @@ fn repair_reason(code: &str) -> String {
             "。map.md 每个场景一行，如 S1: fill@name submit。动作间用空格，点击直接写标记，样本放控件属性。"
         }
         "CHECK_CONTROLS" => {
-            "。每条路径 1–16 步，操作目标须在初始 HTML 声明唯一 data-pm，不能只由脚本动态生成。"
+            "。路径动作可用空格或逗号分隔。请在页面或脚本模板中声明 data-pm，操作时目标须唯一、可见且可用。"
         }
         "PAGE_ORDER" => {
             "。controls.md 按 map.md 的编号顺序逐页写二级标题，如 ## P1 访客入口。核对缺页、重号和顺序。"

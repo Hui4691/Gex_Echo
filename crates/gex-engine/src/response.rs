@@ -71,6 +71,23 @@ pub(super) fn correction(
                 "上次漏核工作稿中的限定条件。请独立复核并重交完整 JSON。若通过，有 counterexample 的计划首项需在对应 observation 中附 decision_quote，逐字引用 scope.md 的一整句决策正文（含标点，排除规则行）。analysis 也逐字引整句。对 qualifications 每条另写一项 additional_checks，逐字沿用 claim 和 kind，含 id、base、step、expected、actual、impact、verify。不成立则指出缺陷，不可直接通过。",
             ))
         }
+        "R2" if answer["verdict"] == "PASS"
+            && answer["additional_checks"]
+                .as_array()
+                .is_some_and(|checks| {
+                    checks.iter().any(|c| {
+                        c.get("base").is_some()
+                            && ["step", "expected", "actual"]
+                                .iter()
+                                .any(|k| text(&c[k]).is_err())
+                    })
+                }) =>
+        {
+            Some((
+                "MISSING_CONTENT",
+                "上次 additional_checks 缺少观察。按原计划独立核实每项，逐项给出 step、expected、actual，保留原有依据和其余必填字段，重交完整 JSON。actual 只写实际观察，不能用计划代替。证据不足时不得通过。",
+            ))
+        }
         "R2" if ctx["gate"] == 1
             && answer["verdict"] == "PASS"
             && answer["analysis"].is_object() =>
@@ -118,6 +135,16 @@ fn only_known_format_failures_can_be_corrected() {
         correction(&qualified, &pi, &incomplete).unwrap().0,
         "G1_ANALYSIS_EVIDENCE"
     );
+    qualified["gate"] = json!(3);
+    incomplete["additional_checks"][0]["base"] = json!("T2");
+    assert_eq!(
+        correction(&qualified, &pi, &incomplete).unwrap().0,
+        "MISSING_CONTENT"
+    );
+    for key in ["step", "expected", "actual"] {
+        incomplete["additional_checks"][0][key] = json!("observed");
+    }
+    assert!(correction(&qualified, &pi, &incomplete).is_none());
     r["gate"] = json!(2);
     assert!(correction(&r, &pi, &pass).is_none());
 }

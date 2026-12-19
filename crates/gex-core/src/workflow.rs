@@ -68,6 +68,12 @@ impl Reviews {
         (1..=4).contains(&gate) && gate.is_multiple_of(4 / self.count())
     }
     fn risk(value: &Value) -> Self {
+        if let Some(items) = value.as_array() {
+            return items.iter().map(Self::opinion).max().unwrap_or(Self::Each);
+        }
+        Self::opinion(value)
+    }
+    fn opinion(value: &Value) -> Self {
         if ["object", "behavior", "impact", "reason"]
             .iter()
             .all(|k| value[k].as_str().is_some_and(|v| !v.trim().is_empty()))
@@ -125,6 +131,9 @@ mod tests {
         body["R1"]["risk"]["reason"] = json!(" ");
         assert_eq!(Reviews::Final.required(1, &body), Reviews::Each);
         assert_eq!(Reviews::from_count(3), None);
+        assert_eq!(Reviews::risk(&json!([low, low])), Reviews::Final);
+        assert_eq!(Reviews::risk(&json!([low, {}])), Reviews::Each);
+        assert_eq!(Reviews::risk(&json!([])), Reviews::Each);
     }
     #[test]
     fn projections_do_not_disclose_the_draft_to_the_planner() {
