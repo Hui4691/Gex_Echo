@@ -6,6 +6,7 @@
 
 | 图 | 中文 | English |
 | --- | --- | --- |
+| G0 | [需求分流](routing.zh.png) | [Request routing](routing.en.png) |
 | 总图 | [产品设计与决策框架](system.zh.png) | [Framework overview](system.en.png) |
 | 1 | [渐进式披露](context.zh.png) | [Progressive disclosure](context.en.png) |
 | 2 | [独立验收](sequence.zh.png) | [Independent review](sequence.en.png) |
@@ -28,7 +29,7 @@
 
 The overview borrows the central workflow layout from Agent Autoloop. The icons, connections and labels illustrate Gex Echo's own behavior. Both languages share one drawing source and seeded Rough.js strokes. The committed PNGs render independently of Node and local fonts.
 
-从仓库根目录执行以下命令重建中英文各十张插图。依赖只安装到临时目录。字体使用本机 LXGW Bright Code GB 和 Comic Sans MS，其他机器会回退到已安装的楷体、Noto Sans CJK 或 DejaVu Sans。字体变化后请复核换行、箭头和边缘。字体文件不随仓库分发。
+从仓库根目录执行以下命令重建中英文各十一张插图。依赖只安装到临时目录。字体使用本机 LXGW Bright Code GB 和 Comic Sans MS，其他机器会回退到已安装的楷体、Noto Sans CJK 或 DejaVu Sans。字体变化后请复核换行、箭头和边缘。字体文件不随仓库分发。
 
 Run from the repository root. Dependencies are installed in a temporary directory. Use LXGW Bright Code GB and Comic Sans MS or installed fallbacks. With different fonts, inspect both languages for clipping and arrow clearance at reading width. No fonts are bundled.
 

@@ -25,6 +25,8 @@ A customer asks for a booking button. Two people can still reserve the same slot
 
 G0 uses the worker's and independent reviewer's first assessments to judge scope and risk. It adds no separate model call. Local projects and Multica use the standard four gates by default.
 
+![G0 routes local changes, standard requests and linked work. A veto sends fast work to G1.](docs/figures/routing.en.png)
+
 | Request | Route | Owner decision |
 | --- | --- | --- |
 | A local change with clear boundaries, such as a message that leaves permissions and state unchanged | Opt in to the fast path. F1 establishes scope and evidence. F2 delivers and independently checks the change. A review veto sends it to standard G1. | `final` asks at delivery. `both` also asks after F1. |

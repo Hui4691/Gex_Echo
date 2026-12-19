@@ -89,12 +89,12 @@ function monitor(x,y) {
 function curve(d,c) {paint(g.path(d,opts(c,undefined,2.5,.85)))}
 function cycle() {
   start(568)
-  title('01','一条需求，两个 Agent，谁来拍板？','Two agents. Who decides?')
+  title('01','标准四关，谁来拍板？','Standard route · Who decides?')
   const xs=[95,293,502,715,909]
   const nodes=[
     [folder,'需求','Request','终端或看板','CLI or board',peach],
-    [pad,'工作 Agent','Worker','设计与自检','Draft & check',mint],
-    [lens,'验收 Agent','Reviewer','独立找反例','Test the draft',sky],
+    [pad,'Codex CLI','Codex CLI','设计与自检','Draft & check',mint],
+    [lens,'Pi','Pi','先定计划再核稿','Plan, then test',sky],
     [person,'本人拍板','Owner','到确认点时','At checkpoints','#fff2bf'],
     [page,'交付包','Delivery','第四关签发','G4 signed',mint]
   ]
@@ -124,9 +124,9 @@ function cycle() {
 }
 function reviews() {
   start(517)
-  title('02','四关都做，哪几次需要我确认？','Four gates. When do I sign off?')
+  title('02','标准四关，哪几次需要我确认？','Standard route · When do I sign off?')
   const x=[272,465,655,852]
-  const captions=[[page,'需求分析','Discovery','问题与范围','Scope & flow'],[pad,'产品设计','Product design','规则与影响','Rules & impact'],[monitor,'交互设计','UX design','入口与原型','Entry & prototype'],[folder,'交付文件','Handoff','组装与复核','Build & verify']]
+  const captions=[[page,'需求分析','Discovery','问题与范围','Scope & flow'],[pad,'产品设计','Product design','功能与上下游','Features & flows'],[monitor,'交互设计','UX design','入口与原型','Entry & prototype'],[folder,'交付文件','Handoff','组装与复核','Build & verify']]
   x.forEach((v,i)=>{
     captions[i][0](v,128)
     label(v,198,captions[i][1],captions[i][2],24,ink,true)
@@ -184,7 +184,7 @@ function checkpoint() {
   start(815)
   title('03','一关之内，验收端何时能看稿？','When can the reviewer see the draft?')
   const xs=[106,365,635,888]
-  const actors=[['本人 / 入口','Owner / input',peach],['流程核心','Coordinator','#fff1bd'],['工作端 W','Worker W',mint],['验收端 R','Reviewer R',sky]]
+  const actors=[['本人 / 入口','Owner / input',peach],['Rust 宿主','Rust host','#fff1bd'],['Codex CLI','Codex CLI',mint],['Pi 验收','Pi review',sky]]
   xs.forEach((x,i)=>{
     box(x-94,90,188,54,actors[i][2])
     label(x,126,...actors[i].slice(0,2),23,ink,true)
@@ -197,11 +197,11 @@ function checkpoint() {
   msg(0,1,198,'提交需求','Submit brief')
   msg(1,2,252,'本关任务与依据','Brief & sources',teal)
   msg(2,1,307,'交稿、自检','Draft & checks',teal)
-  msg(1,3,367,'R1 · 仅给依据，隐藏本版稿件','R1 · Sources only, draft withheld',blue)
+  msg(1,3,367,'R1 · 需求与已批依据，隐藏本版稿件','R1 · Request and evidence, no draft',blue)
   msg(3,1,421,'交回检查计划','Return independent plan',blue)
   line([[462,460],[788,455]],gold,26)
   label(625,466,'锁定计划，再开放稿件','Lock plan before disclosure',22,ink,true)
-  msg(1,3,526,'R2 · 计划、冻结稿、验证证据','R2 · Plan, frozen draft & evidence',blue)
+  msg(1,3,526,'R2 · 新会话核对计划、冻结稿和证据','R2 · New session, plan, draft and evidence',blue)
   msg(3,1,580,'逐项结论与引文','Findings with citations',blue)
   msg(1,0,637,'合格后交给本人','Show if passed',rust)
   msg(0,1,696,'本人回复通过','Approve version',rust)
@@ -216,7 +216,7 @@ function recovery() {
   const rows=[
     ['业务前提不清','Missing fact','本人补充事实','Owner clarifies','同关新版本','New draft',sky,blue],
     ['验收不合格或退回','Rejected draft','工作端按原因修订','Worker revises','重新独立验收','Review again',mint,teal],
-    ['两轮修订仍有争议','Still disputed','本人调整范围或终止','Rescope or stop','重开本关或结单','Restart or cancel',peach,rust],
+    ['方案分歧需裁决','Design dispute','本人权衡代价与反例','Owner weighs options','按裁决处理','Act on decision',peach,rust],
     ['运行环境故障','Runtime failure','修复后回复「重试」','Repair, then retry','恢复暂停步骤','Resume step','#fff1bd',ink]
   ]
   ;[ ['遇到什么','Problem'],['谁来处理','Action'],['下一步','Outcome'] ].forEach((a,i)=>label([163,501,838][i],115,...a,22,ink,true))
@@ -263,13 +263,50 @@ function stack(x,y){
 function worker(x,y){ agent(x,y,false) }
 function reviewer(x,y){ agent(x,y,true) }
 
+function routing(){
+  start(488)
+  box(240,21,520,61,warm,ochre)
+  label(500,61,'G0 · 判断范围、风险与依赖','G0 · Assess scope, risk and dependencies',en?22:26,ink,true)
+  line([[500,85],[500,110],[174,110]],ink)
+  line([[500,110],[826,110]],ink)
+  const tracks=[
+    [174,teal,mint,'局部小改 · 可选','Local · opt in',[
+      ['F1 · 核对改动范围','F1 · Confirm scope'],
+      ['F2 · 交付与验收','F2 · Deliver and verify'],
+      ['可只确认交付','Sign off at delivery'],
+      ['或两步都确认','or at both steps']]],
+    [500,blue,sky,'标准四关 · 默认','Standard · default',[
+      ['G1 · 查明真实需求','G1 · Discovery'],
+      ['G2 · 详细产品设计','G2 · Product design'],
+      ['G3 · 验证交互','G3 · Interaction tests'],
+      ['G4 · 规格与交付','G4 · Handoff']]],
+    [826,ochre,peach,'关联需求 · 本地终端','Linked · local CLI',[
+      ['总体 G1 后确认拆分','Split after parent G1'],
+      ['G2 后联验机制','Check links after G2'],
+      ['G4 后联验交付','Test handoffs after G4'],
+      ['确认整组业务结果','Approve overall outcome']]]
+  ]
+  for(const [x,color,bg,z,e,rows] of tracks){
+    arrow(x,110,x,145,color)
+    box(x-144,151,288,239,bg,color)
+    label(x,190,z,e,en?23:25,color,true)
+    line([[x-118,206],[x+118,206]],color,1.5)
+    rows.forEach(([a,b],i)=>label(x,243+41*i,a,b,en?20:22,ink))
+  }
+  line([[174,393],[174,446],[500,446]],rust)
+  arrow(500,446,500,397,rust)
+  label(336,431,'快速路径被否决','Fast path vetoed',20,rust,true)
+  label(729,451,'回到标准 G1 重新查证','Reassess at standard G1',22,rust,true)
+  save('routing')
+}
+
 function system(){
   start(992)
   line([[306,47],[693,45]],gold,33)
-  label(500,55,'一条需求  ·  终端或看板','One request  ·  CLI or board',28,ink,true)
+  label(500,55,'终端或 Multica  ·  标准流程','Standard · CLI or Multica',28,ink,true)
   arrow(500,79,500,110)
   box(217,119,566,455,warm)
-  label(500,162,'Gex Echo 主服务','Gex Echo coordinator',29,ink,true)
+  label(500,162,'Gex Echo · Rust 宿主','Gex Echo · Rust host',29,ink,true)
   const icons=[page,pad,monitor,folder]
   const gates=[['需求分析','Discovery'],['产品设计','Design'],['交互原型','UX'],['规格交付','Handoff']]
   gates.forEach(([z,e],i)=>{
@@ -279,17 +316,17 @@ function system(){
     if(i) arrow(x-86,218,x-49,218)
   })
   line([[243,300],[760,300]],ochre,1.5)
-  label(500,331,'四关共用两个 Agent，按需调用方法与工具','Two agents use tools and methods for each gate',en?20:21,ochre)
+  label(500,331,'按角色提供快照，按版本记录证据与签认','Role-based snapshots and versioned approvals',en?20:21,ochre)
   parts.push('<g transform="translate(0 110)">')
   worker(322,309)
   reviewer(678,309)
-  arrowRow(391,292,611,'自检后交稿','Submit draft',teal)
+  arrowRow(391,292,611,'锁定计划后核稿','After plan lock',teal)
   arrow(611,321,391,321,rust)
   label(500,350,'退回修改后复验','Revise & recheck',20,rust,true)
-  label(322,383,'工作 Agent','Worker',25,teal,true)
-  label(327,423,'依据已确认的规则设计','Build on prior work',20)
+  label(322,383,'Codex CLI','Codex CLI',25,teal,true)
+  label(327,423,'查证、设计与自检','Investigate and draft',20)
   mark(en?550:575,377,'2',blue)
-  label(en?675:686,384,'独立验收 Agent','Independent review',en?20:24,blue,true)
+  label(en?675:686,384,'Pi 独立验收','Pi review',en?20:24,blue,true)
   label(657,423,'先锁定检查计划，再看稿','Lock plan, then read',20)
   parts.push('</g>')
   badge(116,256,books,mint)
@@ -297,8 +334,8 @@ function system(){
   arrow(167,256,207,256,teal)
   label(116,353,'渐进式披露','Progressive',en?22:25,teal,true)
   if(en) label(116,382,'','disclosure',22,teal,true)
-  label(116,425,'先给目标与约束','Goals & rules first',en?18:20)
-  label(116,461,'有疑问再查原文','Read as needed',en?19:20)
+  label(116,425,'Wiki 与代码快照','Wiki and code',en?18:20)
+  label(116,461,'按需展开技能','Skills on demand',en?19:20)
   badge(897,256,stack,sky)
   mark(897,159,'3',blue)
   arrow(795,256,840,256,blue)
@@ -352,9 +389,9 @@ function at(x,y,draw,z,e,bg,c=ink){
 function context(){
   section('1','渐进式披露  ·  先看什么，再查什么？','Progressive disclosure  ·  What comes first?',teal,269)
   at(117,144,page,'目标与硬约束','Goal & constraints',mint)
-  at(378,144,books,'可读目录','Allowed sources',warm)
-  at(624,144,lens,'按问题补读','Targeted reading',sky)
-  at(875,144,folder,'原文与出处','Evidence & origin',mint)
+  at(378,144,books,'L0 · 授权目录','L0 · Index',warm)
+  at(624,144,lens,'L1 · 条件与例外','L1 · Conditions',sky)
+  at(875,144,folder,'L2 · 原文与引用','L2 · Full text',mint)
   arrowRow(178,144,316,'按角色','By role',teal)
   arrowRow(439,144,561,'看摘要','Summary',teal)
   arrowRow(688,144,814,'查依据','Verify',teal)
@@ -362,23 +399,23 @@ function context(){
 }
 function sequence(){
   section('2','独立验收  ·  候选稿何时可见？','Independent review  ·  When is the draft visible?',blue,320)
-  at(104,149,reviewer,'从需求找反例','Find edge cases',sky)
+  at(104,149,reviewer,'R1 · 独立找反例','R1 · Plan checks',sky)
   at(367,149,lock,'锁定检查计划','Lock the plan',warm)
   at(628,149,stack,'开放本版稿件','Reveal the draft',sky)
-  at(893,149,lens,'逐项核证据','Check evidence',mint)
+  at(893,149,lens,'R2 · 逐项核证','R2 · Verify',mint)
   arrow(166,150,301,150,blue)
   arrow(430,150,565,150,blue)
   arrow(691,150,829,150,blue)
   line([[45,280],[455,280]],gold,20)
-  label(251,287,'先独立定标准','Before seeing the draft',21,ink,true)
-  label(749,287,'退回修订或进入确认流程','Request changes or pass for sign-off',21,blue,true)
+  label(251,287,'原始需求与已批依据','Request and approved context',21,ink,true)
+  label(749,287,'新会话核稿，缺陷退回修订','New session to check the draft',21,blue,true)
   save('sequence')
 }
 function reuse(){
   section('3','跨关产物复用  ·  一份原件，多处引用','Reuse across gates  ·  One source, many uses',blue,318)
   const lanes=[
     ['需求范围 · 流程图','Scope & flow','PRD · 可编辑图源','PRD & editable diagrams'],
-    ['业务规则 · 场景','Rules & scenarios','业务规格 · 验收用例','Rules & acceptance tests'],
+    ['产品设计 · 场景','Design & scenarios','业务规格 · 验收用例','Rules & acceptance tests'],
     ['页面动作 · 原型','Actions & prototype','功能地图 · 原型','Map & prototype']
   ]
   lanes.forEach(([a,b,c,d],i)=>{
@@ -406,7 +443,7 @@ function memory(){
   label(701,113,'本单记忆  ·  全部有效决定','This task  ·  All approved decisions',en?21:24,teal,true)
   label(701,150,'后续关卡沿用','Carried into later gates',20)
   label(701,235,'项目记忆  ·  仅本人选中项','Project  ·  Explicit selections only',en?21:24,ochre,true)
-  label(701,272,'带来源和版本，可撤销','Versioned, traceable and revocable',20)
+  label(701,272,'保留来源和版本，变更时核对影响','Check dependencies on change',20)
   save('memory')
 }
 function learning(){
@@ -429,6 +466,7 @@ function learning(){
 
 for (en of [false,true]) {
   system()
+  routing()
   context()
   sequence()
   reuse()
