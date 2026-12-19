@@ -58,6 +58,64 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             cancel: &AtomicBool::new(false),
         },
     };
+    if env::args().nth(1).as_deref() == Some("two-stops") {
+        let mut preview = Shadow::with_policy(&engine, actor, &task, Policy::Both)?;
+        let first = preview.lab().pin().to_owned();
+        assert_eq!(preview.lab().state(), State::F1Confirmation);
+        assert_eq!(preview.run(), Err("CONFIRMATION_REQUIRED"));
+        assert!(preview.runs().is_empty());
+        let other = Shadow::start(&engine, actor, &task)?;
+        assert_eq!(
+            preview.simulate_confirmation(other.lab().pin(), "scope"),
+            Err("STALE")
+        );
+        assert_eq!(
+            preview.simulate_confirmation(&first, "scope")?,
+            State::F2Plan
+        );
+        assert_eq!(
+            preview.simulate_confirmation(&first, "scope"),
+            Err("NO_CONFIRMATION")
+        );
+        assert!(preview.runs().is_empty());
+        let state = preview.run()?;
+        let second = preview.lab().pin().to_owned();
+        match state {
+            State::F2Confirmation => {
+                assert_eq!(
+                    preview.simulate_confirmation(&first, "delivery"),
+                    Err("STALE")
+                );
+                assert_eq!(
+                    preview.simulate_confirmation(&second, " scope "),
+                    Err("STALE")
+                );
+                assert_eq!(
+                    preview.simulate_confirmation(&second, "delivery")?,
+                    State::Delivered
+                );
+            }
+            State::Standard(1) => assert_eq!(preview.lab().standard().count(), 4),
+            _ => return Err("unexpected fast outcome".into()),
+        }
+        assert_eq!(
+            preview.simulate_confirmation(&second, "again"),
+            Err("NO_CONFIRMATION")
+        );
+        assert_eq!(preview.run(), Err("STALE"));
+        let lab = preview.lab();
+        let replay = flow
+            .reviewed_fast_lab(actor, &task, Policy::Both)
+            .map_err(|e| e.code())?
+            .restore(lab.history(), lab.pin())?;
+        assert_eq!(replay.state(), lab.state());
+        assert_eq!(before, flow.status(actor, &task).map_err(|e| e.code())?);
+        println!(
+            "{}",
+            json!({"state":format!("{:?}",lab.state()),"events":lab.history().len(),"runs":preview.runs()})
+        );
+        return Ok(());
+    }
     if let Some(mode) = env::args().nth(1) {
         let current = || {
             let view = flow.status(actor, &task).map_err(|e| e.code())?;

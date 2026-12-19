@@ -34,7 +34,7 @@ def inspect_shadow(role, index, payload):
     assert "GOAL_SENTINEL" in repr(ctx["scope"]["goal"])
 
 
-def exercise(board, export=False, joint=False):
+def exercise(board, export=False, joint=False, two_stops=False, escalate=None):
     with ExitStack() as stack:
         def snapshot():
             with closing(sqlite3.connect((root / "shadow.sqlite").as_uri()+"?mode=ro", uri=True)) as conn:
@@ -45,7 +45,9 @@ def exercise(board, export=False, joint=False):
         if export:
             need, worker, reviewer, cases = export_answers()
         else:
-            need, worker, reviewer = shadow_answers(board)
+            if escalate is None:
+                escalate = board
+            need, worker, reviewer = shadow_answers(escalate)
         servers["worker"].answers = worker
         servers["reviewer"].answers = reviewer
         (home / "AGENTS.md").write_text("NEVER_SEND_07")
@@ -119,6 +121,22 @@ def exercise(board, export=False, joint=False):
             server.inspect = inspect
         binary = BIN / "examples/fast_shadow"
         initial = snapshot()
+        if two_stops:
+            result = json.loads(invoke(binary, "two-stops"))
+            assert result["state"] == ("Standard(1)" if escalate else "Delivered")
+            assert result["events"] == (6 if escalate else 7)
+            assert phases == ["R1", "W", "R2"] and bases[0] == bases[1] == bases[2]
+            assert [r["phase"] for r in result["runs"]] == phases
+            assert len({r["profile_sha256"] for r in result["runs"]}) == 3
+            assert snapshot() == initial
+            if board:
+                assert w.cli() == stop and w.state["sent"] == sent
+            else:
+                assert json.loads(local("status")) == stop
+            assert [len(s.calls) for s in servers.values()] == [2, 4]
+            assert all(not s.errors for s in servers.values())
+            print("PASS two stops", "board" if board else "local", result["state"], flush=True)
+            return
         result = json.loads(invoke(binary))
         assert result["state"] == ("Standard(1)" if board else "F2Confirmation"), result["state"]
         assert result["standard"] == 4 and result["events"] == 5
@@ -220,3 +238,6 @@ if __name__ == "__main__":
     exercise(False)
     exercise(True)
     exercise(False, export=True)
+    for board in (False, True):
+        for escalate in (False, True):
+            exercise(board, two_stops=True, escalate=escalate)

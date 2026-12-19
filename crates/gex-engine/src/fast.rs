@@ -13,6 +13,7 @@ const REVIEW: &str = "逐项核验计划、原始需求、范围及工作稿。�
 pub struct Shadow<'a> {
     actor: &'a str,
     source_pin: String,
+    policy: Policy,
     task: &'a str,
     lab: FastLab,
     engine: &'a Engine<'a>,
@@ -22,6 +23,16 @@ pub struct Shadow<'a> {
 }
 impl<'a> Shadow<'a> {
     pub fn start(engine: &'a Engine<'a>, actor: &'a str, task: &'a str) -> Result<Self> {
+        Self::with_policy(engine, actor, task, Policy::FinalOnly)
+    }
+
+    /// A preview cannot opt a project into a different confirmation policy.
+    pub fn with_policy(
+        engine: &'a Engine<'a>,
+        actor: &'a str,
+        task: &'a str,
+        policy: Policy,
+    ) -> Result<Self> {
         if !engine.client.isolated
             || engine.client.routes != engine.flow.routes()
             || engine.client.routes["transport"] != "paired-v1"
@@ -30,10 +41,11 @@ impl<'a> Shadow<'a> {
         }
         let lab = engine
             .flow
-            .reviewed_fast_lab(actor, task, Policy::FinalOnly)
+            .reviewed_fast_lab(actor, task, policy)
             .map_err(|e| e.code())?;
         Ok(Self {
             actor,
+            policy,
             source_pin: lab.pin().to_owned(),
             task,
             lab,
@@ -53,7 +65,7 @@ impl<'a> Shadow<'a> {
         let source = self
             .engine
             .flow
-            .reviewed_fast_lab(self.actor, self.task, Policy::FinalOnly)
+            .reviewed_fast_lab(self.actor, self.task, self.policy)
             .map_err(|e| e.code())?;
         if source.pin() != self.source_pin {
             return Err("STALE");
@@ -90,7 +102,25 @@ impl<'a> Shadow<'a> {
             &answer.text,
         )
     }
+    /// Simulate a distinct owner response against the current verified source.
+    /// Never treat a scope change, escalation or a stale reply as approval.
+    pub fn simulate_confirmation(&mut self, pin: &str, record: &str) -> Result<State> {
+        self.current()?;
+        if !matches!(
+            self.lab.state(),
+            State::F1Confirmation | State::F2Confirmation
+        ) {
+            return Err("NO_CONFIRMATION");
+        }
+        self.lab.owner(pin, record)?;
+        Ok(self.lab.state())
+    }
+
     pub fn run(&mut self) -> Result<State> {
+        if self.lab.state() == State::F1Confirmation {
+            self.current()?;
+            return Err("CONFIRMATION_REQUIRED");
+        }
         if std::mem::replace(&mut self.attempted, true) {
             return Err("STALE");
         }
