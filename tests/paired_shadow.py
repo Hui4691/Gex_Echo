@@ -34,7 +34,30 @@ def inspect_shadow(role, index, payload):
     assert "GOAL_SENTINEL" in repr(ctx["scope"]["goal"])
 
 
-def exercise(board, export=False, joint=False, two_stops=False, escalate=None, strict=False, intake=None, queue=False, native=False):
+def interrupted(invoke, binary, phases, snapshot):
+    baseline = snapshot()
+    previous = "start"
+    pins = set()
+    prior_runs = []
+    for index, phase in enumerate(("R1", "W", "R2")):
+        result = json.loads(invoke(binary, "resume-test", previous))
+        pin = result["pin"]
+        assert len(pin) == 64 and all(c in "0123456789abcdef" for c in pin)
+        assert pin not in pins
+        pins.add(pin)
+        runs = result["runs"]
+        assert runs[:-1] == prior_runs and runs[-1]["phase"] == phase
+        assert [proof["phase"] for proof in runs] == phases
+        assert len({r["run_id"] for r in runs}) == index + 1
+        if index < 2:
+            assert result["state"] == ("F2", "F2Review")[index]
+            assert result["events"] == index + 4
+        assert snapshot() == baseline
+        previous, prior_runs = pin, runs
+    return result
+
+
+def exercise(board, export=False, joint=False, two_stops=False, escalate=None, strict=False, intake=None, queue=False, native=False, resume=False):
     with ExitStack() as stack:
         def snapshot():
             with closing(sqlite3.connect((root / "shadow.sqlite").as_uri()+"?mode=ro", uri=True)) as conn:
@@ -221,7 +244,8 @@ def exercise(board, export=False, joint=False, two_stops=False, escalate=None, s
         binary = BIN / "examples/fast_shadow"
         initial = snapshot()
         if two_stops:
-            result = json.loads(invoke(binary, "two-stops"))
+            result = (interrupted(invoke, binary, phases, snapshot) if resume
+                      else json.loads(invoke(binary, "two-stops")))
             assert result["state"] == ("Standard(1)" if escalate else "Delivered")
             assert result["events"] == (6 if escalate else 7)
             assert phases == ["R1", "W", "R2"] and bases[0] == bases[1] == bases[2]
@@ -234,6 +258,8 @@ def exercise(board, export=False, joint=False, two_stops=False, escalate=None, s
                 assert json.loads(local("status")) == stop
             assert [len(s.calls) for s in servers.values()] == [2, 4]
             assert all(not s.errors for s in servers.values())
+            if resume:
+                print("PASS resumed", board, phases, result["state"], flush=True)
             print("PASS two stops", "board" if board else "local", result["state"], flush=True)
             return
         result = json.loads(invoke(binary))
@@ -378,3 +404,4 @@ if __name__ == "__main__":
         exercise(board, strict=True)
         for escalate in (False, True):
             exercise(board, two_stops=True, escalate=escalate)
+        exercise(board, two_stops=True, resume=True)

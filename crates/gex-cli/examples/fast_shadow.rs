@@ -70,6 +70,68 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         return Ok(());
     }
+    if env::args().nth(1).as_deref() == Some("resume-test") {
+        let expected = env::args().nth(2).ok_or("missing digest")?;
+        let fresh = |receipt: &str| -> Result<Shadow<'_>, &'static str> {
+            let mut trial = Shadow::with_policy(&engine, actor, &task, Policy::Both)?;
+            let pin = trial.lab().pin().to_owned();
+            trial.simulate_confirmation(&pin, receipt)?;
+            Ok(trial)
+        };
+        let mut trial = fresh("scope")?;
+        if expected != "start" {
+            assert!(expected.len() == 64 && expected.bytes().all(|c| c.is_ascii_hexdigit()));
+            let record: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(root.join(&expected))?)?;
+            assert!(fresh("other")?.resume(&record, &expected).is_err());
+            assert!(
+                Shadow::start(&engine, actor, &task)?
+                    .resume(&record, &expected)
+                    .is_err()
+            );
+            let mut wrong = record.clone();
+            wrong["answers"][0] = json!("{}");
+            assert!(fresh("scope")?.resume(&wrong, &expected).is_err());
+            let changed = gex_core::digest(&wrong)?;
+            assert!(matches!(
+                fresh("scope")?.resume(&wrong, &changed),
+                Err("UNBOUND_SOURCE")
+            ));
+            trial = trial.resume(&record, &expected)?;
+        }
+        let pin = match trial.step()? {
+            State::F2 | State::F2Review => {
+                use std::os::unix::fs::OpenOptionsExt;
+                let (checkpoint, digest) = trial.checkpoint()?;
+                let file = std::fs::OpenOptions::new()
+                    .create_new(true)
+                    .write(true)
+                    .mode(0o600)
+                    .open(root.join(&digest))?;
+                serde_json::to_writer(&file, &checkpoint)?;
+                file.sync_all()?;
+                digest
+            }
+            State::F2Confirmation => {
+                let pin = trial.lab().pin().to_owned();
+                trial.simulate_confirmation(&pin, "delivery")?;
+                assert!(trial.checkpoint().is_err());
+                trial.lab().pin().to_owned()
+            }
+            State::Standard(1) => {
+                assert_eq!(trial.lab().standard().count(), 4);
+                assert!(trial.checkpoint().is_err());
+                trial.lab().pin().to_owned()
+            }
+            _ => return Err("unexpected resume outcome".into()),
+        };
+        assert_eq!(before, flow.status(actor, &task).map_err(|e| e.code())?);
+        println!(
+            "{}",
+            json!({"pin":pin,"state":format!("{:?}",trial.lab().state()),"events":trial.lab().history().len(),"runs":trial.runs()})
+        );
+        return Ok(());
+    }
     if env::args().nth(1).as_deref() == Some("two-stops") {
         let mut preview = Shadow::with_policy(&engine, actor, &task, Policy::Both)?;
         let first = preview.lab().pin().to_owned();

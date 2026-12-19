@@ -20,6 +20,8 @@ pub struct Shadow<'a> {
     runs: Vec<Value>,
     ids: BTreeSet<String>,
     attempted: bool,
+    context: Value,
+    answers: Vec<String>,
 }
 impl<'a> Shadow<'a> {
     pub fn start(engine: &'a Engine<'a>, actor: &'a str, task: &'a str) -> Result<Self> {
@@ -53,6 +55,8 @@ impl<'a> Shadow<'a> {
             runs: vec![],
             ids: BTreeSet::new(),
             attempted: false,
+            context: Value::Null,
+            answers: vec![],
         })
     }
     pub fn lab(&self) -> &FastLab {
@@ -72,9 +76,14 @@ impl<'a> Shadow<'a> {
         }
         Ok(())
     }
-    fn invoke(&mut self, phase: &str, contract: &str, context: &Value) -> Result<Value> {
+    fn invoke(
+        &mut self,
+        phase: &str,
+        contract: &str,
+        saved: Option<(&Value, &str)>,
+    ) -> Result<Value> {
         self.current()?;
-        let payload = json!({"phase":phase,"step":"F2","contract":contract,"context":context});
+        let payload = json!({"phase":phase,"step":"F2","contract":contract,"context":self.context});
         let prompt = encode(&payload, Encoding::Prompt).map_err(|_| "INVALID_JSON")?;
         let prompt_hash = sha256(prompt.as_bytes());
         let binding = hash(&json!([
@@ -84,11 +93,17 @@ impl<'a> Shadow<'a> {
             self.lab.pin(),
             prompt_hash
         ]))?;
-        let answer =
-            self.engine
-                .client
-                .run(phase, &prompt, &binding, Duration::from_secs(90), &[])?;
-        self.runs.push(answer.evidence);
+        let (proof, raw) = if let Some((proof, raw)) = saved {
+            (proof.clone(), raw.to_owned())
+        } else {
+            let answer =
+                self.engine
+                    .client
+                    .run(phase, &prompt, &binding, Duration::from_secs(90), &[])?;
+            (answer.evidence, answer.text)
+        };
+        self.runs.push(proof);
+        self.answers.push(raw);
         self.current()?;
         let proof = self.runs.last_mut().ok_or("MISSING_RECEIPT")?;
         proof["meter"]["prompt_bytes"] = json!(prompt.len());
@@ -99,7 +114,7 @@ impl<'a> Shadow<'a> {
             phase,
             &binding,
             &prompt_hash,
-            &answer.text,
+            self.answers.last().ok_or("MISSING_RECEIPT")?,
         )
     }
     /// Simulate a distinct owner response against the current verified source.
@@ -116,7 +131,53 @@ impl<'a> Shadow<'a> {
         Ok(self.lab.state())
     }
 
+    /// Intermediate host-only record. Keep the expected digest separately.
+    /// Never accept a model-provided checkpoint or use it as owner approval.
+    pub fn checkpoint(&self) -> Result<(Value, String)> {
+        self.current()?;
+        if self.attempted || !matches!(self.lab.state(), State::F2 | State::F2Review) {
+            return Err("STALE");
+        }
+        let record = json!({"format":"fast-resume-v1","source":self.source_pin,
+            "head":self.lab.pin(),"runs":self.runs,"answers":self.answers});
+        let pin = hash(&record)?;
+        Ok((record, pin))
+    }
+
+    /// Start with a fresh projection and independently replay any F1 confirmation
+    /// first. Only verified completed phases may be skipped. No client calls here.
+    pub fn resume(mut self, record: &Value, expected: &str) -> Result<Self> {
+        if self.lab.state() != State::F2Plan
+            || self.attempted
+            || hash(record)? != expected
+            || record["source"] != self.source_pin
+        {
+            return Err("STALE");
+        }
+        let runs = record["runs"].as_array().ok_or("STALE")?;
+        let answers = record["answers"].as_array().ok_or("STALE")?;
+        if !(1..=2).contains(&runs.len()) || runs.len() != answers.len() {
+            return Err("STALE");
+        }
+        for (proof, raw) in runs.iter().zip(answers) {
+            self.advance(Some((proof, raw.as_str().ok_or("STALE")?)))?;
+        }
+        if self.checkpoint()?.0 != *record {
+            return Err("STALE");
+        }
+        Ok(self)
+    }
+
     pub fn run(&mut self) -> Result<State> {
+        loop {
+            match self.step()? {
+                State::F2 | State::F2Review => continue,
+                state => return Ok(state),
+            }
+        }
+    }
+
+    pub fn step(&mut self) -> Result<State> {
         if self.lab.state() == State::F1Confirmation {
             self.current()?;
             return Err("CONFIRMATION_REQUIRED");
@@ -124,39 +185,48 @@ impl<'a> Shadow<'a> {
         if std::mem::replace(&mut self.attempted, true) {
             return Err("STALE");
         }
-        let basis = self.lab.planning_basis()?;
-        let mut context = json!({"entries":basis["entries"],"scope":basis["scope"]});
+        self.advance(None)?;
+        let state = self.lab.state();
+        self.attempted = !matches!(state, State::F2 | State::F2Review);
+        Ok(state)
+    }
+
+    fn advance(&mut self, saved: Option<(&Value, &str)>) -> Result<()> {
         let pin = self.lab.pin().to_owned();
-        let plan = self.invoke("R1", PLAN, &context)?;
-        if plan.get("stop").is_some() {
-            self.lab.freeze_plan(&pin, &plan)?;
-            return Ok(self.lab.state());
+        match self.lab.state() {
+            State::F2Plan => {
+                let basis = self.lab.planning_basis()?;
+                self.context = json!({"entries":basis["entries"],"scope":basis["scope"]});
+                let plan = self.invoke("R1", PLAN, saved)?;
+                if plan.get("stop").is_some() {
+                    return self.lab.freeze_plan(&pin, &plan);
+                }
+                exact(&plan, &["plan"])?;
+                if !plan["plan"].is_array() {
+                    return Err("PLAN");
+                }
+                self.lab.freeze_plan(&pin, &plan["plan"])
+            }
+            State::F2 => {
+                let w = self.invoke("W", WORK, saved)?;
+                exact(&w, &["draft"])?;
+                self.lab.freeze_draft(&pin, &w["draft"])
+            }
+            State::F2Review => {
+                let basis = self.lab.review_basis()?;
+                self.context["plan"] = basis["plan"].clone();
+                self.context["draft"] = basis["draft"].clone();
+                let mut r = self.invoke("R2", REVIEW, saved)?;
+                let mut keys = vec!["verdict", "impact", "reason", "observations"];
+                if r.get("scope_changed").is_some() {
+                    keys.push("scope_changed")
+                }
+                exact(&r, &keys)?;
+                r["plan"] = basis["binding"].clone();
+                r["draft"] = json!(hash(&basis["draft"])?);
+                self.lab.submit_review(&pin, &r)
+            }
+            _ => Err("STALE"),
         }
-        exact(&plan, &["plan"])?;
-        if !plan["plan"].is_array() {
-            return Err("PLAN");
-        }
-        self.lab.freeze_plan(&pin, &plan["plan"])?;
-        let pin = self.lab.pin().to_owned();
-        let w = self.invoke("W", WORK, &context)?;
-        exact(&w, &["draft"])?;
-        self.lab.freeze_draft(&pin, &w["draft"])?;
-        if self.lab.state() != State::F2Review {
-            return Ok(self.lab.state());
-        }
-        let basis = self.lab.review_basis()?;
-        context["plan"] = basis["plan"].clone();
-        context["draft"] = basis["draft"].clone();
-        let pin = self.lab.pin().to_owned();
-        let mut r = self.invoke("R2", REVIEW, &context)?;
-        let mut keys = vec!["verdict", "impact", "reason", "observations"];
-        if r.get("scope_changed").is_some() {
-            keys.push("scope_changed")
-        }
-        exact(&r, &keys)?;
-        r["plan"] = basis["binding"].clone();
-        r["draft"] = json!(hash(&basis["draft"])?);
-        self.lab.submit_review(&pin, &r)?;
-        Ok(self.lab.state())
     }
 }
