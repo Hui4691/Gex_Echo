@@ -1,14 +1,14 @@
 # <img src="docs/figures/gex-echo-logo.png" alt="" width="32" height="32" align="absmiddle"> Gex Echo
 
-**An AI-powered product design and decision framework for complex business systems.**
+**AI product design and independent review for complex business systems.**
 
 [中文](README.md) · [Four gates](#from-request-to-handoff) · [Five capabilities](#five-core-capabilities) · [Owner decisions](#owner-decisions) · [System design](#system-design) · [Quick start](#quick-start)
 
-> Carry confirmed product decisions through discovery, design, interaction testing and specification handoff. Use real mistakes to improve how AI checks the next request.
+A customer asks for a booking button. Two people can still reserve the same slot from different screens. **What should the second person see, and which system decides who gets the slot?** Gex Echo helps a product owner answer those questions before implementation and carry the decision into a prototype, a PRD and acceptance tests.
 
-In a complex system, one rule passes through several hands. A product manager decides who can act and what happens to existing records. A designer makes those decisions visible in the interface. Engineers and testers translate them into behavior and acceptance criteria. An exception lost at any handoff can change what the team ships.
+**Codex CLI** investigates and drafts. **Pi** uses a different model family to plan checks before seeing the draft, then tests it against the frozen plan. The **Rust host** controls access, records evidence and ties each approval to a version in SQLite. The product owner decides what to ship.
 
-Gex Echo keeps those handoffs together. **A worker agent designs the solution. An independent reviewer looks for counterexamples. The product owner decides which trade-offs to accept.** A coordinator records exactly what the owner approved. The dotted line below leads to the next request. Reusing a decision and improving a review method follow separate paths.
+[Choose a route](#routing) · [Configure both agents](docs/install-rust.md#install-and-try-it) · [Linux x86_64 release](https://github.com/Hui4691/Gex_Echo/releases/tag/v0.0.10)
 
 [![The coordinator runs four gates with two agents. The owner approves work, selects decisions for reuse and separately authorizes changes to review methods.](docs/figures/system.en.png)](docs/figures/system.en.png)
 
@@ -20,6 +20,18 @@ Gex Echo keeps those handoffs together. **A worker agent designs the solution. A
 | Solo developer | Check a design before coding, try the interactions and turn expected outcomes into testable requirements. |
 | Frequent user of AI coding tools | Give Codex, Pi or another coding agent approved rules, a prototype and acceptance tests so it has fewer decisions to guess at. |
 | Agent framework developer | Study or reuse role-based disclosure, independent review, versioned approval, decision memory and method evolution. |
+
+## Routing
+
+G0 uses the worker's and independent reviewer's first assessments to judge scope and risk. It adds no separate model call. Local projects and Multica use the standard four gates by default.
+
+| Request | Route | Owner decision |
+| --- | --- | --- |
+| A local change with clear boundaries, such as a message that leaves permissions and state unchanged | Opt in to the fast path. F1 establishes scope and evidence. F2 delivers and independently checks the change. A review veto sends it to standard G1. | `final` asks at delivery. `both` also asks after F1. |
+| A new booking rule affecting two entry points | Standard G1–G4. Test who gets the slot, how the other user recovers and how both screens reflect the result. | Choose 4, 2 or 1 checkpoints. Each gate still gets an independent review. |
+| Coupled outcomes such as booking, cancellation and waitlist promotion | In the local CLI, agree on overall G1 before splitting by outcome. Check dependent designs after G2 and handoffs after G4. | Approve the split and sign off on the combined result. [Family commands](crates/gex-cli/src/local/family.rs) |
+
+The Linux ZIP includes `fast-trial`. Before intake, set `project.fast_review` in `.gex/project.json` or the board configuration to `final` or `both`. Leave it unset for standard routing. Use `init --require-all-gates` to require all four approvals. After escalation, the owner reviews the standard design afresh.
 
 ## From request to handoff
 
@@ -42,18 +54,20 @@ Past designs help explain the current system. A new goal may call for a differen
 
 The workflow separates observed behavior, approved rules and proposed changes. When a missing fact would change the design, the owner gets a question before work proceeds.
 
+The host supplies evidence by default. For optional G1 investigation, add `"investigation":"g1-mcp-v1"` to either role before creating the ledger. This requires a compatible Responses gateway and a frozen research snapshot. Each role can search authorized Wiki and code, open source ranges and follow skill references. L0 lists entries, L1 shows conditions and exceptions, and L2 opens the full text and dependencies. Search results point to evidence. Only the opened source can support a claim. With ChatGPT login, the worker uses host-mediated lookup. Other gates also use host-mediated lookup. [Snapshot tools](crates/gex-cli/src/snapshot.rs)
+
 ![The role receives the goal, constraints and an index, then opens relevant sources to verify a claim.](docs/figures/context.en.png)
 
 ### 2. Independent review
 
-A reviewer who sees the design first may test only the paths the author anticipated. Gex Echo gives the same reviewer two separate assignments.
+Pi runs R1 and R2 in separate sessions. The host controls which evidence enters each session.
 
-| Phase | What the reviewer sees | What it must return |
+| Phase | What Pi receives | What Pi returns |
 | --- | --- | --- |
-| R1 · Plan | Original evidence, valid decisions and applicable constraints. The candidate, earlier documents and personal preferences stay hidden. | A plan with counterexamples, expected outcomes and evidence that would settle each check. |
-| R2 · Verify | The locked plan, the corresponding draft and verification evidence, with access to earlier artifacts as needed. | Findings tied to evidence. A failed check identifies the trigger and consequence, then gets retested after revision. |
+| R1 · Plan | At G1, the original request and authorized evidence. From G2 on, applicable prior rules with approval status and, once approved, the G1 scope and supporting evidence. The current draft and personal preferences stay private. | Counterexamples, expected outcomes and evidence needed. The host freezes this plan before revealing the draft. |
+| R2 · Verify | The frozen plan, the matching draft and evidence. At G4 a separate blind read of the handoff files comes first. | Findings for each check, with evidence and consequences. Revisions go back for verification. |
 
-At G1, both agents independently recommend whether to proceed, defer or stop for the current scope. Disagreement sends the draft back for revision. A sentence about postponing one feature cannot by itself halt the whole request.
+At G1, both roles independently recommend whether to proceed, defer or stop the whole request. For the booking example, R1 can ask what happens when two requests arrive together. R2 checks that only one reservation takes effect and the second user gets a usable next step. At G1 and G2, materially different viable options can go to the owner for arbitration. A missing fact can trigger a question.
 
 ![Plan against the request, lock the plan, reveal the draft and inspect the evidence.](docs/figures/sequence.en.png)
 
@@ -89,7 +103,7 @@ A second, independently closed request is required for verification. A general m
 
 ## Owner decisions
 
-**Every gate gets an independent review. When does the owner need to act?** The worker prepares and revises the design, the reviewer checks the evidence, and the owner accepts or returns the version under review.
+**When does the owner review a standard request?** The worker prepares and revises the design, the reviewer checks the evidence, and the owner accepts or returns the version under review.
 
 ![Drafting, independent review, revision, grouping and owner sign-off.](docs/figures/cycle.en.png)
 
@@ -114,7 +128,7 @@ The coordinator binds each review to a task, gate, set of files and revision. It
 - Supply missing facts with `补充：…`. Work resumes at the current gate unless the question identifies an earlier checkpoint.
 - Request changes to the current draft with `退回：…`. A grouped review returns the whole group.
 - Correct an earlier assumption with `更正G1：…`. Replace G1 with the earliest affected gate. Earlier valid work remains available.
-- If two rounds of revision leave a dispute, the owner can change the scope or stop. For a runtime fault, fix the environment and reply `重试`.
+- If a dispute remains unresolved, the owner can change the scope or stop. For a runtime fault, fix the environment and reply `重试`.
 
 ![Different recovery paths for missing facts, rejected drafts, disputes and runtime failures.](docs/figures/recovery.en.png)
 
@@ -122,14 +136,30 @@ The coordinator binds each review to a task, gate, set of files and revision. It
 
 ## System design
 
-Four gates represent four product questions. The same two roles span the workflow, and each call can start a fresh session. The coordinator stores evidence, versions and progress and determines which action is allowed next.
+The Rust host owns the workflow. It can rebuild a role's view from the ledger when the client starts a new session. Each client runs in isolation with its own endpoint. Personal preferences are available only to the worker.
 
-| Module | Responsibility and extension points |
+```mermaid
+flowchart TD
+    A["CLI or Multica"] <--> H["Rust host · gex-rs"]
+    H <--> D[("SQLite · revisions and approvals")]
+    H --> S["Authorized snapshot"]
+    S --> W["Codex CLI · draft"]
+    S --> R["Pi · independent plan"]
+    W --> C["Host freezes draft and plan"]
+    R --> C
+    C --> V["Pi · new verification session"]
+    V --> H
+    H --> O["Owner review and handoff"]
+```
+
+| Module | Responsibility |
 | --- | --- |
 | [CLI](crates/gex-cli/src/local.rs) and [Multica](crates/gex-cli/src/board/multica.rs) | Receive requests and deliver drafts and packages. Additional channels must preserve project, task, author and notice revision. |
 | [Coordinator](crates/gex-engine/src/lib.rs) and [state machine](crates/gex-storage/src/workflow/mod.rs) | Call the agents, check their results and handle revisions and approvals. The agents make judgments. Code enforces identity, version and state. |
 | [Disclosure](crates/gex-knowledge/src/disclosure/mod.rs) and [role methods](gex_echo/skills/) | Select sources by project, role and gate. Only the worker sees registered personal preferences. |
-| [Model clients](crates/gex-runtime/src/lib.rs) and [interaction checks](gex_echo/preview/) | Codex CLI drafts and Pi reviews by default. Ego Browser replays actions and records visible results. Verify permissions, writes and external services in the target environment. |
+| [Model clients](crates/gex-runtime/src/lib.rs) and [interaction checks](gex_echo/preview/) | Codex CLI drafts and Pi reviews. Ego Browser replays actions and records visible results. Verify permissions, writes and external services in the target environment. |
+| [Routing](crates/gex-core/src/workflow/routing.rs) and [linked requests](crates/gex-storage/src/workflow/portfolio.rs) | Evaluate fast-path eligibility, track dependencies and check handoffs. |
+| [Decisions](crates/gex-storage/src/workflow/decisions.rs) and [changes](crates/gex-storage/src/workflow/changes.rs) | Track decision versions and the approvals affected by a change. |
 | [Assembly](crates/gex-core/src/checks/compose.rs) and [verification](crates/gex-delivery/src/lib.rs) | Connect rules, scenarios, pages and acceptance tests. Check files, diagram sources and delivery versions. |
 
 See the [workflow and data contracts in Chinese](docs/engineering-contracts.md) and [illustration sources](docs/figures/README.md).
@@ -147,19 +177,24 @@ Today the handoff uses files. Generating tool-specific directories, synchronizin
 
 ## Quick start
 
-Download [v0.0.10](https://github.com/Hui4691/Gex_Echo/releases/tag/v0.0.10) for Linux x64. Follow the [installation guide](docs/install-rust.md) to verify and extract the ZIP.
+**Linux x86_64.** Download the [v0.0.10 ZIP and SHA256SUMS](https://github.com/Hui4691/Gex_Echo/releases/tag/v0.0.10) and follow the [installation guide](docs/install-rust.md). Keep the extracted folder intact. The [changes since v0.0.10](https://github.com/Hui4691/Gex_Echo/compare/v0.0.10...main) include G3 support for titled page headings and more specific revision feedback.
 
-To build from source on Linux x86_64, install stable Rust and a C compiler and run these commands from the repository root.
+The ZIP includes the Rust host. Supply bubblewrap, Codex CLI, Pi and separate endpoints for the two clients. The default setup uses two private Unix sockets serving `POST /v1/responses`. The review endpoint must accept screenshots. Browser replay also needs Node.js, Chromium and Ego Browser.
+
+<details>
+<summary>Build from source with the release feature set</summary>
+
+Install stable Rust and a C compiler, then run these commands at the repository root.
 
 ```bash
-cargo test --locked -p gex-cli --test portable
-cargo build --release --locked -p gex-cli
+cargo build --release --locked --features fast-trial -p gex-cli --bin gex-rs
 export PATH="$PWD/target/release:$PATH"
-gex-rs --help
-gex-rs doctor
+gex-rs --version
 ```
 
-Real tasks use Codex CLI to draft and Pi to review. Configure separate gateways using [the Linux guide](docs/install-rust.md) and check them with `gex-rs doctor`. Linux interaction replay also needs Node.js, Chromium and Ego Browser.
+</details>
+
+Configure `worker` and `reviewer` in `~/.config/gex-echo/routes.json` before creating the ledger. Select different model families and set each role's `model`, `thinking` and `timeout_secs`. The [sample routes](docs/install-rust.md) are examples. For a separate test environment, set `GEX_AGENT_ROUTES` and use a separate ledger. Keep old tasks with their original configuration. Run `gex-rs doctor` to check the local setup. It makes no inference request, so provider identity and image support still need verification.
 
 In a separate project directory, prepare a UTF-8 request file. To change the minimum number of checkpoints, add `--reviews 2` or `--reviews 1` to the initialization command.
 
@@ -170,7 +205,7 @@ gex-rs run
 gex-rs status
 ```
 
-Inspect the current files, then run `gex-rs reply TASK_ID REVISION 'REPLY'` using the identifiers in the latest notice. Reply commands are in Chinese. See [Owner decisions](#owner-decisions).
+Inspect the current files, then run `gex-rs reply CARD REV 'REPLY'` using the identifiers in the latest notice. Reply commands are in Chinese. See [Owner decisions](#owner-decisions).
 
 ### Initialize memory
 
