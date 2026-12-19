@@ -52,3 +52,41 @@ fn no_reclassification_faked_citation_or_missing_delivery_case() {
     delivery[0]["scenarios"] = json!([{"id":"S1","actual":"仅首单成功"}]);
     review(&delivery, &ctx).unwrap();
 }
+
+#[test]
+fn bind_checks_binds_evidence_to_plan_rule() {
+    let (mut ctx, mut rows) = sample();
+    ctx["candidate"]["rules"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({
+            "id":"B2","source":"row1","behavior":"失败提示原因","test":"重试提示冲突"
+        }));
+    ctx["candidate"]["files"]["design.md"] = json!("[B1] 仅首单\n[B2] 失败提示原因");
+    ctx["prior_rules"][0] = ctx["candidate"]["rules"].clone();
+    ctx["plan"].as_array_mut().unwrap().push(json!({
+        "id":"T2","source":"row1","covers":["G1/B2"],"step":"重复提交看提示","expected":"提示冲突"
+    }));
+    rows.as_array_mut().unwrap().push(json!({
+        "id":"T2","actual":"提示冲突","evidence":[{"file":"design.md","rule":"B2","quote":"[B2] 失败提示原因"}]
+    }));
+    ctx["bind_checks"] = json!(true);
+    plan(&ctx["plan"], &ctx).unwrap();
+    upstream_plan(&ctx, &ctx["plan"]).unwrap();
+    rows.as_array_mut().unwrap().reverse();
+    review(&rows, &ctx).unwrap();
+
+    let mut swapped = rows.clone();
+    swapped[0]["evidence"] = rows[2]["evidence"].clone();
+    swapped[2]["evidence"] = rows[0]["evidence"].clone();
+    let mut legacy = ctx.clone();
+    legacy.as_object_mut().unwrap().remove("bind_checks");
+    review(&swapped, &legacy).unwrap();
+    assert_eq!(review(&swapped, &ctx), Err("UNBOUND_PLAN_RULE"));
+
+    ctx["plan"][0]["covers"] = json!(["G1/B1", "G1/B2"]);
+    assert_eq!(review(&rows, &ctx), Err("UNBOUND_PLAN_RULE"));
+    let extra = rows[0]["evidence"][0].clone();
+    rows[2]["evidence"].as_array_mut().unwrap().push(extra);
+    review(&rows, &ctx).unwrap();
+}

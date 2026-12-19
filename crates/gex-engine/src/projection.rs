@@ -62,7 +62,8 @@ pub(super) fn project(inputs: &Value) -> Result<(Value, String)> {
         .map(|item| catalog.read(text(&item["id"])?, text(&item["version"])?))
         .collect::<Result<Vec<_>>>()?;
     let enhanced = source.get("product_version").is_some();
-    let exact_quote = source["product_version"] == review_version();
+    let linked = source["product_version"] == review_version();
+    let exact_quote = linked || source["product_version"] == assurance::quote_version();
     let assured = exact_quote || source["product_version"] == assurance::previous_version();
     if enhanced && (workflow != "v2" || !assured && source["product_version"] != product_version())
     {
@@ -248,6 +249,10 @@ pub(super) fn project(inputs: &Value) -> Result<(Value, String)> {
             _ => return Err("INVALID_SCOPE"),
         };
         contract.push_str(phase_note);
+        if linked && gate > 1 && phase == "R2" {
+            ctx["bind_checks"] = json!(true);
+            contract.push_str(assurance::PLAN_LINK);
+        }
         if gate == 1 && matches!(phase, "W" | "R1") {
             contract.push_str(assurance::ROUTE);
         }

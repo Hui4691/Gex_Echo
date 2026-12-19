@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn exact_rule_quote_is_pinned_and_does_not_change_the_old_plan() {
     let old = "ebbd0bdb0efad9b9dcd7be2ac1a1a5c6c72983252246a6f95d5aa8eaeb8af0d3";
-    let new = review_version();
+    let new = assurance::quote_version();
     assert_ne!(new, old);
     for gate in 1..=4 {
         let mut input = json!({"gate":gate,"phase":"R2","source":{"workflow":"v2","product_version":old,"entries":{"row1":"need"}},
@@ -28,6 +28,16 @@ fn exact_rule_quote_is_pinned_and_does_not_change_the_old_plan() {
             expected
         };
         assert_eq!(current["contract"], expected);
+        assert!(current.get("bind_checks").is_none());
+        input["source"]["product_version"] = json!(review_version());
+        let (linked, _) = project(&input).unwrap();
+        if gate > 1 {
+            assert_eq!(linked["bind_checks"], true);
+            assert_eq!(linked["contract"], expected + assurance::PLAN_LINK);
+        } else {
+            assert_eq!(linked["contract"], expected);
+            assert!(linked.get("bind_checks").is_none());
+        }
         input["source"]["product_version"] = json!("stale");
         assert_eq!(project(&input).unwrap_err(), "STALE_BINDING");
     }

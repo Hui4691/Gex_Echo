@@ -52,7 +52,16 @@ pub(super) fn evidence_note(gate: u8) -> Result<String> {
     Ok(note)
 }
 
+pub(super) const PLAN_LINK: &str = concat!(
+    "\n",
+    include_str!("../../../gex_echo/skills/review-links.txt")
+);
+
 pub fn version() -> String {
+    sha256(format!("{}\n{}", quote_version(), PLAN_LINK).as_bytes())
+}
+
+pub(super) fn quote_version() -> String {
     sha256(
         format!(
             "{}\n{}\n{}\n{}",

@@ -47,7 +47,7 @@ pub fn review(observations: &Value, ctx: &Value) -> Result<Value> {
         .ok_or("OBSERVATIONS")?;
     let mut pending = BTreeMap::new();
     for entry in items {
-        pending.insert(ident(&entry["id"])?, text(&entry["source"])?);
+        pending.insert(ident(&entry["id"])?, (text(&entry["source"])?, entry));
     }
     let mut rules = BTreeMap::new();
     let mut covered = BTreeMap::new();
@@ -121,7 +121,7 @@ pub fn review(observations: &Value, ctx: &Value) -> Result<Value> {
             )?;
         }
         exact(row, &keys)?;
-        let source = pending.remove(ident(&row["id"])?).ok_or("OPEN_BLOCKER")?;
+        let (source, check) = pending.remove(ident(&row["id"])?).ok_or("OPEN_BLOCKER")?;
         text(&row["actual"])?;
         let mut cited = BTreeSet::new();
         for item in row["evidence"]
@@ -147,6 +147,17 @@ pub fn review(observations: &Value, ctx: &Value) -> Result<Value> {
                 .get_mut(id)
                 .ok_or("UNKNOWN_RULE")?
                 .insert(file.into());
+        }
+        // R1 bound each qualified key to its source. Candidate validation
+        // preserves that rule across gates, so one citation covers repeated IDs.
+        if ctx["bind_checks"] == true
+            && let Some(covers) = check.get("covers")
+        {
+            let cited_ids: BTreeSet<_> = cited.iter().map(|(id, _)| *id).collect();
+            for key in covers.as_array().ok_or("BAD_UPSTREAM")? {
+                let (_, id) = text(key)?.split_once('/').ok_or("BAD_UPSTREAM")?;
+                ensure(cited_ids.contains(id), "UNBOUND_PLAN_RULE")?;
+            }
         }
     }
     ensure(remaining.is_empty(), "UNREVIEWED_SCENARIO")?;

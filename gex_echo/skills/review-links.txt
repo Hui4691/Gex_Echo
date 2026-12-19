@@ -1,0 +1,1 @@
+每条 observations 的 evidence 必须引用该计划项 covers 指定的全部规则 ID（取斜线后部分，同一 ID 只需引用一次）。同源其他规则可补充，不可替代。
