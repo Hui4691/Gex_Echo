@@ -8,7 +8,9 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 type Result<T> = std::result::Result<T, &'static str>;
 type Set = BTreeSet<String>;
+mod design;
 mod handoff;
+pub use design::design;
 pub use handoff::handoffs;
 const CONDITIONS: [&str; 5] = ["goal", "scope", "direction", "evidence", "acceptance"];
 

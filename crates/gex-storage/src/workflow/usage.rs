@@ -218,13 +218,17 @@ pub(super) fn report(db: &Connection, task: &str) -> Checked<Value> {
     }
     ensure(found, "UNKNOWN_TASK")?;
     if db.table_exists(None, "joint_review")? {
-        let mut linked=db.prepare("SELECT gen,context,manifest FROM invocation WHERE task=? AND phase IN ('joint-R1','joint-R2') ORDER BY rowid")?;
+        let mut linked=db.prepare("SELECT gen,context,manifest,phase FROM invocation WHERE task=? AND phase IN ('joint-R1','joint-R2','joint-G4') ORDER BY rowid")?;
         let mut cursor = linked.query([task])?;
         while let Some(row) = cursor.next()? {
             let run = object(db, &row.get::<_, String>(2)?)?;
             settled.insert(row.get::<_, String>(1)?);
             let mut call = run["meter"].clone();
-            call["gate"] = json!(2);
+            call["gate"] = json!(if row.get::<_, String>(3)? == "joint-G4" {
+                4
+            } else {
+                2
+            });
             call["gen"] = json!(row.get::<_, i64>(0)?);
             call["phase"] = run["phase"].clone();
             call["kind"] = json!("joint");

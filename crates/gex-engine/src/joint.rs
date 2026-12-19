@@ -2,6 +2,7 @@
 //! consistent ledger view and must recheck it at each invocation boundary.
 //! Nothing here approves a child, writes a task, or closes the parent.
 use super::*;
+mod resume;
 use gex_core::{
     checks::{exact, ident},
     workflow::portfolio::{Joint, split},
@@ -16,6 +17,7 @@ const DELIVERY: &str = "按计划核对两端交付引文是否实现原始目�
 pub struct Trial<'a> {
     engine: &'a Engine<'a>,
     scope: Value,
+    bound_tasks: Option<[String; 2]>,
     edge: Value,
     basis: Value,
     shared: Value,
@@ -86,6 +88,7 @@ impl<'a> Trial<'a> {
         Ok(Self {
             engine,
             scope,
+            bound_tasks: None,
             edge: edge.clone(),
             basis,
             shared: json!(shared),
@@ -208,22 +211,39 @@ impl<'a> Trial<'a> {
         if std::mem::replace(&mut self.finished, true) {
             return Err("STALE");
         }
+        let (context, packages) = self.prepare_delivery(children, quotes)?;
+        self.inspect_delivery(&context, &packages)
+    }
+    fn prepare_delivery(
+        &self,
+        children: [&Child<'_>; 2],
+        quotes: [&str; 2],
+    ) -> Result<(Value, Vec<Value>)> {
         let mut context = self.sealed.clone().ok_or("MECHANISM_REQUIRED")?;
         let mut packages = vec![];
         for ((side, child), quote) in ["from", "to"].into_iter().zip(children).zip(quotes) {
-            if child.id != self.edge[side]
+            let index = usize::from(side == "to");
+            let key = text(&self.edge[side])?;
+            let task = self
+                .bound_tasks
+                .as_ref()
+                .map_or(key, |ids| ids[index].as_str());
+            if child.id != task
                 || child.selection != self.scope["selection"]
                 || child.status["deployment_scope"] != children[0].status["deployment_scope"]
             {
                 return Err("STALE_PAIR");
             }
-            let item = child.projection()?;
+            let mut item = child.projection()?;
+            // Only a restored, signed pair resolves a local alias to an actual
+            // generated task id. Archive verification always uses the task id.
+            item["id"] = json!(key);
             if quote.trim().is_empty()
                 || !text(&child.rows[3]["original"]["files"]["prd.md"])?.contains(quote)
             {
                 return Err("UNBOUND_SOURCE");
             }
-            context["delivery"][side] = json!({"id":child.id,"quote":quote});
+            context["delivery"][side] = json!({"id":key,"quote":quote});
             packages.push(item);
         }
         let [left, right] = packages.as_slice() else {
@@ -233,7 +253,13 @@ impl<'a> Trial<'a> {
             .as_ref()
             .ok_or("MECHANISM_REQUIRED")?
             .check_packages(&self.scope, left, right)?;
-        let mut review = self.ask("R2", 4, DELIVERY, &context, &json!(packages))?;
+        Ok((context, packages))
+    }
+    fn inspect_delivery(&mut self, context: &Value, packages: &[Value]) -> Result<(&Joint, Value)> {
+        let [left, right] = packages else {
+            return Err("INCOMPLETE_SET");
+        };
+        let mut review = self.ask("R2", 4, DELIVERY, context, &json!(packages))?;
         exact(&review, &["observations", "resolved", "journey"])?;
         self.bind(&mut review, left, right)?;
         self.observations.push(review.clone());

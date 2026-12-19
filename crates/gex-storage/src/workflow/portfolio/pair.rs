@@ -20,6 +20,15 @@ fn design(
     let body = parse(&body)?;
     let candidate = text(&body["W"]["candidate"])?;
     let draft = object(db, candidate)?;
+    let scope: String =
+        db.query_row("SELECT scope FROM deployment WHERE singleton=1", [], |r| {
+            r.get(0)
+        })?;
+    let pin = portfolio::design(
+        &json!({"task_id":task,"version":version,"deployment_scope":scope,"workflow":"v2"}),
+        &json!({"gate":2,"generation":generation,"candidate":candidate,"original":draft}),
+    )
+    .map_err(Failure)?;
     let interfaces = handoffs(
         text(&draft["files"]["design.md"])?,
         &json!({"来自":local["requires"],"交给":local["downstream"]}),
@@ -35,7 +44,7 @@ fn design(
     };
     Ok(
         json!({"task":task,"id":local["key"],"gate":2,"gen":generation,"version":version,
-        "seal":seal,"packet":packet,"design":candidate,(key):contract}),
+        "seal":seal,"packet":packet,"design":pin,(key):contract}),
     )
 }
 
@@ -108,18 +117,7 @@ fn prior(db: &Connection, input: &Value) -> Checked<Option<Value>> {
         .filter(|v| v.len() == 2)
         .ok_or(CHANGED)?
     {
-        ensure(
-            db.prepare(
-                "SELECT 1 FROM call_record c JOIN pi_response p ON p.run=c.response_id
-            WHERE c.response_id=? AND c.constraint_hash=? AND p.digest=?",
-            )?
-            .exists(params![
-                hash(&run["run_id"])?,
-                hash(run)?,
-                text(&run["meter"]["requests"][0])?
-            ])?,
-            "PI_RECEIPT",
-        )?;
+        registered(db, run)?;
     }
     answer["receipt"] = json!(key);
     Ok(Some(answer))
@@ -155,50 +153,158 @@ impl Workflow {
         Ok(result)
     }
 
+    /// Resolve a release from the present signed pair, never from a caller's
+    /// cached PASS. A frozen R1 plan survives a process restart.
+    pub fn frozen_mechanism(&self, actor: &str, from: &str, to: &str) -> Checked<Value> {
+        let tx = self.db.unchecked_transaction()?;
+        validate(&tx)?;
+        let answer = self.live_mechanism(actor, from, to)?;
+        tx.commit()?;
+        Ok(answer)
+    }
+
+    fn live_mechanism(&self, actor: &str, from: &str, to: &str) -> Checked<Value> {
+        let input = self.authorized_pair(actor, from, to)?;
+        let release = prior(&self.db, &input)?.ok_or(Failure("MECHANISM_REQUIRED"))?;
+        ensure(release.get("ready").is_some(), "MECHANISM_REQUIRED")?;
+        for task in [from, to] {
+            if self.status_inner(task)?["state"] == "CLOSED" {
+                let pins = dispatch::check_dispatch(&self.db, task, 4)?;
+                let chain = self.chain(task)?;
+                ensure(
+                    pins.as_array()
+                        .is_some_and(|ids| ids.contains(&release["receipt"]))
+                        && chain.len() == 4
+                        && chain
+                            .iter()
+                            .filter(|a| a.gate >= 3)
+                            .all(|a| a.body["joint"] == pins && a.packet.is_some()),
+                    "STALE_PAIR",
+                )?;
+            }
+        }
+        let record = object(&self.db, text(&release["receipt"])?)?;
+        let answer = json!({"input":input,"release":release,"plan":record["plan"],"review":record["review"]});
+        Ok(answer)
+    }
+
     /// Called only after the isolated client has verified the two wire replies.
     pub fn record_mechanism(&self, actor: &str, input: &Value, report: &Value) -> Checked<Value> {
-        self.write(||{
-            let from=text(&input["left"]["task"])?;
-            let to=text(&input["right"]["task"])?;
-            ensure(self.authorized_pair(actor,from,to)?==*input,"STALE_PAIR")?;
-            ensure(prior(&self.db,input)?.is_none(),"STALE_PAIR")?;
-            let stopped=report.get("stopped").is_some();
-            let basis=hash(input)?;
-            let root=text(&input["parent"]["task"])?;
-            let generation=input["parent"]["generation"].as_i64().ok_or(CHANGED)?;
-            let runs=report["runs"].as_array().filter(|a|a.len()==2 || (stopped && a.len()==1)).ok_or(Failure("PI_RECEIPT"))?;
-            let mut ids=BTreeSet::new();
-            let mut record=report.clone();
-            record["basis"]=json!(store(&self.db,input)?);
-            let receipt=store(&self.db,&record)?;
-            for (run,phase) in runs.iter().zip(["R1","R2"]){
-                ensure(run["phase"]==phase && run["isolation"]["isolated"]==true &&
-                 run["image_sha256"]==json!([]) && run.get("tools").is_none() &&
-                 run["fixture_only"]!=true && ids.insert(text(&run["profile_sha256"])?),"PI_RECEIPT")?;
-                let source=if phase=="R1"{input["edge"].clone()}else{json!([input["left"],input["right"]])};
-                let expected=hash(&json!(["joint-shadow-v1",hash(&input["choice"])?,input["edge"],phase,2,hash(&source)?,text(&run["prompt_sha256"])?]))?;
-                ensure(run["binding"]==expected,"UNBOUND_SOURCE")?;
-                let id=hash(&json!([&basis,phase,run["run_id"]]))?;
-                let label=format!("joint-{phase}");
-                let manifest=store(&self.db,run)?;
-                self.db.execute("INSERT INTO invocation(id,task,gen,phase,fence,context,manifest)
-                 SELECT ?,?,?,?,coalesce(max(fence),0)+1,?,? FROM invocation WHERE task=? AND gen=? AND phase=?",
-                 params![id,root,generation,label,id,manifest,root,generation,label])?;
-                ensure(self.db.execute("INSERT OR IGNORE INTO call_record VALUES(?,?,?)",
-                    params![hash(&run["run_id"])?,manifest,id])?==1,"RUN_MISMATCH")?;
-                usage::register_pi_response(&self.db,run,&self.routes["reviewer"])?;
+        self.write(|| {
+            let from = text(&input["left"]["task"])?;
+            let to = text(&input["right"]["task"])?;
+            ensure(
+                self.authorized_pair(actor, from, to)? == *input,
+                "STALE_PAIR",
+            )?;
+            ensure(prior(&self.db, input)?.is_none(), "STALE_PAIR")?;
+            let stopped = report.get("stopped").is_some();
+            let basis = hash(input)?;
+            let runs = report["runs"]
+                .as_array()
+                .filter(|a| a.len() == 2 || (stopped && a.len() == 1))
+                .ok_or(Failure("PI_RECEIPT"))?;
+            let mut ids = BTreeSet::new();
+            let mut record = report.clone();
+            record["basis"] = json!(store(&self.db, input)?);
+            let receipt = store(&self.db, &record)?;
+            for (run, phase) in runs.iter().zip(["R1", "R2"]) {
+                let source = if phase == "R1" {
+                    input["edge"].clone()
+                } else {
+                    json!([input["left"], input["right"]])
+                };
+                ensure(ids.insert(text(&run["profile_sha256"])?), "PI_RECEIPT")?;
+                self.register_joint(input, run, phase, 2, &source)?;
             }
-            self.db.execute_batch("CREATE TABLE IF NOT EXISTS joint_review(
+            self.db.execute_batch(
+                "CREATE TABLE IF NOT EXISTS joint_review(
                 basis TEXT PRIMARY KEY NOT NULL REFERENCES object(hash),
-                receipt TEXT NOT NULL REFERENCES object(hash))")?;
+                receipt TEXT NOT NULL REFERENCES object(hash))",
+            )?;
             if stopped {
                 return Ok(json!({"stopped":report["stopped"],"audit":receipt}));
             }
-            let mut answer=outcome(input,report)?;
-            self.db.execute("INSERT INTO joint_review VALUES(?,?)",params![basis,receipt])?;
-            answer["receipt"]=json!(receipt);
-            ensure(prior(&self.db,input)?.as_ref()==Some(&answer),"READBACK_MISMATCH")?;
+            let mut answer = outcome(input, report)?;
+            self.db.execute(
+                "INSERT INTO joint_review VALUES(?,?)",
+                params![basis, receipt],
+            )?;
+            answer["receipt"] = json!(receipt);
+            ensure(
+                prior(&self.db, input)?.as_ref() == Some(&answer),
+                "READBACK_MISMATCH",
+            )?;
             Ok(answer)
         })
+    }
+}
+
+mod terminal;
+fn registered(db: &Connection, run: &Value) -> Checked<()> {
+    ensure(
+        db.prepare(
+            "SELECT 1 FROM call_record c JOIN pi_response p ON p.run=c.response_id
+            WHERE c.response_id=? AND c.constraint_hash=? AND p.digest=?",
+        )?
+        .exists(params![
+            hash(&run["run_id"])?,
+            hash(run)?,
+            text(&run["meter"]["requests"][0])?
+        ])?,
+        "PI_RECEIPT",
+    )?;
+    Ok(())
+}
+impl Workflow {
+    fn register_joint(
+        &self,
+        input: &Value,
+        run: &Value,
+        phase: &str,
+        gate: u8,
+        source: &Value,
+    ) -> Checked<()> {
+        let basis = hash(input)?;
+        text(&run["profile_sha256"])?;
+        let root = text(&input["parent"]["task"])?;
+        let generation = input["parent"]["generation"].as_i64().ok_or(CHANGED)?;
+        ensure(
+            run["phase"] == phase
+                && run["isolation"]["isolated"] == true
+                && run["image_sha256"] == json!([])
+                && run.get("tools").is_none()
+                && run["fixture_only"] != true,
+            "PI_RECEIPT",
+        )?;
+        let expected = hash(&json!([
+            "joint-shadow-v1",
+            hash(&input["choice"])?,
+            input["edge"],
+            phase,
+            gate,
+            hash(source)?,
+            text(&run["prompt_sha256"])?
+        ]))?;
+        ensure(run["binding"] == expected, "UNBOUND_SOURCE")?;
+        let id = hash(&json!([&basis, phase, run["run_id"]]))?;
+        let label = if gate == 4 {
+            "joint-G4".to_owned()
+        } else {
+            format!("joint-{phase}")
+        };
+        let manifest = store(&self.db, run)?;
+        self.db.execute("INSERT INTO invocation(id,task,gen,phase,fence,context,manifest)
+                 SELECT ?,?,?,?,coalesce(max(fence),0)+1,?,? FROM invocation WHERE task=? AND gen=? AND phase=?",
+                 params![id,root,generation,label,id,manifest,root,generation,label])?;
+        ensure(
+            self.db.execute(
+                "INSERT OR IGNORE INTO call_record VALUES(?,?,?)",
+                params![hash(&run["run_id"])?, manifest, id],
+            )? == 1,
+            "RUN_MISMATCH",
+        )?;
+        usage::register_pi_response(&self.db, run, &self.routes["reviewer"])?;
+        Ok(())
     }
 }

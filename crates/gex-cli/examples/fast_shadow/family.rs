@@ -1,4 +1,6 @@
 //! Exercise real workflow transitions on a separate clone, never the input file.
+#[path = "finish.rs"]
+mod finish;
 use gex_storage::workflow::{
     Reply, SplitConsent, Workflow,
     history::{History, history},
@@ -205,6 +207,20 @@ fn linked(
         },
     };
     assert_eq!(check, engine.review_mechanism("local", from, to)?);
+    assert_eq!(
+        engine.audit_delivery_pair("local", from, to, [&[], &[]], ["", ""]),
+        Err("NO_DELIVERY")
+    );
+    let frozen = flow.frozen_mechanism("local", from, to)?;
+    for (task, side) in [(from, "left"), (to, "right")] {
+        let st = flow.status("local", task)?;
+        let docs = flow.documents(task, st["rev"].as_i64().unwrap())?;
+        assert_eq!(
+            frozen["input"][side]["design"],
+            gex_delivery::portfolio::design(&st, &docs[1])?
+        );
+    }
+    finish::verify(file, profile, flow.routes(), task, from, to)?;
     let now = gex_platform::local::now()?;
     let upstream = flow.issue(from, now, 90)?;
     let downstream = flow.issue(to, now, 90)?;
@@ -240,6 +256,7 @@ fn linked(
     assert_eq!(changed["gate"], 2);
     assert!(flow.renew(&downstream["lease"], now + 2, 90).is_err());
     assert!(engine.review_mechanism("local", from, to).is_err());
+    assert!(flow.frozen_mechanism("local", from, to).is_err());
 
     println!(
         "{}",

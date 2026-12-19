@@ -1,6 +1,6 @@
 """Run two actual G2 signing flows on a disposable copy of the parent."""
 import json
-from paired_cli import booking
+from paired_cli import booking, inspect_request
 
 def linked(servers, invoke, binary):
     worker, reviewer = (servers[k] for k in ("worker", "reviewer"))
@@ -28,10 +28,41 @@ def linked(servers, invoke, binary):
     reviewer.answers.extend([{"plan":[{"id":"L1","step":"冲突后接手","expected":"提示改期"}]},
                              {"observations":[{"id":"L1","status":"match","actual":"两端均可改选"}]}])
 
+    for _ in range(2):
+        _, drafts, audits = booking(4)
+        before = drafts[2]["candidate"]["rules"][0]
+        sample = json.dumps([drafts[2:], audits[4:]], ensure_ascii=False)
+        for key in ("behavior","test"):
+            sample = sample.replace(before[key], rule[key])
+        work, checks = json.loads(sample)
+        work[0]["candidate"]["rules"] = [rule]
+        worker.answers.extend(work)
+        reviewer.answers.extend(checks)
+    reviewer.answers.append({
+        "observations":[{"id":"L1","status":"match","actual":"均提示改选时段"}],
+        "resolved":True, "journey":{
+            "create":"选择时段", "handoff":"冲突时保留首单", "consume":"按引导改期",
+            "change":"改期留痕", "recover":"回到原提示", "order":"提交再提示",
+            "compatibility":"既有预约不变",
+        },
+    })
+
+    reviewer.answers.insert(-1, dict(reviewer.answers[-1],resolved=False))
+
     def inspect(role,index,request):
+        if role=="worker" and index>=3:
+            return inspect_request(role,2+(index-3)%2,request)
+        if role=="reviewer" and start+8<=index<start+18:
+            return inspect_request(role,4+(index-start-8)%5,request)
         msg = next(m for m in reversed(request["input"]) if m.get("role")=="user")
         obj = json.loads(msg["content"][-1]["text"])
         assert not request.get("tools")
+        if role=="reviewer" and index in (start+18,start+19):
+            assert obj["gate"]==4 and obj["phase"]=="R2" and obj["step"]=="joint"
+            ctx=obj["context"]
+            assert ctx["plan"][0]["id"]=="L1" and "两端均可改选" not in repr(ctx)
+            assert all(ctx["delivery"][key]["quote"]==rule["behavior"] for key in ("from","to"))
+            return
         assert obj["gate"] == 2
         if role=="reviewer" and index>=start+4:
             assert obj["step"]=="joint"
@@ -47,5 +78,6 @@ def linked(servers, invoke, binary):
     worker.inspect = reviewer.inspect = inspect
     outcome=json.loads(invoke(binary,"linked"))
     assert outcome["state"]=="PAIR_RELEASED"
-    assert len(reviewer.calls)==start+8 and len(worker.calls)==3
+    assert len(reviewer.calls)==start+20 and len(worker.calls)==7
+    print("PASS linked G4 packages, sealed plan and open parent",flush=True)
     print("PASS linked G2 signatures, joint replay, G3 dispatch and revocation",flush=True)
