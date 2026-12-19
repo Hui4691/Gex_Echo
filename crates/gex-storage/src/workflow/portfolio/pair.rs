@@ -79,10 +79,10 @@ fn pair(db: &Connection, from: &str, to: &str) -> Checked<Value> {
 }
 
 // Recompute from observations instead of persisting an authoritative PASS bit.
-fn outcome(input: &Value, report: &Value) -> Checked<Value> {
+mod plan;
+fn checked_plan(input: &Value, plan: &Value) -> Checked<(Value, Joint)> {
     let scope = portfolio::split(&input["parent"], &input["children"], &input["choice"])
         .map_err(Failure)?;
-    let plan = &report["plan"];
     let risks = plan["risks"].as_array().ok_or(CHANGED)?;
     let mut checks = vec![];
     for risk in risks {
@@ -91,13 +91,17 @@ fn outcome(input: &Value, report: &Value) -> Checked<Value> {
         checks.push(text(&risk["id"])?);
     }
     ensure(plan["checks"] == json!(checks), "MISSING_PLAN")?;
-    let mut joint = Joint::freeze(&scope, &input["edge"], plan).map_err(Failure)?;
+    let joint = Joint::freeze(&scope, &input["edge"], plan).map_err(Failure)?;
+    Ok((scope, joint))
+}
+fn outcome(input: &Value, report: &Value) -> Checked<Value> {
+    let (scope, mut joint) = checked_plan(input, &report["plan"])?;
     joint
         .before_prototype(&scope, &input["left"], &input["right"], &report["review"])
         .map_err(Failure)
 }
 
-fn prior(db: &Connection, input: &Value) -> Checked<Option<Value>> {
+pub(super) fn prior(db: &Connection, input: &Value) -> Checked<Option<Value>> {
     if !db.table_exists(None, "joint_review")? {
         return Ok(None);
     }
@@ -111,6 +115,12 @@ fn prior(db: &Connection, input: &Value) -> Checked<Option<Value>> {
     let Some(key) = key else { return Ok(None) };
     let record = object(db, &key)?;
     ensure(record["basis"] == hash(input)?, "STALE_PAIR")?;
+    if let Some(saved) = plan::load(db, input)? {
+        ensure(
+            saved["plan"] == record["plan"] && saved["run"] == record["runs"][0],
+            "STALE_PAIR",
+        )?;
+    }
     let mut answer = outcome(input, &record)?;
     for run in record["runs"]
         .as_array()
@@ -131,7 +141,7 @@ pub(super) fn release(db: &Connection, from: &str, to: &str) -> Checked<String> 
 }
 
 impl Workflow {
-    fn authorized_pair(&self, actor: &str, from: &str, to: &str) -> Checked<Value> {
+    pub(super) fn authorized_pair(&self, actor: &str, from: &str, to: &str) -> Checked<Value> {
         self.split_owner(actor, from)?;
         self.split_owner(actor, to)?;
         self.active(from)?;
@@ -148,7 +158,8 @@ impl Workflow {
         let tx = self.db.unchecked_transaction()?;
         validate(&tx)?;
         let input = self.authorized_pair(actor, from, to)?;
-        let result = json!({"input":input,"previous":prior(&tx,&input)?});
+        let result =
+            json!({"input":input,"previous":prior(&tx,&input)?,"frozen":plan::load(&tx,&input)?});
         tx.commit()?;
         Ok(result)
     }
@@ -163,7 +174,7 @@ impl Workflow {
         Ok(answer)
     }
 
-    fn live_mechanism(&self, actor: &str, from: &str, to: &str) -> Checked<Value> {
+    pub(super) fn live_mechanism(&self, actor: &str, from: &str, to: &str) -> Checked<Value> {
         let input = self.authorized_pair(actor, from, to)?;
         let release = prior(&self.db, &input)?.ok_or(Failure("MECHANISM_REQUIRED"))?;
         ensure(release.get("ready").is_some(), "MECHANISM_REQUIRED")?;
@@ -204,6 +215,17 @@ impl Workflow {
                 .as_array()
                 .filter(|a| a.len() == 2 || (stopped && a.len() == 1))
                 .ok_or(Failure("PI_RECEIPT"))?;
+            let saved = plan::load(&self.db, input)?;
+            if let Some(existing) = &saved {
+                ensure(
+                    runs.len() == 2
+                        && existing["run"] == runs[0]
+                        && existing["plan"] == report["plan"],
+                    "STALE_PAIR",
+                )?;
+            } else {
+                ensure(stopped && runs.len() == 1, "MISSING_PLAN")?;
+            }
             let mut ids = BTreeSet::new();
             let mut record = report.clone();
             record["basis"] = json!(store(&self.db, input)?);
@@ -215,7 +237,9 @@ impl Workflow {
                     json!([input["left"], input["right"]])
                 };
                 ensure(ids.insert(text(&run["profile_sha256"])?), "PI_RECEIPT")?;
-                self.register_joint(input, run, phase, 2, &source)?;
+                if phase == "R2" || saved.is_none() {
+                    self.register_joint(input, run, phase, 2, &source)?;
+                }
             }
             self.db.execute_batch(
                 "CREATE TABLE IF NOT EXISTS joint_review(
@@ -223,6 +247,7 @@ impl Workflow {
                 receipt TEXT NOT NULL REFERENCES object(hash))",
             )?;
             if stopped {
+                group::issues::track(&self.db, input, "mechanism", Some(&receipt))?;
                 return Ok(json!({"stopped":report["stopped"],"audit":receipt}));
             }
             let mut answer = outcome(input, report)?;
@@ -230,6 +255,8 @@ impl Workflow {
                 "INSERT INTO joint_review VALUES(?,?)",
                 params![basis, receipt],
             )?;
+            let problem = answer.get("ready").is_none().then_some(receipt.as_str());
+            group::issues::track(&self.db, input, "mechanism", problem)?;
             answer["receipt"] = json!(receipt);
             ensure(
                 prior(&self.db, input)?.as_ref() == Some(&answer),

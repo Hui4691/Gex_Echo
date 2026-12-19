@@ -3,6 +3,7 @@
 use super::*;
 use portfolio::family;
 mod approval;
+pub(super) mod issues;
 
 impl Workflow {
     fn split_manifest(&self, actor: &str, root: &str) -> Checked<Value> {

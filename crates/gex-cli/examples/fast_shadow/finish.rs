@@ -68,12 +68,16 @@ pub(super) fn verify(
         Err("UNBOUND_SOURCE")
     );
     assert_eq!(audit(a, b, [quote; 2]), Err("OPEN_GOAL"));
+    assert_eq!(
+        flow.family_issues("local", root)?["issues"][0]["stage"],
+        "handoff"
+    );
     let before = history(
         &copy,
         profile["scope"].as_str().unwrap(),
         History::Usage(root),
     )?;
-    assert_eq!(before["totals"]["calls"], 8);
+    assert_eq!(before["totals"]["calls"], 7);
     let report = audit(a, b, [quote; 2])?;
     assert_eq!(report["runs"].as_array().unwrap().len(), 1);
     assert_eq!(report["review"]["resolved"], true);
@@ -85,7 +89,7 @@ pub(super) fn verify(
         profile["scope"].as_str().unwrap(),
         History::Usage(root),
     )?;
-    assert_eq!(usage["totals"]["calls"], 9);
+    assert_eq!(usage["totals"]["calls"], 8);
     assert_eq!(usage["gates"]["G4"]["calls"], 2);
     drop(flow);
     let flow = Workflow::open(
@@ -177,6 +181,10 @@ pub(super) fn verify(
         flow.confirm_family("local", root, "bad", failed["audit"].as_str().unwrap(), now)
             .is_err()
     );
+    let open = flow.family_issues("local", root)?;
+    assert_eq!(open["issues"][0]["audit"], failed["audit"]);
+    assert_eq!(open["issues"][0]["stage"], "family");
+    assert!(flow.family_issues("other", root).is_err());
     let view = restored.review_family("local", root, &files, &receipts)?;
     assert_eq!(view["state"], "HUMAN", "{view}");
     let key = view["receipt"].as_str().unwrap();
@@ -212,7 +220,7 @@ pub(super) fn verify(
         profile["scope"].as_str().unwrap(),
         History::Usage(root),
     )?;
-    assert_eq!(usage["totals"]["calls"], 12);
+    assert_eq!(usage["totals"]["calls"], 11);
     assert_eq!(usage["gates"]["G4"]["calls"], 5);
     drop(flow);
     let reopened = Workflow::open(
@@ -246,5 +254,6 @@ pub(super) fn verify(
             .is_err()
     );
     assert!(reopened.family_manifest("local", root).is_err());
+    assert!(reopened.family_issues("local", root).is_err());
     Ok(())
 }

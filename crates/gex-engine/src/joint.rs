@@ -156,6 +156,10 @@ impl<'a> Trial<'a> {
     }
 
     pub fn mechanism(&mut self, left: &Value, right: &Value) -> Result<Value> {
+        self.plan_mechanism(left, right)?;
+        self.check_mechanism(left, right)
+    }
+    fn plan_mechanism(&mut self, left: &Value, right: &Value) -> Result<()> {
         if std::mem::replace(&mut self.attempted, true) {
             return Err("STALE");
         }
@@ -180,6 +184,10 @@ impl<'a> Trial<'a> {
             text(&risk["expected"])?;
         }
         self.plan = json!({"checks":checks,"risks":raw["plan"],"parent":hash(&self.scope)?,"edge":hash(&self.edge)?});
+        Joint::freeze(&self.scope, &self.edge, &self.plan)?;
+        Ok(())
+    }
+    fn check_mechanism(&mut self, left: &Value, right: &Value) -> Result<Value> {
         let mut joint = Joint::freeze(&self.scope, &self.edge, &self.plan)?;
         let context = json!({"basis":self.basis,"plan":self.plan["risks"],"shared":self.shared,
             "output":left["output"],"input":right["input"]});
@@ -279,40 +287,73 @@ impl Engine<'_> {
                 .mechanism_input(actor, from, to)
                 .map_err(|e| e.code())
         };
-        let view = snapshot()?;
-        if !view["previous"].is_null() {
-            return Ok(view["previous"].clone());
-        }
-        let input = &view["input"];
-        let current = || {
-            if snapshot()? == view {
-                Ok(())
+        // Re-read after committing R1, before building an independent R2 context.
+        for _ in 0..2 {
+            let view = snapshot()?;
+            if !view["previous"].is_null() {
+                return Ok(view["previous"].clone());
+            }
+            let input = &view["input"];
+            let current = || {
+                if snapshot()? == view {
+                    Ok(())
+                } else {
+                    Err("STALE_PAIR")
+                }
+            };
+            let mut trial = Trial::new(
+                self,
+                &input["parent"],
+                &input["children"],
+                &input["choice"],
+                &input["edge"],
+                &current,
+            )?;
+            let frozen = &view["frozen"];
+            let prior = usize::from(!frozen.is_null());
+            let result = if frozen.is_null() {
+                trial.plan_mechanism(&input["left"], &input["right"])
             } else {
-                Err("STALE_PAIR")
+                trial.plan = frozen["plan"].clone();
+                let run = &frozen["run"];
+                for field in [
+                    &run["profile_sha256"],
+                    &run["run_id"],
+                    &run["meter"]["requests"][0],
+                ] {
+                    trial.ids.insert(text(field)?.to_owned());
+                }
+                trial.runs.push(run.clone());
+                trial
+                    .check_mechanism(&input["left"], &input["right"])
+                    .map(|_| ())
+            };
+            if let Err(code) = result {
+                if trial.runs.len() > prior && current().is_ok() {
+                    let stopped = json!({"plan":trial.plan,"review":trial.observations.first(),"runs":trial.runs,"stopped":code});
+                    self.flow
+                        .record_mechanism(actor, input, &stopped)
+                        .map_err(|e| e.code())?;
+                }
+                return Err(code);
             }
-        };
-        let mut trial = Trial::new(
-            self,
-            &input["parent"],
-            &input["children"],
-            &input["choice"],
-            &input["edge"],
-            &current,
-        )?;
-        if let Err(code) = trial.mechanism(&input["left"], &input["right"]) {
-            // A rejected observation still consumes a client call. No release
-            // row is created and no prior plan is reused on a fresh attempt.
-            if !trial.runs.is_empty() && current().is_ok() {
-                let stopped = json!({"plan":trial.plan,"review":trial.observations.first(),"runs":trial.runs,"stopped":code});
+            if prior == 0 {
                 self.flow
-                    .record_mechanism(actor, input, &stopped)
+                    .freeze_mechanism_plan(
+                        actor,
+                        input,
+                        &trial.plan,
+                        trial.runs.first().ok_or("MISSING_RECEIPT")?,
+                    )
                     .map_err(|e| e.code())?;
+                continue;
             }
-            return Err(code);
+            let report = json!({"plan":trial.plan,"review":trial.observations.first().ok_or("UNRESOLVED_RISK")?,"runs":trial.runs});
+            return self
+                .flow
+                .record_mechanism(actor, input, &report)
+                .map_err(|e| e.code());
         }
-        let report = json!({"plan":trial.plan,"review":trial.observations.first().ok_or("UNRESOLVED_RISK")?,"runs":trial.runs});
-        self.flow
-            .record_mechanism(actor, input, &report)
-            .map_err(|e| e.code())
+        Err("STALE_PAIR")
     }
 }

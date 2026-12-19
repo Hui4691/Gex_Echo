@@ -200,7 +200,28 @@ fn linked(
         flow.issue(from, t + 20, 90).unwrap_err().code(),
         "MECHANISM_REQUIRED"
     );
+    let first = flow.mechanism_input("local", from, to)?;
+    assert!(first["previous"].is_null());
+    let saved = &first["frozen"];
+    assert_eq!(saved["plan"]["checks"], json!(["L1"]));
+    assert_eq!(saved["run"]["phase"], "R1");
+    assert!(flow.family_issues("intruder", task).is_err());
+    let issues = flow.family_issues("local", task)?;
+    assert_eq!(issues["issues"][0]["checks"][0]["actual"], "未找到交接证明");
+    assert_eq!(issues["issues"][0]["affected"], json!(["from", "to"]));
+    assert!(
+        flow.freeze_mechanism_plan("local", &first["input"], &saved["plan"], &saved["run"])
+            .is_err()
+    );
+    let bad = json!({"plan":{},"runs":[saved["run"],{}],"review":{}});
+    assert!(
+        flow.record_mechanism("local", &first["input"], &bad)
+            .is_err()
+    );
+    assert_eq!(flow.family_issues("local", task)?, issues);
     let check = engine.review_mechanism("local", from, to)?;
+    assert_eq!(flow.family_issues("local", task)?["issues"], json!([]));
+    assert_eq!(flow.mechanism_input("local", from, to)?["frozen"], *saved);
     assert!(check["ready"].is_string() && check["receipt"].is_string());
     let routes = flow.routes().clone();
     drop(flow);
@@ -238,7 +259,7 @@ fn linked(
     let scope = profile["scope"].as_str().unwrap();
     assert_eq!(
         history(file, scope, History::Usage(task))?["totals"]["calls"],
-        7
+        6
     );
     let mut altered = downstream["lease"].clone();
     altered["joint"] = json!([]);

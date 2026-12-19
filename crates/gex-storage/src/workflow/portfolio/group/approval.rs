@@ -95,9 +95,11 @@ impl Workflow {
                 record["stopped"]=json!(error.code());
                 let receipt=store(&self.db,&record)?;
                 self.db.execute("INSERT INTO family_attempt VALUES(?)",[&receipt])?;
+                issues::track(&self.db,basis,"family",Some(&receipt))?;
                 return Ok(json!({"stopped":error.code(),"audit":receipt}))
             }
             let receipt=store(&self.db,&record)?;
+            issues::track(&self.db,basis,"family",None)?;
             self.db.execute("INSERT INTO family_review VALUES(?,?,?)",params![key,phase,receipt])?;
             self.reviewed_family(basis)
         })

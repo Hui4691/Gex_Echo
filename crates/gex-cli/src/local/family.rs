@@ -25,6 +25,8 @@ pub enum Action {
     },
     /// 列出父级范围与所有子单
     List,
+    /// 回查当前联验问题、交接双方和恢复条件，不发起模型调用
+    Issues,
     /// 显示子单当前版本与签认依据
     Show { child: String },
     /// 推进指定子单到下一次停点
@@ -169,6 +171,10 @@ impl Local {
         match action {
             Action::Offer | Action::Split { .. } => Err("WRONG_STATE".into()),
             Action::List => Ok(group),
+            Action::Issues => Ok(self
+                .flow
+                .family_issues("local", task)
+                .map_err(|e| e.code())?),
             Action::Show { child } => Ok(self.member(&group, &child)?.0),
             Action::Run { child } => {
                 let member = id(&child)?;

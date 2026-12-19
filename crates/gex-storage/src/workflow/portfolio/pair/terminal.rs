@@ -98,6 +98,12 @@ impl Workflow {
             let mut saved = report.clone();
             saved["basis"] = json!(store(&self.db, basis)?);
             let receipt = store(&self.db, &saved)?;
+            group::issues::track(
+                &self.db,
+                input,
+                "handoff",
+                saved.get("stopped").map(|_| receipt.as_str()),
+            )?;
             if let Some(reason) = saved.get("stopped") {
                 return Ok(json!({"stopped":reason,"audit":receipt}));
             }

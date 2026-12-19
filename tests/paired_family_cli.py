@@ -75,22 +75,50 @@ def exercise():
 
         for key in ("from", "to"):
             step(key, 2)
+        assert family("issues")["issues"] == []
+        count = len(reviewer.calls)
         family("mechanism", "from", "to", error="UNRESOLVED_RISK")
+        failed = family("issues")
+        assert failed == family("issues")
+        issue, = failed["issues"]
+        assert issue["stage"] == "mechanism" and issue["reason"] == "UNRESOLVED_RISK"
+        assert issue["edge"] == {"from":"from", "to":"to"} and issue["affected"] == ["from","to"]
+        assert issue["checks"] == [{"id":"L1","step":"冲突后接手","expected":"提示改期",
+                                    "status":"unknown","actual":"未找到交接证明"}]
+        assert issue["input"]["key"] == issue["output"]["key"] == "时段号"
+        assert failed["members"]["to"]["pending_dependencies"] == ["from"]
+        assert len(reviewer.calls) == count+2
         ready = family("mechanism", "from", "to")
         assert ready == family("mechanism", "from", "to")
+        assert family("issues")["issues"] == []
+        assert len(reviewer.calls) == count+3
+        print("PASS G2 one frozen plan, two isolated reviews and read-only diagnostics",flush=True)
         for key in ("from", "to"):
             step(key, 3)
             step(key, 4)
         quotes = {"from":rule["behavior"], "to":rule["behavior"]}
         family("handoff", "from", "to", data=quotes, error="OPEN_GOAL")
+        issue, = family("issues")["issues"]
+        assert issue["stage"] == "handoff" and issue["journey"]["recover"] == "回到原提示"
+        assert issue["reason"] == "OPEN_GOAL" and issue["affected"] == ["from","to"]
+        assert "runs" not in issue and "profile_sha256" not in repr(issue)
         edge = family("handoff", "from", "to", data=quotes)
+        assert family("issues")["issues"] == []
         refs = [edge["receipt"]]
         family("review", data=refs, error="NO_DELIVERY")
         for gate in range(1, 5):
             last = step("partial", gate)
         assert family("review", data=refs)["stopped"] == "OPEN_GOAL"
+        report = family("issues")
+        issue, = report["issues"]
+        assert issue["stage"] == "family" and issue["result"] == "还需验证独立入口的恢复路径"
+        assert "原版本" in report["rollback"] and issue["phase"] == "R2"
+        assert report["members"]["to"]["pending_dependencies"] == []
+        assert "原目标" in issue["restriction"] and "profile_sha256" not in repr(report)
         view = family("review", data=refs)
         assert view["state"] == "HUMAN"
+        assert family("issues")["issues"] == []
+        print("PASS G4 and parent diagnostics survive restart and clear after review",flush=True)
         path = Path(last["archive"])
         original = path.read_bytes()
         path.write_bytes(original + b"!")
@@ -99,9 +127,10 @@ def exercise():
         signed = family("confirm", view["receipt"], "finish")
         assert signed["seal"] == cli("status")["family"]["seal"]
         assert signed == family("confirm", view["receipt"], "finish")
-        assert len(reviewer.calls) == start+32 and len(worker.calls) == 11
+        assert len(reviewer.calls) == start+31 and len(worker.calls) == 11
         assert not reviewer.errors and not worker.errors
         cli("new","另一张合成单")
+        family("issues",error="WRONG_CARD")
         print("PASS CLI family review, tamper rejection, signature and next intake",flush=True)
 
 
