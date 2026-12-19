@@ -5,10 +5,14 @@ mod invariants;
 pub use assurance::version as review_version;
 #[cfg(target_os = "linux")]
 pub mod fast;
+#[cfg(target_os = "linux")]
+pub mod joint;
 mod media;
 mod output;
 mod preflight;
 mod projection;
+#[cfg(target_os = "linux")]
+mod receipts;
 mod response;
 #[cfg(target_os = "linux")]
 mod session;

@@ -1,5 +1,8 @@
 //! Test-only companion to tests/paired_shadow.py. No task or route arguments.
 #[cfg(all(target_os = "linux", feature = "pi-runtime"))]
+#[path = "fast_shadow/joint.rs"]
+mod joint;
+#[cfg(all(target_os = "linux", feature = "pi-runtime"))]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     use gex_core::workflow::routing::{Policy, State};
     use gex_engine::{Engine, fast::Shadow};
@@ -41,6 +44,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             cancel: &AtomicBool::new(false),
         },
     };
+    if let Some(mode) = env::args().nth(1) {
+        let current = || {
+            let view = flow.status(actor, &task).map_err(|e| e.code())?;
+            if view != before {
+                return Err("STALE");
+            }
+            Ok(())
+        };
+        println!("{}", joint::run(&engine, &current, &mode)?);
+        current()?;
+        return Ok(());
+    }
     let mut trial = Shadow::start(&engine, actor, &task)?;
     assert!(
         trial.lab().planning_basis()?["scope"]["goal"]

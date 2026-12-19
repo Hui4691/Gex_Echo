@@ -126,7 +126,7 @@ pub fn split(parent: &Value, children: &Value, approved: &Value) -> Result<Value
     Ok(json!({"simulation":true,"children":records,"waves":waves,"selection":pin(approved)?}))
 }
 
-const CONTRACT: [&str; 8] = [
+pub const CONTRACT: [&str; 8] = [
     "object",
     "key",
     "role",
@@ -244,15 +244,16 @@ impl Joint {
         self.mechanism = Some((seal.clone(), designs));
         Ok(json!({"ready":seal}))
     }
-    pub fn delivery(
-        &self,
-        scope: &Value,
-        left: &Value,
-        right: &Value,
-        review: &Value,
-    ) -> Result<Value> {
+    pub fn check_packages(&self, scope: &Value, left: &Value, right: &Value) -> Result<()> {
         let (seal, designs) = self.mechanism.as_ref().ok_or("MECHANISM_REQUIRED")?;
-        self.validate(scope, left, right, review, 4)?;
+        if pin(scope)? != self.parent
+            || left["id"] != self.edge["from"]
+            || right["id"] != self.edge["to"]
+            || left["gate"] != 4
+            || right["gate"] != 4
+        {
+            return Err("STALE_PAIR");
+        }
         for (item, design) in [left, right].into_iter().zip(designs) {
             if item["design"].as_str() != Some(design.as_str()) {
                 return Err("STALE_DESIGN");
@@ -264,6 +265,18 @@ impl Joint {
                 return Err("NO_DELIVERY");
             }
         }
+        Ok(())
+    }
+    pub fn delivery(
+        &self,
+        scope: &Value,
+        left: &Value,
+        right: &Value,
+        review: &Value,
+    ) -> Result<Value> {
+        let (seal, _) = self.mechanism.as_ref().ok_or("MECHANISM_REQUIRED")?;
+        self.validate(scope, left, right, review, 4)?;
+        self.check_packages(scope, left, right)?;
         let route = &review["journey"];
         for key in [
             "create",

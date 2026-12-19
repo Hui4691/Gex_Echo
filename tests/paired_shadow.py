@@ -34,7 +34,7 @@ def inspect_shadow(role, index, payload):
     assert "GOAL_SENTINEL" in repr(ctx["scope"]["goal"])
 
 
-def exercise(board, export=False):
+def exercise(board, export=False, joint=False):
     with ExitStack() as stack:
         def snapshot():
             with closing(sqlite3.connect((root / "shadow.sqlite").as_uri()+"?mode=ro", uri=True)) as conn:
@@ -81,6 +81,16 @@ def exercise(board, export=False):
         with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as src:
             with closing(sqlite3.connect(root / "shadow.sqlite")) as dst:
                 src.backup(dst)
+
+        if joint:
+            from paired_joint import exercise_pair
+            exercise_pair(servers, invoke, BIN / "examples/fast_shadow", snapshot)
+            if board:
+                assert w.cli() == stop and w.state["sent"] == sent
+            else:
+                assert json.loads(local("status")) == stop
+            assert all(not s.errors for s in servers.values())
+            return
 
         offsets = {"worker": 1, "reviewer": 2}
         phases = []
@@ -208,3 +218,5 @@ if __name__ == "__main__":
     exercise(False)
     exercise(True)
     exercise(False, export=True)
+    exercise(False, joint=True)
+    exercise(True, joint=True)
