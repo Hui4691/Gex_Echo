@@ -37,6 +37,11 @@ fn schema(name: &str, phase: &str) -> Value {
         }
         _ => {
             properties = json!({"submission_id":string,"kind":{"type":"string","enum":[phase]},"payload":{"type":"object"},"evidence_refs":{"type":"array","items":string,"maxItems":12}});
+            if phase == "R1" {
+                properties["payload"]["description"] = json!(
+                    "成功仅含 verdict（值 PASS）、plan 数组及可选 risk。若无法判断，按合同提交 NEEDS_INPUT。"
+                );
+            }
             json!(["submission_id", "kind", "payload", "evidence_refs"])
         }
     };
