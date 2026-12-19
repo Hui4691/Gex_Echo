@@ -102,12 +102,12 @@ def check_revision(family, cli, worker, reviewer, rows, original):
     print("PASS confirmed revision, stale scope blocked, upstream G1, downstream G2, untouched sibling",flush=True)
 
 
-def exercise(branches=False, preserved=False):
+def exercise(branches=False, preserved=False, shared=False):
     with ExitStack() as stack:
         root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
         home, _, _, env, project, _, servers, _, _ = deployment(root, stack, 4)
         need, w, r = shadow_answers(False)
-        if branches or preserved:
+        if branches or preserved or shared:
             extra_rules(w[0], r[1])
         servers["worker"].answers = w
         servers["reviewer"].answers = r
@@ -133,6 +133,9 @@ def exercise(branches=False, preserved=False):
         def family(*args, **kw):
             return cli("family", card, *args, **kw)
 
+        if shared:
+            from paired_preserve import projected_decision
+            return projected_decision(family, project, servers, check_branches)
         if preserved:
             from paired_preserve import preserve
             return preserve(family, cli, servers, extra_rules)
@@ -261,6 +264,6 @@ if __name__ == "__main__":
     # Each journey owns its home, endpoint pair, project and database.
     with ThreadPoolExecutor(max_workers=3) as pool:
         jobs = [pool.submit(exercise, **opts) for opts in
-                ({}, {"branches":True}, {"preserved":True})]
+                ({}, {"branches":True}, {"preserved":True}, {"shared":True})]
         for job in jobs:
             job.result()

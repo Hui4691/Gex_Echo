@@ -110,3 +110,48 @@ def preserve(family, cli, servers, extra_rules):
     assert [p.read_bytes() for p in archives]==originals
     assert not worker.errors and not reviewer.errors
     print("PASS adjacent change requires fresh mechanism and delivery, old archives byte identical",flush=True)
+
+
+def projected_decision(family, project, servers, check_branches):
+    import sqlite3
+    from contextlib import closing
+    worker, reviewer = servers["worker"], servers["reviewer"]
+    del worker.answers[1:]
+    del reviewer.answers[2:]
+    worker.inspect = reviewer.inspect = lambda role,i,req: inspect_request(role,0 if role=="worker" else i%2,req)
+    _, initial = check_branches(family)
+    db = project / ".gex/board.sqlite"
+    for kid in ("a","c"):
+        _, w, r = shadow_answers(False)
+        if kid == "a":
+            w[0]["changes"] = {"D1":"冲突保留首单"}
+            w[0]["business_keys"] = {"D1":{"object":"访客预约","meaning":"冲突处理"}}
+            r[1]["decision_checks"] = {"D1":"已核验保留范围。"}
+        worker.answers.append(w[0])
+        reviewer.answers.extend(r[:2])
+        st = family("run",kid)
+        assert st["state"] == "HUMAN", str(st)[:300]
+        family("reply",kid,st["view"],"ok-"+kid,"通过，复用 D1" if kid=="a" else "通过")
+    with closing(sqlite3.connect(db.as_uri()+"?mode=ro",uri=True)) as conn:
+        source = initial["members"]["a"]["task"]
+        consumer = initial["members"]["c"]["task"]
+        assert conn.execute("select task,version from published_memory").fetchall()==[(source,1)]
+        assert conn.execute("select task,version from projection").fetchall()==[(consumer,1)]
+        impact = family("impact","B1")
+        assert set(impact["affected"]) == {"a","b","c"} and impact["outside"]=={}
+        assert impact["published_versions"] == [{"task":source,"gate":1,"version":1}]
+        c = impact["affected"]["c"]
+        assert c["basis"]=="projected_memory" and c["projected_versions"]==[1] and c["earliest"]==1
+        args = ("revise","B1",impact["binding"],"redo","核实冲突规则")
+        receipt = family(*args)
+        assert receipt["state"]=="REVIEW_REQUESTED" and family(*args)==receipt
+        assert receipt["retired"]==impact["published_versions"]
+        assert conn.execute("select * from published_memory").fetchall()==[]
+        assert conn.execute("select version from memory").fetchall()==[(1,)]
+        notices = conn.execute("""select e.task,count(*) from event e join outbox o on e.seq=o.event
+                           where e.detail='PARENT_RULE_REVIEW' and o.destination='local' group by e.task""")
+        assert dict(notices)=={row["task"]:1 for row in initial["members"].values()}
+        for row in initial["members"].values():
+            assert not conn.execute("select 1 from job where task=? and status='OPEN'",(row["task"],)).fetchall()
+    assert len(worker.calls)==3 and len(reviewer.calls)==6 and not worker.errors and not reviewer.errors
+    print("PASS publication retired, projection distinguished from use, old rows preserved, one notice per child",flush=True)

@@ -33,13 +33,9 @@ impl Workflow {
             let before=self.split_manifest(actor,root)?;
             let impact=self.impact_inner(root,rule,&before)?;
             ensure(impact["binding"]==binding,"STALE")?;
-            for id in impact["affected"].as_object().ok_or(CHANGED)?.keys(){
-                let task=text(&before["members"][id]["task"])?;
-                ensure(!self.amending(task)?,"FINISH_AMENDMENT_FIRST")?;
-                self.db.execute("UPDATE job SET status='VOID' WHERE task=? AND status='OPEN'",[task])?;
-            }
             let preserved=self.preservation(&before,&impact)?;
-            let key=store(&self.db,&json!({"preserved":preserved,"before":before,"impact":impact,"request":request,"reason":reason,"scope":self.scope}))?;
+            let pending=self.stop_affected(&before,&impact,now)?;
+            let key=store(&self.db,&json!({"pending":pending,"preserved":preserved,"before":before,"impact":impact,"request":request,"reason":reason,"scope":self.scope}))?;
             let mut source=object(&self.db,text(&before["parent"]["version"])?)?;
             source["family_revision"]=json!(key);
             source["revision"]=json!(true);
@@ -53,8 +49,11 @@ impl Workflow {
             self.db.execute("UPDATE review_path SET required=4 WHERE task=?",[root])?;
             self.db.execute("UPDATE board_link SET settled=0 WHERE task=?",[root])?;
             self.replace(root,1,&source,now)?;
+            for entry in impact["published_versions"].as_array().ok_or(CHANGED)?{
+                ensure(!self.db.prepare("SELECT 1 FROM published_memory WHERE version=?")?.exists([entry["version"].as_i64().ok_or(CHANGED)?])?,"STALE_PARENT")?;
+            }
             let ack=json!({"state":"REVIEW_REQUESTED","root":root,"revision":key,"version":self.version(root)?,
-                "binding":binding,"next":"G1","affected":impact["affected"],"outside":impact["outside"]});
+                "binding":binding,"next":"G1","affected":impact["affected"],"outside":impact["outside"],"other_tasks":impact["other_tasks"],"retired":impact["published_versions"]});
             self.remember(actor,request,&digest,&ack)?;
             Ok(ack)
         })
@@ -136,17 +135,25 @@ impl Workflow {
             let member = &before["members"][id];
             let task = text(&member["task"])?;
             let head = self.head(task)?;
-            ensure(
-                member["version"] == self.version(task)?
-                    && member["packet"] == json!(head.packet)
-                    && member["candidate"] == head.body["W"]["candidate"]
-                    && member["gate"] == head.gate,
-                "STALE_PARENT",
-            )?;
             if affected["earliest"] == 2 {
-                restart[id] = json!(self.group_start(task, 2)?);
+                let pending = &record["pending"][id];
+                ensure(
+                    pending["version"] == self.version(task)?
+                        && pending["generation"] == head.generation
+                        && head.state == "WORK"
+                        && head.gate == 2,
+                    "STALE_PARENT",
+                )?;
+                restart[id] = json!(2);
             } else {
                 ensure(impact["outside"][id].is_string(), "SCOPE_CHANGED")?;
+                ensure(
+                    member["version"] == self.version(task)?
+                        && member["packet"] == json!(head.packet)
+                        && member["candidate"] == head.body["W"]["candidate"]
+                        && member["gate"] == head.gate,
+                    "STALE_PARENT",
+                )?;
             }
             carried[id] = json!(task);
         }
@@ -158,17 +165,8 @@ impl Workflow {
         task: &str,
         id: &str,
         binding: &Value,
-        now: i64,
     ) -> Checked<Value> {
         let restart = &binding["revision"]["restart"][id];
-        if let Some(first) = restart.as_u64() {
-            let mut source = object(&self.db, &self.version(task)?)?;
-            source["revision"] = json!(true);
-            source["handoff_revision"] = binding["revision"]["receipt"].clone();
-            self.db
-                .execute("UPDATE review_path SET required=4 WHERE task=?", [task])?;
-            self.replace(task, first as u8, &source, now)?;
-        }
         let head = self.active(task)?;
         Ok(json!({"task":task,"gate":head.gate,"retained":restart.is_null(),"restart":restart}))
     }

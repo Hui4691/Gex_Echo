@@ -3,6 +3,7 @@
 use super::*;
 use portfolio::family;
 mod approval;
+mod dependencies;
 mod impact;
 pub(super) mod issues;
 mod preservation;

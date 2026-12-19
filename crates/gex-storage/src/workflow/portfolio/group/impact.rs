@@ -3,9 +3,14 @@
 use super::*;
 use gex_core::records::Dependencies;
 
-fn reach(members: &Value, direct: &BTreeSet<String>, complete: bool) -> Checked<Value> {
+pub(super) fn reach(
+    members: &Value,
+    direct: &BTreeSet<String>,
+    complete: bool,
+    projected: &BTreeMap<String, u8>,
+) -> Checked<Value> {
     let rows = members.as_object().ok_or(CHANGED)?;
-    let mut targets = BTreeMap::new();
+    let mut targets = projected.clone();
     let mut links = vec![];
     for (id, row) in rows {
         if !complete || direct.contains(id) {
@@ -45,6 +50,8 @@ fn reach(members: &Value, direct: &BTreeSet<String>, complete: bool) -> Checked<
                 "missing_evidence"
             } else if direct.contains(id) {
                 "inherited"
+            } else if projected.contains_key(id) {
+                "projected_memory"
             } else {
                 "handoff"
             };
@@ -181,12 +188,8 @@ impl Workflow {
         }
         let coverage = rule["applies_to"].as_array().ok_or(CHANGED)?;
         let complete = gaps.is_empty() && !direct.is_empty() && direct.len() == coverage.len();
-        let mut preview = reach(members, &direct, complete)?;
+        let mut preview = self.include_publications(manifest, &direct, complete)?;
         for (id, info) in preview["affected"].as_object_mut().ok_or(CHANGED)? {
-            if info["earliest"] == 2 && self.group_start(text(&members[id]["task"])?, 2)? == 1 {
-                info["earliest"] = json!(1);
-                info["grouped_approval"] = json!(true);
-            }
             if complete && files[id].is_array() {
                 info["linked_items"] = files[id].clone();
             } else {
@@ -222,7 +225,7 @@ mod tests {
             "three":{"requires":["two"],"gate":1},
             "independent":{"requires":[],"gate":3}});
         let start = BTreeSet::from(["one".to_owned()]);
-        let checked = reach(&members, &start, true).unwrap();
+        let checked = reach(&members, &start, true, &BTreeMap::new()).unwrap();
         assert_eq!(
             checked["affected"]["one"]["action"],
             "review_revision_keep_archive"
@@ -232,10 +235,16 @@ mod tests {
         assert_eq!(checked["affected"]["three"]["via"], json!(["two"]));
         assert_eq!(checked["handoffs"].as_array().unwrap().len(), 2);
         assert!(checked["outside"]["independent"].is_string());
-        let narrowed = reach(&members, &BTreeSet::from(["two".into()]), true).unwrap();
+        let narrowed = reach(
+            &members,
+            &BTreeSet::from(["two".into()]),
+            true,
+            &BTreeMap::new(),
+        )
+        .unwrap();
         assert!(narrowed["outside"]["one"].is_string());
         assert_eq!(narrowed["handoffs"].as_array().unwrap().len(), 2);
-        let fallback = reach(&members, &start, false).unwrap();
+        let fallback = reach(&members, &start, false, &BTreeMap::new()).unwrap();
         assert_eq!(fallback["affected"].as_object().unwrap().len(), 4);
         assert_eq!(fallback["affected"]["independent"]["earliest"], 1);
         assert_eq!(fallback["outside"], json!({}));

@@ -262,7 +262,7 @@ impl Workflow {
             for child in children.as_array().ok_or(INVALID)? {
                 let id=text(&child["id"])?;
                 let item=if let Some(old)=binding["revision"]["carried"][id].as_str(){
-                    self.carry_child(old,id,binding,now)?
+                    self.carry_child(old,id,binding)?
                 }else{self.spawn_child(&parent,child,&scope,&signed,actor,now)?};
                 record["children"][id]=item;
             }
