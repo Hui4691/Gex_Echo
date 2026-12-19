@@ -391,3 +391,31 @@ fn isolated_f2_plan_survives_restart_and_cannot_be_replaced() {
     f.submit(&pin, &next).unwrap();
     assert_eq!(f.state(), State::F2Confirmation);
 }
+
+#[test]
+fn inherit_only_a_checked_local_review_without_requiring_a_second_route_vote() {
+    let mut body = local();
+    body["W"]["evidence"] = json!("worker");
+    body["R2"]["evidence"] = json!("review");
+    body["R2"]["observations"] = json!([{"id":"A","actual":"denied"}]);
+    body["R2"]["analysis"] = json!({"current":"failure","need":"clarity","direction":"retry"});
+    body["R2"]["risk"] = json!({"object":"export","behavior":"wording","impact":"message","reason":"display only","count":1});
+    let project = |v: &Value| FastLab::from_reviewed(v, Policy::FinalOnly, Reviews::Each);
+    let trial = project(&body).unwrap();
+    assert_eq!(trial.state(), State::F2Plan);
+    let basis = trial.planning_basis().unwrap();
+    assert_eq!(basis["scope"]["goal"], "clarity");
+    assert_eq!(basis["scope"]["evidence"], json!(["Q1"]));
+    assert!(basis.get("observations").is_none());
+    for (key, value) in [
+        ("track", json!("sensitive")),
+        ("count", json!(2)),
+        ("reason", json!("")),
+    ] {
+        let mut invalid = body.clone();
+        invalid["R2"]["risk"][key] = value;
+        assert!(project(&invalid).is_err());
+    }
+    body["R2"]["observations"][0]["id"] = json!("another");
+    assert!(matches!(project(&body), Err("UNBOUND_REVIEW")));
+}

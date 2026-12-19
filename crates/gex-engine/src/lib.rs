@@ -3,6 +3,8 @@
 mod assurance;
 mod invariants;
 pub use assurance::version as review_version;
+#[cfg(target_os = "linux")]
+pub mod fast;
 mod media;
 mod output;
 mod projection;

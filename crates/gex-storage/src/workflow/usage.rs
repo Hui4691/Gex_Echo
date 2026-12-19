@@ -266,6 +266,18 @@ pub(super) fn report(db: &Connection, task: &str) -> Checked<Value> {
     Ok(report)
 }
 
+impl Workflow {
+    /// Reject a shadow response that has already paid for a formal review.
+    pub fn check_shadow_response(&self, id: &str) -> Checked<()> {
+        let seen: bool = self.db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pi_response WHERE digest=?)",
+            [id],
+            |r| r.get(0),
+        )?;
+        ensure(!seen, "PI_RESPONSE_REUSED")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

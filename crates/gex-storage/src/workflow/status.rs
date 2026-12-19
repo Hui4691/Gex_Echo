@@ -11,6 +11,22 @@ impl Workflow {
     /// Rebuild a shadow route from a verified G1. Neither the caller nor the
     /// model can supply an alternative source list or change a live review.
     pub fn fast_lab(&self, actor: &str, task: &str, policy: Policy) -> Checked<FastLab> {
+        self.fast_projection(actor, task, policy, false)
+    }
+
+    /// Shadow only. Inherit a verified, still-current G1 once, without
+    /// accepting a replacement draft or generating a live confirmation.
+    pub fn reviewed_fast_lab(&self, actor: &str, task: &str, policy: Policy) -> Checked<FastLab> {
+        self.fast_projection(actor, task, policy, true)
+    }
+
+    fn fast_projection(
+        &self,
+        actor: &str,
+        task: &str,
+        policy: Policy,
+        inherit: bool,
+    ) -> Checked<FastLab> {
         let tx = self.db.unchecked_transaction()?;
         self.access(actor, task)?;
         validate(&tx)?;
@@ -25,7 +41,7 @@ impl Workflow {
         )?;
         let mut body = self.head(task)?.body;
         body["entries"] = object(&self.db, &self.version(task)?)?["entries"].clone();
-        for phase in ["W", "R1"] {
+        for phase in ["W", "R1", "R2"] {
             let receipt = &body[format!("proof_{phase}")];
             let key = text(&body[phase]["evidence"])?;
             let proof = object(&self.db, key)?;
@@ -67,7 +83,12 @@ impl Workflow {
             "trace":key,"originals":proof["fast_originals"]});
             }
         }
-        let lab = FastLab::open(&body, policy, standard).map_err(Failure)?;
+        let lab = if inherit {
+            FastLab::from_reviewed(&body, policy, standard)
+        } else {
+            FastLab::open(&body, policy, standard)
+        }
+        .map_err(Failure)?;
         tx.commit()?;
         Ok(lab)
     }

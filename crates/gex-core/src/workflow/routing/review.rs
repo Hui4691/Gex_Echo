@@ -1,6 +1,42 @@
 use super::*;
 
 impl FastLab {
+    /// Host-only mapping of the checked G1 claims. Keep the original trace
+    /// distinct from a new model response. This never creates a signature.
+    pub fn from_reviewed(body: &Value, policy: Policy, standard: Reviews) -> Result<Self> {
+        let mut lab = Self::open(body, policy, standard)?;
+        let w = &body["W"];
+        let r = &body["R2"];
+        let analysis = &r["analysis"];
+        let risk = &w["risk"];
+        // Only W and R1 are asked to classify. open() already rejects an explicit R2 veto.
+        if Reviews::risk(&r["risk"]) != Reviews::Final {
+            return Err("STANDARD_REQUIRED");
+        }
+        let sources: BTreeSet<_> = lab
+            .plan
+            .as_array()
+            .ok_or("PLAN")?
+            .iter()
+            .map(|row| ident(&row["source"]))
+            .collect::<Result<_>>()?;
+        let draft = json!({"current":analysis["current"],"goal":analysis["need"],"change":analysis["direction"],
+            "boundary":risk["boundary"],"rollback":risk["rollback"],"risk":risk["reason"],
+            "impact":"local","evidence":sources,"inherited":text(&w["evidence"])?});
+        let results = r["observations"]
+            .as_array()
+            .ok_or("UNBOUND_REVIEW")?
+            .iter()
+            .map(|v| json!({"id":v["id"],"actual":v["actual"]}))
+            .collect::<Vec<_>>();
+        lab.freeze_draft(&lab.version.clone(), &draft)?;
+        let review = json!({"verdict":r["verdict"],"reason":r["risk"]["reason"],"impact":"local",
+            "observations":results,"draft":digest(&draft).map_err(|_|"BAD_SOURCE")?,
+            "plan":lab.review_basis()?["binding"],"inherited":text(&r["evidence"])?});
+        lab.submit_review(&lab.version.clone(), &review)?;
+        Ok(lab)
+    }
+
     /// F1 reuses the verified independent G1 plan. Only F2 needs a new one.
     /// Project no W draft or later review into the planning call.
     pub fn planning_basis(&self) -> Result<Value> {

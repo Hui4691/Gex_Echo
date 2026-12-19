@@ -122,7 +122,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             request = json.loads(b)
             assert request["model"] == server.model
             index = len(server.calls)
-            inspect_request(server.role, 1 if getattr(server, "retry_r2", False) else index, request)
+            getattr(server, "inspect", inspect_request)(server.role, 1 if getattr(server, "retry_r2", False) else index, request)
             server.calls.append(index)
             print(server.role, index + 1, flush=True)
             sequence = 1 if getattr(server, "replay", False) else index + 1

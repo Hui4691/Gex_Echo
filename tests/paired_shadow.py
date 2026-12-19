@@ -1,0 +1,159 @@
+"""Exercise isolated clients on a disposable copy. No product model calls."""
+import json
+import sqlite3
+import subprocess
+import tempfile
+from contextlib import ExitStack, closing
+from pathlib import Path
+
+from paired_cli import deployment
+from shadow_fixture import shadow_answers
+from test_rust_board import Watcher
+from test_rust_compat import BIN, RUST
+
+
+def inspect_shadow(role, index, payload):
+    assert (role, index) in {("worker", 0), ("reviewer", 0), ("reviewer", 1)}
+    assert set(payload) == {"phase", "step", "contract", "context"}
+    assert payload["step"] == "F2"
+
+    ctx = payload["context"]
+    if index == 0:
+        assert payload["phase"] == ("W" if role == "worker" else "R1")
+        assert set(ctx) == {"entries", "scope"}
+        blob = repr(payload)
+        assert "PLAN_SENTINEL" not in blob and "DRAFT_SENTINEL" not in blob
+    else:
+        assert payload["phase"] == "R2"
+        assert set(ctx) == {"entries", "scope", "plan", "draft"}
+        assert "PLAN_SENTINEL" in repr(ctx["plan"])
+        assert "DRAFT_SENTINEL" in repr(ctx["draft"])
+
+    assert ctx["entries"]
+    assert "GOAL_SENTINEL" in repr(ctx["scope"]["goal"])
+
+
+def exercise(board):
+    with ExitStack() as stack:
+        def snapshot():
+            with closing(sqlite3.connect((root / "shadow.sqlite").as_uri()+"?mode=ro", uri=True)) as conn:
+                return list(conn.iterdump())
+
+        root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        home, _, routes, env, project, _, servers, _, _ = deployment(root, stack, 4)
+        need, worker, reviewer = shadow_answers(board)
+        servers["worker"].answers = worker
+        servers["reviewer"].answers = reviewer
+        (home / "AGENTS.md").write_text("NEVER_SEND_07")
+
+        def invoke(*args):
+            result = subprocess.run(args, cwd=root, env=env, capture_output=True,
+                                    timeout=300, text=True)
+            assert result.returncode == 0, (result.stderr, result.stdout[:400])
+            return result.stdout
+
+        def local(*args):
+            return invoke(RUST, "--project", project, *args)
+
+        if board:
+            w = Watcher()
+            stack.callback(w.doCleanups)
+            w.setUp()
+            w.env.update(GEX_AGENT_ROUTES=str(routes), PATH=f"{w.fx.bin}:{env['PATH']}")
+            w.config["review_count"] = 4
+            w.state["card"]["description"] = need
+            w.save()
+            w.cli()
+            stop = w.wait()
+            sent = dict(w.state["sent"])
+            db = w.cfg.with_name("board.sqlite")
+        else:
+            local("init", "--reviews", "4")
+            local("new", need)
+            stop = json.loads(local("run"))
+            db = project / ".gex/board.sqlite"
+        assert (stop["state"], stop["gate"]) == ("HUMAN", 1), str(stop)[:500]
+        assert [len(s.calls) for s in servers.values()] == [1, 2]
+        with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as src:
+            with closing(sqlite3.connect(root / "shadow.sqlite")) as dst:
+                src.backup(dst)
+
+        phases = []
+        bases = []
+
+        def inspect(role, index, request):
+            assert not request.get("tools") and "NEVER_SEND_07" not in repr(request)
+            content = [x for m in request["input"] if m.get("role") == "user"
+                       for x in m["content"]]
+            assert all(x["type"] == "input_text" for x in content)
+            payload = json.loads(content[-1]["text"])
+            inspect_shadow(role, index - (1 if role == "worker" else 2), payload)
+            if payload["phase"] != "R2":
+                assert all(key not in repr(request) for key in ("PLAN_SENTINEL", "DRAFT_SENTINEL"))
+            else:
+                assert payload["context"]["plan"] == reviewer[2]["plan"]
+                assert payload["context"]["draft"] == worker[1]["draft"]
+            phases.append(payload["phase"])
+            bases.append({k: payload["context"][k] for k in ("entries", "scope")})
+
+        for server in servers.values():
+            server.inspect = inspect
+        binary = BIN / "examples/fast_shadow"
+        initial = snapshot()
+        result = json.loads(invoke(binary))
+        assert result["state"] == ("Standard(1)" if board else "F2Confirmation"), result["state"]
+        assert result["standard"] == 4 and result["events"] == 5
+        assert phases == ["R1", "W", "R2"] and bases[0] == bases[1] == bases[2]
+        runs = result["runs"]
+        assert [r["phase"] for r in runs] == phases
+        assert len({r["profile_sha256"] for r in runs}) == 3
+        assert all(r["provider_verified"] is False for r in runs)
+        print("PASS shadow", "board" if board else "local", result["state"], phases, flush=True)
+        if not board:
+            # Reuse G1's first response ID on F2 and prove W is never called.
+            server = servers["reviewer"]
+            server.replay = True
+            server.answers.append(reviewer[2])
+            server.inspect = lambda role, index, req: inspect(role, 2, req)
+            replay = json.loads(invoke(binary))
+            assert replay["state"] == "PI_RESPONSE_REUSED", replay["state"]
+            assert replay["events"] == 2 and phases[3:] == ["R1"]
+            print("PASS rejected reused G1 response", flush=True)
+        assert snapshot() == initial
+        if board:
+            # Invalidate the binding while the first F2 request is in flight.
+            def revoke(role, index, request):
+                assert index == 4
+                inspect(role, 2, request)
+                with closing(sqlite3.connect(root / "shadow.sqlite")) as dst, dst:
+                    assert dst.execute("DELETE FROM binding WHERE actor='local'").rowcount == 1
+
+            servers["reviewer"].answers.append(reviewer[2])
+            servers["reviewer"].inspect = revoke
+            rejected = json.loads(invoke(binary))
+            assert rejected == {"state": "NOT_AVAILABLE", "calls": 1, "events": 2}
+            assert phases[3:] == ["R1"]
+            print("PASS revoked during F2 planning, no draft", flush=True)
+        else:
+            # A completed W/R1 pair alone does not establish that R2 was verified.
+            with closing(sqlite3.connect(root / "shadow.sqlite")) as dst, dst:
+                assert dst.execute(
+                    "UPDATE invocation SET context='stale' WHERE phase='R2'"
+                ).rowcount == 1
+            bad = subprocess.run([binary], cwd=root, env=env, capture_output=True,
+                                 text=True, timeout=30)
+            assert bad.returncode and "UNBOUND_SOURCE" in bad.stderr, bad.stderr
+            assert phases[3:] == ["R1"]
+            print("PASS stale R2 invocation, no new call", flush=True)
+        count = [len(s.calls) for s in servers.values()]
+        if board:
+            assert w.cli() == stop and w.state["sent"] == sent
+        else:
+            assert json.loads(local("status")) == stop
+        assert [len(s.calls) for s in servers.values()] == count
+        assert all(not s.errors for s in servers.values())
+
+
+if __name__ == "__main__":
+    exercise(False)
+    exercise(True)
