@@ -47,6 +47,7 @@ impl Workflow {
         let mut preview = loop {
             let mut view = impact::reach(members, direct, complete, &local)?;
             let mut next = external.clone();
+            view["related_groups"] = self.expand_groups(actor, &external, &consumers, &mut next)?;
             next.insert(root.to_owned(), 1);
             for (id, info) in view["affected"].as_object_mut().ok_or(CHANGED)? {
                 let task = text(&members[id]["task"])?;
@@ -99,6 +100,9 @@ impl Workflow {
         }
         let mut other = json!({});
         for (task, gate) in external {
+            if self.related_root(&task)?.is_some() {
+                continue;
+            }
             let head = self.head(&task)?;
             let rev: i64 =
                 self.db

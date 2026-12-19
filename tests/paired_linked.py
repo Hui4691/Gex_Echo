@@ -2,12 +2,12 @@
 import json
 from paired_cli import booking, inspect_request
 
-def prepare(servers):
+def prepare(servers, *, approved=None):
     worker, reviewer = (servers[k] for k in ("worker", "reviewer"))
     start = len(reviewer.calls)
     del worker.answers[len(worker.calls):]
     del reviewer.answers[start:]
-    scope = worker.answers[0]["candidate"]["rules"][0]
+    scope = approved if approved is not None else worker.answers[0]["candidate"]["rules"][0]
     rule = dict(scope, behavior="保留预订冲突说明并补充改期指引，仅修改提示文案。")
     anchor = "[B1] " + rule["behavior"]
     for direction in ("交给 | to", "来自 | from"):
@@ -50,6 +50,8 @@ def prepare(servers):
 
     from shadow_fixture import shadow_answers
     _, local, plans = shadow_answers(False)
+    if approved is not None:
+        local[0]["candidate"]["rules"][0] = dict(approved)
     _, drafts, audits = booking(4)
     drafts[1]["candidate"]["rules"] = [rule]
     drafts[1]["candidate"]["files"]["design.md"] = anchor

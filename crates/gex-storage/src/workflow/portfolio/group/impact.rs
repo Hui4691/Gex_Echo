@@ -210,6 +210,17 @@ impl Workflow {
             manifest,
             preview
         ]))?);
+        let mut confirmations = json!({});
+        for (card, group) in preview["related_groups"].as_object().ok_or(CHANGED)? {
+            confirmations[card] = json!(hash(&json!([
+                "confirm-related/1",
+                self.scope,
+                preview["binding"],
+                card,
+                group
+            ]))?);
+        }
+        preview["confirmations"] = confirmations;
         Ok(preview)
     }
 }

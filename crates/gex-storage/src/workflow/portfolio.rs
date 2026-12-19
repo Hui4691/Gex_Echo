@@ -6,6 +6,15 @@ mod dispatch;
 mod group;
 mod pair;
 
+/// A new analysis never constitutes approval of the replacement candidate.
+pub struct RevisionRequest<'a> {
+    pub rule: &'a str,
+    pub binding: &'a str,
+    pub request: &'a str,
+    pub reason: &'a str,
+    pub related: Option<(&'a str, &'a Value)>,
+}
+
 /// Both approvals refer to the same owner-visible G1 and ordered split offer.
 pub struct SplitConsent<'a> {
     pub actor: &'a str,

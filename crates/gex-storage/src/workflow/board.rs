@@ -59,11 +59,14 @@ impl Workflow {
         self.poll_after.remove(cid);
     }
     pub fn current_card(&self) -> Checked<Option<String>> {
-        // Always resume execution before polling older waiting cards.
+        // Standalone cards normally run one at a time. Coordinated reviews
+        // reopen several at once: finish the oldest before polling consumers.
+        // Remote boards continue to prefer executable work.
         let mut q=self.db.prepare("SELECT b.card,a.state,b.notified=b.rendered AND b.notified IS NOT NULL
             FROM board_link b JOIN attempt a USING(task)
             WHERE a.head=1 AND a.state!='DEFERRED' AND (NOT b.settled OR a.state IN ('WORK','PLAN','REVIEW'))
-            ORDER BY a.state IN ('WORK','PLAN','REVIEW') DESC,b.rowid")?;
+            ORDER BY CASE WHEN b.card GLOB 'local_*' THEN b.rowid END,
+                     a.state IN ('WORK','PLAN','REVIEW') DESC,b.rowid")?;
         let mut rows = q.query([])?;
         while let Some(row) = rows.next()? {
             let cid: String = row.get(0)?;

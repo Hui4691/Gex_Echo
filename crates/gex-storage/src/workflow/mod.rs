@@ -13,7 +13,7 @@ mod invocation;
 pub use invocation::{Invocation, Started};
 mod maintenance;
 pub(crate) mod portfolio;
-pub use portfolio::SplitConsent;
+pub use portfolio::{RevisionRequest, SplitConsent};
 mod memory;
 mod recovery;
 mod rpc;

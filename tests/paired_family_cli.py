@@ -102,7 +102,7 @@ def check_revision(family, cli, worker, reviewer, rows, original):
     print("PASS confirmed revision, stale scope blocked, upstream G1, downstream G2, untouched sibling",flush=True)
 
 
-def exercise(branches=False, preserved=False, shared=False):
+def exercise(branches=False, preserved=False, shared=False, cross=False):
     with ExitStack() as stack:
         root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
         home, _, _, env, project, _, servers, _, _ = deployment(root, stack, 4)
@@ -148,6 +148,10 @@ def exercise(branches=False, preserved=False, shared=False):
             check_revision(family, cli, worker, reviewer, rows, original)
             return
         worker, reviewer, start = prepare(servers)
+        if cross:
+            worker.answers[1]["changes"] = {"D1":"冲突保留首单"}
+            worker.answers[1]["business_keys"] = {"D1":{"object":"访客预约","meaning":"冲突处理"}}
+            reviewer.answers[start+1]["decision_checks"] = {"D1":"已核验保留范围。"}
         current = r[1]["analysis"]
         rule = w[0]["candidate"]["rules"][0]
         first = dict(id="from", rules=["B1"], requires=[], track="standard", independent=True,
@@ -182,7 +186,8 @@ def exercise(branches=False, preserved=False, shared=False):
             assert family("show", key)["view"] == current["view"]
             request = f"approve-{key}-{gate}"
             family("reply", key, "wrong", request, "通过", error="STALE")
-            result = family("reply", key, current["view"], request, "通过")
+            publish = cross and key == "from" and gate == 2
+            result = family("reply", key, current["view"], request, "通过，复用 D1" if publish else "通过")
             if gate == 4:
                 assert result["state"] == "CLOSED" and Path(result["archive"]).is_file()
             return result
@@ -253,6 +258,10 @@ def exercise(branches=False, preserved=False, shared=False):
         assert cli("status")["family"]["seal"] == signed["seal"] and path.read_bytes() == original
         assert len(reviewer.calls) == start+31 and len(worker.calls) == 11
         print("PASS signed parent rule preview, local G1 isolation and archived seal",flush=True)
+        if cross:
+            from paired_related import related
+            assert len(after["published_versions"]) == 1, after["published_versions"]
+            return related(cli, card, rows, worker, reviewer, path, original)
         cli("new","另一张合成单")
         family("impact","B1",error="WRONG_CARD")
         family("issues",error="WRONG_CARD")
@@ -264,6 +273,6 @@ if __name__ == "__main__":
     # Each journey owns its home, endpoint pair, project and database.
     with ThreadPoolExecutor(max_workers=3) as pool:
         jobs = [pool.submit(exercise, **opts) for opts in
-                ({}, {"branches":True}, {"preserved":True}, {"shared":True})]
+                ({}, {"branches":True}, {"preserved":True}, {"shared":True}, {"cross":True})]
         for job in jobs:
             job.result()

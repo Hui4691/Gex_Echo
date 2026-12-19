@@ -6,7 +6,7 @@ use gex_core::{
 };
 use gex_engine::Engine;
 use gex_runtime::Client;
-use gex_storage::workflow::{Reply, SplitConsent};
+use gex_storage::workflow::{Reply, RevisionRequest, SplitConsent};
 use std::{
     collections::BTreeMap,
     io::Read,
@@ -29,12 +29,17 @@ pub enum Action {
     Issues,
     /// 按当前父级决定预览受影响子单和需重新核对的交接
     Impact { rule: String },
+    /// 从已结案的来源卡预览当前关联组受到的影响
+    Upstream { rule: String, current: String },
     /// 确认预览范围并重新分析父 G1，新稿须另行签认
     Revise {
         rule: String,
         binding: String,
         request: String,
         reason: String,
+        /// 当前卡号。跨组重审须从标准输入提供每组的确认摘要
+        #[arg(long)]
+        upstream: Option<String>,
     },
     /// 显示子单当前版本与签认依据
     Show { child: String },
@@ -96,22 +101,41 @@ impl Local {
         }
         let st = self.flow.card_status(card, card).map_err(|e| e.code())?;
         let task = text(&st["task_id"])?;
-        if self.flow.latest_card().map_err(|e| e.code())?.as_deref() != Some(card) {
-            return Err("WRONG_CARD".into());
+        if let Action::Upstream { rule, current } = &action {
+            return self
+                .flow
+                .upstream_impact(task, rule, current)
+                .map_err(|e| e.code().to_string());
         }
         if let Action::Revise {
             rule,
             binding,
             request,
             reason,
+            upstream,
         } = &action
         {
+            let confirmations = upstream.as_ref().map(|_| input()).transpose()?;
+            let related = upstream.as_deref().zip(confirmations.as_ref());
             let result = self
                 .flow
-                .revise_family(task, rule, binding, request, reason, now()?)
+                .revise_family(
+                    task,
+                    RevisionRequest {
+                        rule,
+                        binding,
+                        request,
+                        reason,
+                        related,
+                    },
+                    now()?,
+                )
                 .map_err(|e| e.code())?;
             self.present(card)?;
             return Ok(result);
+        }
+        if self.flow.latest_card().map_err(|e| e.code())?.as_deref() != Some(card) {
+            return Err("WRONG_CARD".into());
         }
         if st["state"] == "APPROVED"
             && let Action::Split {
@@ -192,9 +216,10 @@ impl Local {
                 .ok_or_else(|| String::from("NO_DELIVERY"))
         };
         match action {
-            Action::Revise { .. } | Action::Offer | Action::Split { .. } => {
-                Err("WRONG_STATE".into())
-            }
+            Action::Upstream { .. }
+            | Action::Revise { .. }
+            | Action::Offer
+            | Action::Split { .. } => Err("WRONG_STATE".into()),
             Action::List => Ok(group),
             Action::Impact { rule } => Ok(self
                 .flow

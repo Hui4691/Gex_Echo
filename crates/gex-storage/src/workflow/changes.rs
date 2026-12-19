@@ -2,6 +2,18 @@ use super::*;
 
 impl Workflow {
     pub(super) fn replace(&self, task: &str, gate: u8, source: &Value, now: i64) -> Checked<()> {
+        self.replace_input(task, gate, source, now)?;
+        self.invalidate_dependents(now)
+    }
+
+    // Batch callers retire all approved scopes before walking indirect links.
+    pub(super) fn replace_input(
+        &self,
+        task: &str,
+        gate: u8,
+        source: &Value,
+        now: i64,
+    ) -> Checked<()> {
         let mut first = self.group_start(task, gate)?;
         if source["workflow"] == "v2"
             && self
@@ -18,8 +30,7 @@ impl Workflow {
             params![version, task],
         )?;
         self.reopen(task, first, &self.definition(&version)?, None)?;
-        self.event(task, now, "INPUT_UPDATED")?;
-        self.invalidate_dependents(now)
+        self.event(task, now, "INPUT_UPDATED")
     }
 
     pub(super) fn clarify(
