@@ -58,6 +58,33 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             cancel: &AtomicBool::new(false),
         },
     };
+    if env::args().nth(1).as_deref() == Some("bundle") {
+        let mut st = before;
+        for phase in ["WORK", "PLAN", "REVIEW"] {
+            assert_eq!(st["gate"], 1);
+            assert_eq!(st["state"], phase);
+            st = engine.step(&task)?;
+        }
+        assert_eq!(st["gate"], 2, "{st}");
+        assert_eq!(st["state"], "WORK");
+        println!("{st}");
+        return Ok(());
+    }
+    if env::args().nth(1).as_deref() == Some("occupied") {
+        let mut stale = Shadow::start(&engine, actor, &task)?;
+        let issued = flow
+            .issue(&task, gex_platform::local::now()?, 60)
+            .map_err(|e| e.code())?;
+        assert_eq!(issued["gate"], 2);
+        assert_eq!(issued["lease"]["phase"], "W");
+        assert_eq!(stale.step(), Err("STANDARD_REQUIRED"));
+        assert!(matches!(
+            Shadow::start(&engine, actor, &task),
+            Err("STANDARD_REQUIRED")
+        ));
+        println!("blocked");
+        return Ok(());
+    }
     if env::args().nth(1).as_deref() == Some("locked") {
         assert_eq!(before["require_all_gates"], true);
         assert_eq!(before["route_preview"]["route"]["track"], "standard");

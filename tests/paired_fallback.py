@@ -13,10 +13,10 @@ from test_rust_compat import BIN, RUST
 from test_rust_board import Watcher
 
 
-def exercise(board, missing=False):
+def exercise(board, missing=False, reviews=4):
     with ExitStack() as stack:
         root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
-        _, _, routes, env, project, _, servers, cfg, save = deployment(root, stack, 4)
+        _, _, routes, env, project, _, servers, cfg, save = deployment(root, stack, reviews)
         save(cfg)
         need, worker, reviewer = shadow_answers(True)
         def read(line):
@@ -54,7 +54,7 @@ def exercise(board, missing=False):
             project = w.fx.root
             db_path = w.cfg.with_name("board.sqlite")
         else:
-            local("init", "--reviews", "4")
+            local("init", "--reviews", str(reviews))
             db_path = project / ".gex/board.sqlite"
         code = sources(project)
         code.write_text("// WORK_ONLY\n// PLAN_ONLY\n")
@@ -64,14 +64,24 @@ def exercise(board, missing=False):
             sent = dict(w.state["sent"])
         else:
             local("new", need)
-            initial = local("run")
+            initial = local("run") if reviews == 4 else local("status")
+        if reviews != 4:
+            assert initial["state"] == "WORK" and initial["gate"] == 1
+            with closing(sqlite3.connect(db_path.as_uri()+"?mode=ro", uri=True)) as src:
+                with closing(sqlite3.connect(root / "shadow.sqlite")) as dst:
+                    src.backup(dst)
+            pending = run(BIN / "examples/fast_shadow", "bundle")
+            assert pending["review_count"] == reviews and pending["gate"] == 2
+            assert [len(s.calls) for s in servers.values()] == [2,3]
+            db_path = root / "shadow.sqlite"
         code.write_text("// LIVE_CANARY")
-        assert initial["state"] == "HUMAN" and initial["route_preview"]["route"]["track"] == "fast", initial["state"]
+        assert reviews != 4 or initial["state"] == "HUMAN" and initial["route_preview"]["route"]["track"] == "fast", initial["state"]
         with closing(sqlite3.connect(db_path.as_uri()+"?mode=ro", uri=True)) as src:
             previous, = src.execute("SELECT version FROM task").fetchone()
             generation, = src.execute("SELECT gen FROM attempt WHERE head=1").fetchone()
             with closing(sqlite3.connect(root / "shadow.sqlite")) as dst:
-                src.backup(dst)
+                if reviews == 4:
+                    src.backup(dst)
                 frozen = list(dst.iterdump())
         if board and not missing:
             env["HOME"] = w.env["HOME"]
@@ -101,6 +111,11 @@ def exercise(board, missing=False):
             assert w.cli() == initial and w.state["sent"] == sent
         else:
             assert local("status") == initial
+        if reviews != 4:
+            assert run(BIN / "examples/fast_shadow", "occupied").strip() == "blocked"
+            assert [len(s.calls) for s in servers.values()] == [4, 7]
+            print("PASS bundled G1 reused before G2 only", reviews, flush=True)
+            return
         print("PASS isolated G1 restart, same-role frozen code, fresh review, no inherited approval", "board" if board else "local", flush=True)
 
 
@@ -108,3 +123,5 @@ if __name__ == "__main__":
     exercise(False)
     exercise(True)
     exercise(True, missing=True)
+    exercise(False, reviews=1)
+    exercise(False, reviews=2)

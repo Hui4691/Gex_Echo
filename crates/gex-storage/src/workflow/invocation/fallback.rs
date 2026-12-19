@@ -83,7 +83,7 @@ impl Workflow {
         )?;
         let reason = text(&last["escalation"])?.to_owned();
         let restart = copy.write(|| {
-            let old = copy.head(task)?;
+            let old = copy.fast_basis_attempt(task)?;
             let mut source = object(&copy.db, &copy.version(task)?)?;
             let mut positions = BTreeMap::new();
             // reviewed_fast_lab checked the invocation, role, generation and source.

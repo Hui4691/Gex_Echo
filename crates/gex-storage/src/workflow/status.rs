@@ -20,6 +20,44 @@ impl Workflow {
         self.fast_projection(actor, task, policy, true)
     }
 
+    // A bundled G1 remains eligible only until the very first G2 claim.
+    // Never move the live head, reopen a job or manufacture an owner stop.
+    pub(super) fn fast_basis_attempt(&self, task: &str) -> Checked<Attempt> {
+        let head = self.head(task)?;
+        if head.gate == 1 && head.state == "HUMAN" {
+            return Ok(head);
+        }
+        ensure(
+            head.gate == 2
+                && head.state == "WORK"
+                && head.retries == 0
+                && self.routes["transport"] == "paired-v1"
+                && !self.amending(task)?
+                && self
+                    .db
+                    .prepare(
+                        "SELECT 1 FROM job WHERE task=? AND gen=? AND phase='W'
+                    AND status='OPEN' AND fence=0 AND deadline=0 AND result IS NULL",
+                    )?
+                    .exists(params![task, head.generation])?,
+            "STANDARD_REQUIRED",
+        )?;
+        let first = self
+            .pending(task)?
+            .into_iter()
+            .next()
+            .ok_or(Failure("STANDARD_REQUIRED"))?;
+        ensure(
+            first.gate == 1
+                && first.state == "BUNDLED"
+                && first.packet.is_none()
+                && head.generation == first.generation + 1
+                && head.body["parents"] == json!([first.seal]),
+            "STANDARD_REQUIRED",
+        )?;
+        Ok(first)
+    }
+
     fn fast_projection(
         &self,
         actor: &str,
@@ -34,12 +72,17 @@ impl Workflow {
         let (_, standard, trial) = self.path(task)?.ok_or(Failure("STANDARD_REQUIRED"))?;
         ensure(
             !trial
-                && st["state"] == "HUMAN"
-                && st["gate"] == 1
-                && st["route_preview"]["route"]["track"] == "fast",
+                && ((st["gate"] == 1
+                    && st["state"] == "HUMAN"
+                    && st["route_preview"]["route"]["track"] == "fast")
+                    || (st["gate"] == 2
+                        && st["state"] == "WORK"
+                        && standard != Reviews::Each
+                        && self.routes["transport"] == "paired-v1")),
             "STANDARD_REQUIRED",
         )?;
-        let head = self.head(task)?;
+        let head = self.fast_basis_attempt(task)?;
+        let generation = head.generation;
         let decisions = if inherit {
             Some(self.decisions_for(task, &head)?)
         } else {
@@ -48,6 +91,14 @@ impl Workflow {
         let mut body = head.body;
         let source = object(&self.db, &self.version(task)?)?;
         body["entries"] = source["entries"].clone();
+        if st["gate"] == 2 {
+            ensure(
+                source["require_all_gates"] != true
+                    && source.get("family").is_none()
+                    && shadow(&body, policy)["route"]["track"] == "fast",
+                "STANDARD_REQUIRED",
+            )?;
+        }
         for phase in ["W", "R1", "R2"] {
             let receipt = &body[format!("proof_{phase}")];
             let key = text(&body[phase]["evidence"])?;
@@ -58,13 +109,7 @@ impl Workflow {
                     "SELECT i.manifest FROM invocation i JOIN job j USING(task,gen,phase,fence)
              WHERE i.task=? AND i.gen=? AND i.phase=? AND i.context=?
              AND j.status='DONE' AND j.result=?",
-                    params![
-                        task,
-                        st["generation"].as_i64().ok_or(CHANGED)?,
-                        phase,
-                        context,
-                        hash(receipt)?
-                    ],
+                    params![task, generation, phase, context, hash(receipt)?],
                     |r| r.get(0),
                 )
                 .optional()?
@@ -76,7 +121,7 @@ impl Workflow {
                     && manifest["source"] == st["version"]
                     && manifest["gate"] == 1
                     && lease["task"] == task
-                    && lease["gen"] == st["generation"]
+                    && lease["gen"] == generation
                     && lease["phase"] == phase
                     && proof["phase"] == phase
                     && proof["source"] == st["version"]
@@ -86,7 +131,7 @@ impl Workflow {
                 "UNBOUND_SOURCE",
             )?;
             if phase == "W" {
-                body["fast_basis"] = json!({"task":task,"source":st["version"],"generation":st["generation"],
+                body["fast_basis"] = json!({"task":task,"source":st["version"],"generation":generation,
             "trace":key,"originals":proof["fast_originals"]});
             }
         }
