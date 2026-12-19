@@ -1,0 +1,14 @@
+#!/usr/bin/env python3
+import hashlib,json,sys
+from pathlib import Path
+root=Path(__file__).resolve().parents[1]
+manifest=json.loads((root/"core-parity.json").read_text())
+bad=[]
+for name,digest in manifest["files"].items():
+ p=root/name
+ if not p.is_file() or hashlib.sha256(p.read_bytes()).hexdigest()!=digest: bad.append(name)
+if bad:
+ print("CORE_PARITY_FAILED")
+ print("\n".join(bad))
+ raise SystemExit(1)
+print("core parity ok: "+str(len(manifest["files"]))+" files")
