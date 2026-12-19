@@ -59,18 +59,28 @@ impl Workflow {
         Ok((a, phase))
     }
     pub fn renew(&self, lease: &Value, now: i64, ttl: i64) -> Checked<()> {
+        self.write(|| {
+            let (a, phase) = self.live(lease, now)?;
+            self.extend_deadline(lease, &a, phase, now, ttl)
+        })
+    }
+    pub(super) fn extend_deadline(
+        &self,
+        lease: &Value,
+        a: &Attempt,
+        phase: Phase,
+        now: i64,
+        ttl: i64,
+    ) -> Checked<()> {
         let deadline = now
             .checked_add(ttl)
             .filter(|&d| d > now)
             .ok_or(Failure("BAD_TTL"))?;
-        self.write(|| {
-            let (a, phase) = self.live(lease, now)?;
-            self.db.execute(
-                "UPDATE job SET deadline=max(deadline,?) WHERE task=? AND gen=? AND phase=?",
-                params![deadline, text(&lease["task"])?, a.generation, phase.id()],
-            )?;
-            Ok(())
-        })
+        self.db.execute(
+            "UPDATE job SET deadline=max(deadline,?) WHERE task=? AND gen=? AND phase=?",
+            params![deadline, text(&lease["task"])?, a.generation, phase.id()],
+        )?;
+        Ok(())
     }
     /// This accepts host-verified, normalized results. It is not a model or channel endpoint.
     /// Artifacts, receipt, task state, event and outbox commit in one SQLite transaction.

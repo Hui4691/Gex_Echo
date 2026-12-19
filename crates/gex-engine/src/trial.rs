@@ -31,7 +31,7 @@ impl Trial<'_> {
         let mut trail = vec![];
         for i in 0..scope.max_turns() {
             self.flow
-                .renew(call.lease(), now()?, 600)
+                .renew_call(call, now()?, 600)
                 .map_err(|e| e.code())?;
             let tools = matches!(self.mode, "bridge" | "P2") && phase != "W";
             let mut view = if self.mode == "P0" || phase == "W" {

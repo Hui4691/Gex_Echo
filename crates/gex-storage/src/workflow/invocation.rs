@@ -1,3 +1,4 @@
+mod guard;
 use super::*;
 
 /// Internal service data. Only the narrower, role-filtered prompt may leave
@@ -255,12 +256,10 @@ impl Workflow {
         self.write(|| {
             let lease=call.lease();
             let task=text(&lease["task"])?;
-            let (mut head,phase)=self.live(lease,now)?;
+            let (mut head,phase)=self.check_invocation(call,now)?;
             let token=text(&call.manifest["invocation"])?;
             let context=hash(&call.manifest)?;
-            let original:Option<String>=self.db.query_row("SELECT manifest FROM invocation WHERE id=? AND task=? AND gen=? AND phase=? AND fence=? AND context=? AND feedback IS NULL",
-                params![token,task,head.generation,phase.id(),lease["fence"].as_i64().ok_or(CHANGED)?,context],|r|r.get(0)).optional()?;
-            ensure(parse(&original.ok_or(Failure("STALE"))?)?==call.manifest && call.manifest["input"]==hash(&call.context)? && call.manifest["source"]==self.version(task)?,"STALE")?;
+            ensure(call.manifest["input"]==hash(&call.context)?,"STALE")?;
             if let Some(version)=call.manifest.get("preview") {
                 let capture=&proof["preview"];
                 ensure(capture["binding"]==*version && capture["version"]==*version,"STALE_BINDING")?;

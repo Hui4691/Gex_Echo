@@ -93,9 +93,9 @@ impl Trial<'_> {
         let mut cache = BTreeMap::<String, (String, Value)>::new();
         let mut staged = Staged::default();
         let mut attempts = Vec::new();
-        let mut handle = |request: &Value, name: &str, args: &Value| {
+        let mut resolve = |request: &Value, name: &str, args: &Value| {
             self.flow
-                .renew(call.lease(), now()?, 600)
+                .renew_call(call, now()?, 600)
                 .map_err(|e| e.code())?;
             let id = hash(request)?;
             let digest = hash(&json!([name, args]))?;
@@ -127,6 +127,16 @@ impl Trial<'_> {
             cache.insert(id, (digest, result.clone()));
             Ok(result)
         };
+        let mut handle = |request: &Value, name: &str, args: &Value| {
+            let answer = resolve(request, name, args)?;
+            if self.cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                return Err("INTERRUPTED");
+            }
+            self.flow
+                .check_trial_reply(call, now()?)
+                .map_err(|e| e.code())?;
+            Ok(answer)
+        };
         let reply = self.route.run(
             phase,
             prompt,
@@ -136,7 +146,7 @@ impl Trial<'_> {
         )?;
         call.measured(&reply.evidence);
         self.flow
-            .renew(call.lease(), now()?, 600)
+            .renew_call(call, now()?, 600)
             .map_err(|e| e.code())?;
         if !inquiry.missing.is_empty() {
             return Err("REQUIRED_SOURCE");

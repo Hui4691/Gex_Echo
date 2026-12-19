@@ -65,7 +65,7 @@ impl Engine<'_> {
         }
         for i in 0..scope.max_turns() {
             self.flow
-                .renew(call.lease(), now()?, 600.max(timeout + 120))
+                .renew_call(call, now()?, 600.max(timeout + 120))
                 .map_err(|e| e.code())?;
             let mut payload = scope.render().clone();
             if !scope.awaiting_restatement()

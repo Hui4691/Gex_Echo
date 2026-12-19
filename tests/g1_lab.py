@@ -51,6 +51,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         send("response.created", response=resp)
         answer = None
         if tools:
+            if idx == faults.get(mode):
+                from trial_withdraw import withdraw
+
+                withdraw(private, "invalidated" if mode == "invalidated" else "revoked")
+                injected.append(idx)
             position = idx - 3 if mode == "recovery" and idx > 3 else idx
             kind = ["R1", "R2"][(position - 1) // turns]
             step = (idx - 1) % turns
@@ -161,6 +166,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         send("response.completed", response=resp)
 
 
+faults = {"revoked": 1, "revoke-stage": 2, "revoke-final": 3, "invalidated": 1}
 tmpdir = tempfile.TemporaryDirectory()
 endpoint = tmpdir.name + "/gateway"
 server = socketserver.UnixStreamServer(endpoint, Handler)
@@ -224,7 +230,10 @@ for mode in sys.argv[1:] or ["P0"]:
         policy = cfg / "research.json"
         policy.write_text(dumps(dict(wiki=[], code=["booking.ts"], skills=True)))
         policy.chmod(0o600)
-        tools = mode in ("P2", "forged", "bridge", "broken", "cross", "recovery")
+        injected = []
+        private = root / "tmp"
+        private.mkdir(mode=0o700)
+        tools = mode in faults or mode in ("P2", "forged", "bridge", "broken", "cross", "recovery")
         turns = 3 if tools and mode != "bridge" else 2
         reqs = []
         wire = []
@@ -260,7 +269,7 @@ for mode in sys.argv[1:] or ["P0"]:
         start = time.monotonic()
         p = subprocess.run(
             [os.environ["LAB"]],
-            env={"HOME": tmpdir.name, "PATH": "/usr/bin:/bin"},
+            env={"TMPDIR": str(private), "HOME": tmpdir.name, "PATH": "/usr/bin:/bin"},
             cwd=root,
             input=dumps(args),
             capture_output=True,
@@ -282,6 +291,17 @@ for mode in sys.argv[1:] or ["P0"]:
                 and stages[-1]["state"] == "BLOCKED_RUNTIME"
                 and stages[-1]["detail"] == "BAD_FORMAT"
             )
+            continue
+        if mode in faults:
+            assert injected == [faults[mode]]
+            assert len(reqs) == faults[mode] and "W_CANARY" not in dumps(reqs)
+            assert len(stages) >= 1 and stages[0]["state"] == "PLAN"
+            if mode == "invalidated":
+                assert p.returncode != 0 and "STALE" in p.stderr and len(stages) == 1
+            else:
+                assert p.returncode == 0 and len(stages) == 2
+                assert stages[-1] == dict(state="BLOCKED_RUNTIME", detail="NOT_AVAILABLE", trial=None)
+            print("PASS denied", mode, len(reqs))
             continue
         if mode in ("broken", "cross"):
             assert (
