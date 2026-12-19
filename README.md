@@ -1,144 +1,89 @@
 # <img src="docs/figures/gex-echo-logo.png" alt="" width="32" height="32" align="absmiddle"> Gex Echo
 
-**面向复杂业务系统的 AI 产品设计与独立验收框架**
+[![Gex Echo 产品设计与独立验收](docs/figures/system.zh.png)](docs/figures/system.zh.png)
 
-[English](README.en.md) · [四关流程](#一条需求如何走到交付) · [五项核心能力](#五项核心能力) · [本人决定](#本人决定) · [系统设计](#系统设计) · [快速开始](#快速开始)
+**Gex Echo 把业务需求转成经过独立验收的产品方案、交互原型和研发规格。** Codex CLI 查证与设计，Pi 独立验收，产品负责人决定取舍。
 
-用户说“加一个预约按钮”，真正的问题可能是两个入口能同时占用同一时段。谁有权确认？第二位提交者看到什么？Gex Echo 帮产品负责人查清现状、选定方案，再把同一条决定落实到交互原型、PRD 和验收用例。
-
-**Codex CLI** 查证和起草，**Pi** 使用不同家族的模型，先独立制定验收计划，再按冻结的计划核稿。**Rust 宿主**管理权限、证据和版本，将每次签认绑定到 SQLite 账本里的具体稿件。产品负责人决定取舍。
-
-[选择处理路径](#需求分流) · [配置两个角色](docs/install-rust.md) · [下载 Linux x86_64 版](https://github.com/Hui4691/Gex_Echo/releases/tag/v0.0.10)
-
-[![框架总图。主服务协调两个 Agent 推进四关，负责人确认本次方案，选定可复用的业务决定，另行批准检查方法。](docs/figures/system.zh.png)](docs/figures/system.zh.png)
-
-## 谁适合使用
-
-| 使用者 | 可以用它完成什么 |
-| --- | --- |
-| B 端、SaaS 产品经理 | 沿业务流程梳理权限、存量数据、跨模块依赖和异常恢复，明确改动会影响谁。 |
-| 独立开发者 | 开工前推演方案、验证交互，把预期结果写成可检查的规格。 |
-| AI 编程工具的重度用户 | 把已确认的产品规则、原型和验收用例交给 Codex、Pi 等开发 Agent，减少实现时的猜测。 |
-| AI Agent 框架开发者 | 研究或复用按角色提供资料、独立验收、版本审批、决策记忆与方法进化的实现。 |
+[English](README.en.md) · [快速开始](#快速开始) · [Linux 下载](https://github.com/Hui4691/Gex_Echo/releases/latest) · [安装与配置](docs/install-rust.md)
 
 ## 需求分流
 
-G0 用工作端和独立验收端的首次判断识别范围与风险，复用已有调用。终端和 Multica 默认都走标准四关。
+[![G0 分流、快速升档与关联需求联验](docs/figures/routing.zh.png)](docs/figures/routing.zh.png)
 
-![G0 分流为快速两步、标准四关和关联需求，快车道被否决时回到标准 G1。](docs/figures/routing.zh.png)
+终端与 Multica 默认走标准四关。局部小改可在项目配置中设置 `project.fast_review`，用 `final` 确认交付，或用 `both` 分别确认范围与交付。关联需求通过本地 [family 命令](crates/gex-cli/src/local/family.rs) 拆分和联验。
 
-| 需求举例 | 怎样推进 | 负责人何时确认 |
+## 四关交付
+
+[![从需求范围到交付文件](docs/figures/reuse.zh.png)](docs/figures/reuse.zh.png)
+
+| 关卡 | 核心任务 | 交付 |
 | --- | --- | --- |
-| 只调整预约失败提示，权限和状态不变 | 可选快速两步。F1 核对改动范围和依据，F2 交付并独立验收。验收端发现超出局部范围时可否决，回到标准 G1。 | `final` 只确认交付，`both` 先确认范围、再确认交付。 |
-| 两个入口要共用预约名额 | 标准四关。查清占用规则，设计冲突处理，回放双方操作，再交付规格。 | 可选 4、2、1 次确认。每关均有独立验收。 |
-| 预约、取消与候补递补相互依赖 | 本地终端先做总体 G1，再按可独立验收的业务结果拆分。有关联的子单在 G2 后核对状态与责任，在 G4 后复验交接。 | 确认拆分方案，最后核对整组业务结果。[父子单命令](crates/gex-cli/src/local/family.rs) |
+| G1 需求分析 | 查清真实目标、系统现状和可行性，比较复用、简化与不开发 | 需求范围、现状依据，涉及分支或交接时附业务流程图 |
+| G2 产品设计 | 确定在哪些入口增加哪些功能、上下游怎样衔接，逐场景验证并删减冗余功能 | 产品计划、业务时序、场景清单 |
+| G3 交互验证 | 回放正常操作、异常与恢复路径 | 功能地图、控件说明、交互原型或后台场景演示 |
+| G4 规格交付 | 盲读交付文件，再核对已确认的规则与场景 | PRD、架构图、验收用例和带清单的 ZIP |
 
-Linux 发布包包含 `fast-trial`。接单前，在本地 `.gex/project.json` 或看板配置的 `project` 对象里设置 `fast_review` 为 `final` 或 `both`。省略该字段时走标准流程。需要强制逐关确认的项目用 `init --require-all-gates`。升档后，快速阶段的确认不会代签标准方案。
+## 独立验收
 
-## 一条需求如何走到交付
+[![先冻结验收计划，再开放稿件](docs/figures/sequence.zh.png)](docs/figures/sequence.zh.png)
 
-四关分别解决四个产品问题。每关都留下下一关能直接使用的成果。
+**R1 制定计划。** Pi 根据原始需求独立查证，列出反例和预期结果。G2 起纳入前关规则与签认状态，G1 已确认时一并提供范围和相关依据。当前草稿和个人偏好对 R1 隐藏。
 
-| 关卡 | 这一关要回答什么 | 留给后续的成果 |
-| --- | --- | --- |
-| G1 · 需求分析 | 用户真正要解决什么问题？当前能力能否复用？什么方案更简单，做得成吗？ | `scope.md` 说明目标、可行路径与场景取舍。多分支或交接另附 `facts.md` 现状依据与 `flow.md` 业务流程图。 |
-| G2 · 详细产品设计 | 哪些模块和入口要加什么功能？上下游如何接入？少做一项还能达标吗？ | `design.md` 写产品计划、功能落点、规则和实施顺序，`sequence.md` 说明协作，`scenarios.md` 按真实操作逐项验证。 |
-| G3 · 页面与交互设计 | 用户从哪里进入？哪些操作可以沿用？成功、拒绝、取消和重试时分别看到什么？ | `map.md` 关联功能和场景，`controls.md` 说明页面或节点行为。有界面时回放原型中的操作，纯后台流程用场景演示。 |
-| G4 · 规格与交付 | 研发和测试只拿到交付包，能否理解边界、实现方案并验证结果？ | 复用前三关的有效版本，补齐测试数据、操作步骤、依赖和发布要求。负责人签发后导出 ZIP。 |
+**R2 核稿。** Pi 在新会话中按冻结计划逐项核对稿件和证据。缺陷交回修订，影响重大的方案分歧可交负责人裁决。
 
-验收端在第四关先只读交付文件，复述它理解的产品行为并指出疑问，再对照原始依据正式核稿。这个顺序能暴露一种常见遗漏——团队只有回去翻讨论记录，才能弄清规格里某句话的意思。
+## 资料与记忆
 
-## 五项核心能力
+[![按角色逐层查阅资料与技能](docs/figures/context.zh.png)](docs/figures/context.zh.png)
 
-### 1. 渐进式披露
+宿主按项目、角色和关卡提供冻结资料。G1 可按角色开启[快照 MCP](crates/gex-cli/src/snapshot.rs)，自主检索 Wiki 和代码，引用原文并记录查阅回执。技能从目录、条件与例外展开到原文及引用。
 
-旧方案能解释系统为什么做成今天这样，却未必适合新的目标。主服务先给出原始需求、必须遵守的约束和当前角色有权查看的资料目录。Agent 带着问题查摘要，再按需打开原文。阅读回执区分“目录里有这份资料”和“实际读过这份资料”。
+[![本单决定与跨需求复用](docs/figures/memory.zh.png)](docs/figures/memory.zh.png)
 
-核对现状时，已有行为、已确认的业务规则和本次提议分别记录。缺少会改变方案的关键事实时，流程暂停，请负责人补充。
-
-默认由宿主按需提供资料。需要 G1 自主查证时，在创建账本前给相应角色加 `"investigation":"g1-mcp-v1"`，并准备兼容的 Responses 网关和冻结调查资料。角色可通过[快照 MCP](crates/gex-cli/src/snapshot.rs) 搜索获授权的 Wiki 和代码，按行打开原文，追查关联文件。技能按 L0 目录、L1 触发条件与例外、L2 原文及引用逐层展开。检索摘要只用于定位，引用证据须打开原文。工作端使用 ChatGPT 登录时由宿主代查。其他关卡也沿用宿主查证。
-
-![按角色提供目标和约束，再从可读目录查到原文与出处。](docs/figures/context.zh.png)
-
-### 2. 独立验收
-
-Pi 分别在两个独立会话里制定计划和验收稿件。宿主控制每次会话能看到的内容。
-
-| 阶段 | Pi 能看到什么 | 需要交回什么 |
-| --- | --- | --- |
-| R1 · 独立制定计划 | G1 从原始需求和授权依据出发。G2 起带入适用的前关规则及签认状态。G1 已确认时，还会带入需求范围，以及已提供的现状依据和流程图。当前草稿与个人偏好始终不可见。 | 哪些反例能推翻方案、预期结果是什么、需要什么证据。宿主先冻结计划，再开放稿件。 |
-| R2 · 按计划核稿 | 冻结计划、对应版本的候选稿和验证证据。G4 正式核稿前另做一次只看交付文件的盲复述。 | 按检查项说明结论和证据。缺陷要写明触发条件与后果，修订后复验。 |
-
-G1 还要求两端独立判断整单应当实施、暂缓还是不做。例如，R1 可以先问“两人同时提交，能否都预约成功”。R2 再检查方案能否保证只有一单生效，以及另一位用户如何继续操作。关键事实缺失时可以补问。G1、G2 遇到两种都能成立且影响重大的方向时，可以把依据、代价和改选条件交给负责人裁决。
-
-![先从需求推演反例并锁定计划，再开放稿件、核对证据。](docs/figures/sequence.zh.png)
-
-### 3. 跨关产物复用
-
-业务规则决定用户能做什么，场景说明怎样观察结果。功能地图用场景编号把规则连到页面、操作或后台节点。组装交付包时，程序会检查每条规则有没有对应场景、每个场景能否找到操作路径，以及验收用例是否改变了原先确认的结果。
-
-![需求范围、规则与场景、页面动作和原型在第四关组装成不同交付件。](docs/figures/reuse.zh.png)
-
-| 团队拿到的文件 | 内容从哪里来 |
-| --- | --- |
-| 产品需求文档 `prd.md` | G1 的范围与流程、G2 的业务规则、G3 的逐页行为，以及 G4 补充的实施依赖。 |
-| 业务时序 `sequence.md`、功能地图 `map.md`、功能架构 `architecture.md` | 沿用业务时序和功能地图，由地图生成架构图，保留可编辑图源。 |
-| 交互原型 `prototype.html` 或场景演示 `demo.md` | 保留经过验收的原件，方便研发和测试按路径核对。 |
-| 验收用例 `acceptance.md`、可选操作指南 `guide.md` | 复用场景、预期结果和操作入口，补齐执行所需的数据与步骤。 |
-| 文件清单 `manifest.json` | 用文件摘要核对交付内容。审批记录和内部反馈保留在执行端。 |
-
-### 4. 业务决策记忆
-
-**这次已经确定的事，下次还适用吗？** 同一需求的后续关卡沿用有效决定。跨需求复用要由负责人单独选中，例如在通过时指定通知中的决定编号。每条记录保留来源、业务含义和版本，可以查回或撤销。新任务固定一份快照，后来的修改不会悄悄替换正在审阅的依据。
-
-![已批准的决定在本单沿用，只有负责人选中的条目进入项目记忆。](docs/figures/memory.zh.png)
-
-### 5. 方法自进化
-
-决策记忆回答“这项业务怎么定”，检查方法回答“下次遇到类似的问题应该怎么查”。
-
-结单后，维护者先定位漏检原因。缺资料就补来源，确实缺少检查步骤时，再给工作端或验收端提出方法变更，写明适用条件和例外。复验既要能发现原来的错误，也要能放过合理的替代方案和不适用的情形。
-
-新方法还需在另一条已结案需求上独立复验。要推广为通用方法，还须经过跨项目验证。负责人单独批准后，新任务才会采用对应版本。方法可以回退，更新过程不修改模型权重。
-
-![从真实漏检到归因、提案、独立复验、批准和新任务使用。](docs/figures/learning.zh.png)
+项目事实供两端核对，个人偏好仅供工作端使用。负责人选定的决定可跨需求复用，变更时按来源和版本追踪影响。
 
 ## 本人决定
 
-**标准四关都要验收，哪些时候需要你拍板？** 工作端负责起草和修订，验收端判断证据是否充分，产品负责人决定是否接受本次呈交的版本。
+[![标准四关的确认安排](docs/figures/reviews.zh.png)](docs/figures/reviews.zh.png)
 
-![工作端交稿、独立验收、暂存或交给负责人确认，以及退回修订的路径。](docs/figures/cycle.zh.png)
-
-默认逐关确认。选择两次时，先看需求与产品设计，再看交互和交付。选择一次时，最后审阅四关的完整版本。合并确认前，已经验收的稿件可以供后关使用，仍标记为待确认。中途风险升高时，系统会从最早遗漏的确认点补审。
-
-![四次、两次和一次确认的时间点。空圈表示暂存，黄勾表示负责人确认整组。](docs/figures/reviews.zh.png)
-
-**“通过”表示接受通知中展示的建议。** 如果第一关建议暂缓或不做，系统会停在第一关请你确认。通过会暂缓或终止整单。暂缓后可用 `恢复：条件变化` 重新分析。
+默认逐关确认。初始化时可用 `--reviews 2` 或 `--reviews 1` 合并确认。每次签认绑定当前卡片和修订号。
 
 <details>
-<summary>逐关确认时，主服务和两个 Agent 如何协作？</summary>
+<summary>协作与退回</summary>
 
-主服务把本次审阅绑定到具体任务、关卡、稿件和修订号。收到回复时核对操作者与版本，过期回复不能批准新版，重复回复不会多推进一关。
+[![协作与退回](docs/figures/cycle.zh.png)](docs/figures/cycle.zh.png)
 
-![逐关确认时序。从提交、起草、独立计划、复核，到本人确认和下一关。](docs/figures/checkpoint.zh.png)
+工作端自检后交稿，验收通过后按项目策略呈交。
 
 </details>
 
 <details>
-<summary>什么时候补充、退回、更正或重试？</summary>
+<summary>逐关确认时序</summary>
 
-- 缺少业务事实时回复 `补充：具体事实`。通常从本关继续，提问中已注明重审起点时按提示重开。
-- 当前方案需要修改时回复 `退回：修改意见`。合并确认时退回本次呈交的整组。
-- 已确认的业务前提变化时回复 `更正G1：新前提`，将 G1 换成最早受影响的关卡。更早的有效成果继续保留。
-- 出现无法解决的分歧时，由负责人调整范围或终止。运行环境故障则修复后回复 `重试`。
+[![逐关确认时序](docs/figures/checkpoint.zh.png)](docs/figures/checkpoint.zh.png)
 
-![资料不全、稿件退回、争议与运行故障由不同角色处理。](docs/figures/recovery.zh.png)
+用当前通知中的卡片编号和修订号回复。
+
+</details>
+
+<details>
+<summary>补充、退回与重试</summary>
+
+[![补充、退回与重试](docs/figures/recovery.zh.png)](docs/figures/recovery.zh.png)
+
+可回复 `补充：具体事实`、`退回：修改意见`、`更正G1：新前提` 或 `重试`。
+
+</details>
+
+<details>
+<summary>方法自进化</summary>
+
+[![方法自进化](docs/figures/learning.zh.png)](docs/figures/learning.zh.png)
+
+从漏检中提炼检查方法，经独立复验和负责人批准后供新任务使用。
 
 </details>
 
 ## 系统设计
-
-Rust 宿主从账本恢复进度，按当前关卡重新提供每个角色可以查看的材料。两个客户端分别在隔离环境中运行，各自连接独立端点。个人偏好仅提供给工作端。
 
 ```mermaid
 flowchart TD
@@ -154,76 +99,22 @@ flowchart TD
     H --> O["负责人审阅与交付"]
 ```
 
-| 模块 | 职责与扩展边界 |
-| --- | --- |
-| [终端](crates/gex-cli/src/local.rs)与 [Multica 看板](crates/gex-cli/src/board/multica.rs) | 接收需求、呈现待审稿和交付文件。回复时核对项目、原任务、回复人和通知版本。 |
-| [流程调度](crates/gex-engine/src/lib.rs)与[状态管理](crates/gex-storage/src/workflow/mod.rs) | 调用角色、检查结果、执行返修和审批。模型给出判断，程序校验身份、版本与状态。 |
-| [资料披露](crates/gex-knowledge/src/disclosure/mod.rs)与[角色方法](gex_echo/skills/) | 按项目、角色和关卡组织资料。工作端可以读取获准的个人偏好，验收端依据业务事实判断。 |
-| [模型客户端](crates/gex-runtime/src/lib.rs)与[交互验证](gex_echo/preview/) | 由 Codex CLI 起草、Pi 验收。Ego Browser 回放界面操作并记录可见结果。实际权限、数据写入和第三方接口仍需在目标环境联调。 |
-| [需求分流](crates/gex-core/src/workflow/routing.rs)与[父子单](crates/gex-storage/src/workflow/portfolio.rs) | 判断快速路径是否适用，跟踪依赖，核对跨单交接。 |
-| [决策记录](crates/gex-storage/src/workflow/decisions.rs)与[变更处理](crates/gex-storage/src/workflow/changes.rs) | 追踪决定的来源与版本，核对变更影响的签认范围。 |
-| [交付组装](crates/gex-core/src/checks/compose.rs)与[文件校验](crates/gex-delivery/src/lib.rs) | 连接规则、场景、页面与验收用例，校验文件、图源和交付版本。 |
-
-更多实现细节见[工作流与数据约定](docs/engineering-contracts.md)和[中英文图源](docs/figures/README.md)。
-
-## 与规格驱动开发衔接
-
-Gex Echo 可以为开发 Agent 提供上游输入。产品团队先确认业务边界、交互结果和验收条件，开发团队再结合代码库确定技术方案、改动范围和实现任务。
-
-| 下游工作流 | 可以怎样使用交付包 |
-| --- | --- |
-| [Spec Kit](https://github.com/github/spec-kit) | 用 PRD 和场景说明需求与成功标准，规划实现时再对照功能地图和业务时序检查依赖。 |
-| [OpenSpec](https://github.com/Fission-AI/OpenSpec) | 在已有系统中，把本次确认的变化与现行规格对照，提取新增、修改或移除的行为，用验收用例检查变更范围。 |
-
-目前通过文件交接。自动生成对应工具的目录、同步规格或回写开发状态，属于后续集成方向。
+Rust 宿主用 SQLite 记录任务、证据、版本和签认。两个客户端各自连接独立端点。
 
 ## 快速开始
 
-**适用平台为 Linux x86_64。** 下载 [v0.0.10 安装包和 SHA256SUMS](https://github.com/Hui4691/Gex_Echo/releases/tag/v0.0.10)，按[安装说明](docs/install-rust.md)校验、解压并保留整个目录。[主线相对发布版的变化](https://github.com/Hui4691/Gex_Echo/compare/v0.0.10...main)包括 G3 带标题的页面编号识别和更具体的返修提示。
-
-安装包提供 Rust 宿主。运行前需准备 bubblewrap、Codex CLI、Pi 和两个独立端点。默认配置通过两个私有 Unix 套接字访问 `POST /v1/responses`，验收端须支持截图。浏览器回放另需 Node.js、Chromium 和 Ego Browser。
-
-<details>
-<summary>从源码构建与发布包相同的功能集</summary>
-
-安装 Rust 稳定版和 C 编译器后，在仓库根目录执行以下命令。
+按[安装说明](docs/install-rust.md)配置 Linux x86_64、Codex CLI、Pi 和浏览器回放环境。在 `~/.config/gex-echo/routes.json` 为两端选择不同家族的模型。准备 UTF-8 需求文件后，在业务目录执行以下命令。
 
 ```bash
-cargo build --release --locked --features fast-trial -p gex-cli --bin gex-rs
-export PATH="$PWD/target/release:$PATH"
-gex-rs --version
-```
-
-</details>
-
-建账前在 `~/.config/gex-echo/routes.json` 中分别配置 `worker` 与 `reviewer`。两端选择不同模型家族，各自设置型号 `model`、推理档位 `thinking` 和等待时间 `timeout_secs`。[配置示例](docs/install-rust.md)中的型号可替换。测试环境可用 `GEX_AGENT_ROUTES` 指定独立配置，另建账本，旧任务保留原配置。运行 `gex-rs doctor` 核对本机环境。此命令不发起推理，远端模型身份和视觉能力仍需实测。
-
-进入源码之外的业务项目目录，准备好 UTF-8 需求文件，再执行以下命令。初始化时可加 `--reviews 2` 或 `--reviews 1` 调整最低确认次数。
-
-```bash
+gex-rs doctor
 gex-rs init --name "项目名称"
 gex-rs new "需求标题" --file requirement.md
 gex-rs run
 gex-rs status
 ```
 
-查看本版文件后，用 `gex-rs reply 卡片编号 修订号 '回复内容'` 回复，卡片编号和修订号取自当前通知。回复含义见[本人决定](#本人决定)。
+执行 `run` 会将所选资料发送给配置的模型服务。核对稿件后用 `gex-rs reply 卡片编号 修订号 通过` 签认。
 
-### 初始化个人与项目记忆
-
-两类记忆初始均为空。可按需让客户端读取对应技能，先预览来源、内容和保存位置，确认后再写入。
-
-| 技能 | 在哪里生效 |
-| --- | --- |
-| [初始化个人记忆](skills/gex-init-personal-memory/SKILL.md) | `~/.config/gex-echo-community/personal.json` 保存工作偏好，只提供给工作端。 |
-| [初始化项目记忆](skills/gex-init-project-memory/SKILL.md) | `.gex/knowledge.json` 保存当前项目中有来源的事实和约束，供工作端与验收端核对。 |
-
-### 接入与数据边界
-
-- 本地项目用 `.gex/` 保存任务记录，默认交付目录为 `deliveries/`。请在业务仓库中忽略这两个目录。真实任务会将选中的上下文发送给模型服务。
-- [Multica 看板](deploy/board.example.json) 与终端共用四关逻辑，分别保存任务记录。看板服务会收到评论和附件。将配置放在 `~/.local/share/gex-echo-community/board/board.json`，按安装位置调整[服务文件](deploy/)。
-- [MCP 入口](crates/gex-cli/src/mcp.rs)通过标准输入输出工作。项目管理使用 `gex-rs --project <安装目录> mcp`，任务处理使用 `gex-rs --project <项目目录> mcp task`。
-
-## 许可证
+[项目记忆](skills/gex-init-project-memory/SKILL.md) · [个人偏好](skills/gex-init-personal-memory/SKILL.md) · [Multica 配置](deploy/board.example.json) · [工程约定](docs/engineering-contracts.md) · [图集](docs/figures/README.md)
 
 采用 [Apache License 2.0](LICENSE)。PRD 技能保留[原许可](gex_echo/skills/pm-prd/LICENSE)和[第三方署名](gex_echo/skills/pm-prd/NOTICE)。
