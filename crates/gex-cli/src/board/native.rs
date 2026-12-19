@@ -347,6 +347,9 @@ fn task(cfg: &config::Config, stop: &AtomicBool) -> Result<String> {
         return quick::create(&channel, agent, &marker, &frame, stop);
     }
     let id = uuid(&marker["issue_id"])?;
+    if channel.archived.contains(id) {
+        return Ok("此单保留在原账本中，未重新接单。".into());
+    }
     let info = cli(&["issue", "get", id], "", stop)?;
     ensure(info["id"] == id, "WRONG_ISSUE")?;
     if let Err(why) = channel.startable(&info) {

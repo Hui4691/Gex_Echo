@@ -68,7 +68,7 @@ pub(super) fn correction(
         {
             Some((
                 "UNCHECKED_QUALIFICATION",
-                "上次漏核工作稿中的限定条件。请独立复核并重交完整 JSON。若通过，除原有证据检查外，对 qualifications 每条另写一项 additional_checks，逐字沿用 claim 和 kind，含 id、base、step、expected、actual、impact、verify。不成立则指出缺陷，不可直接通过。",
+                "上次漏核工作稿中的限定条件。请独立复核并重交完整 JSON。若通过，有 counterexample 的计划首项需在对应 observation 中附 decision_quote，逐字引用 scope.md 的一整句决策正文（含标点，排除规则行）。analysis 也逐字引整句。对 qualifications 每条另写一项 additional_checks，逐字沿用 claim 和 kind，含 id、base、step、expected、actual、impact、verify。不成立则指出缺陷，不可直接通过。",
             ))
         }
         "R2" if ctx["gate"] == 1

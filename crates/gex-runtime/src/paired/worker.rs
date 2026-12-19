@@ -1,9 +1,10 @@
 //! Same Responses transport as the review client, with a separate, pinned
-//! endpoint and read-only scratch profile. No user HOME, host config or OAuth.
+//! endpoint and read-only scratch profile. Only explicit ChatGPT mode exposes a read-only Codex login file.
 use super::*;
 mod inquiry;
 
 fn command(w: &Value, home: &Path, staged: bool) -> Result<Command> {
+    let native = w["login"] == "chatgpt";
     let mut cmd = Command::new("/usr/bin/bwrap");
     cmd.env_clear()
         .args([
@@ -48,7 +49,13 @@ fn command(w: &Value, home: &Path, staged: bool) -> Result<Command> {
             "/agent",
             "--setenv",
             "GEX_WORKER_GATEWAY",
-            if staged { "snapshot" } else { "1" },
+            if native {
+                "chatgpt"
+            } else if staged {
+                "snapshot"
+            } else {
+                "1"
+            },
             "--setenv",
             "GEX_LOCAL",
             "offline",
@@ -58,9 +65,30 @@ fn command(w: &Value, home: &Path, staged: bool) -> Result<Command> {
             "--setenv",
             "PATH",
             "/usr/bin:/bin",
-            "/trial",
-            "gateway",
         ]);
+    if native {
+        let auth = std::path::PathBuf::from(env::var_os("HOME").ok_or("WORKER_LOGIN")?)
+            .join(".codex/auth.json");
+        gex_platform::check_path(&auth).map_err(|_| "WORKER_LOGIN")?;
+        use std::os::unix::fs::MetadataExt;
+        let m = auth.symlink_metadata().map_err(|_| "WORKER_LOGIN")?;
+        if !m.is_file() || m.uid() != rustix::process::getuid().as_raw() || m.mode() & 0o077 != 0 {
+            return Err("WORKER_LOGIN");
+        }
+        cmd.arg("--ro-bind").arg(auth).args([
+            "/agent/auth.json",
+            "--ro-bind",
+            "/etc/ssl/certs",
+            "/etc/ssl/certs",
+            "--setenv",
+            "HTTPS_PROXY",
+            "http://127.0.0.1:17773",
+            "--setenv",
+            "https_proxy",
+            "http://127.0.0.1:17773",
+        ]);
+    }
+    cmd.args(["/trial", "gateway"]);
     Ok(cmd)
 }
 
@@ -137,6 +165,12 @@ apply_patch_freeform=false
 goals=false
 "#
     );
+    if w["login"] == "chatgpt" {
+        let start = config.find("[model_providers.gex]").ok_or(BLOCKED)?;
+        let end = config.find("[agents]").ok_or(BLOCKED)?;
+        config.replace_range(start..end, "");
+        config = config.replace(r#"model_provider="gex""#, r#"model_provider="openai""#);
+    }
     if staged {
         config.push_str(inquiry::CONFIG);
     }

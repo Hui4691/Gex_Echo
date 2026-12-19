@@ -15,23 +15,24 @@ fn path(v: &Value) -> Result<&Path> {
 }
 
 pub fn active_routes() -> Result<Value> {
-    let file = env::var_os("GEX_AGENT_ROUTES").ok_or(MISSING)?;
+    let file = env::var_os("GEX_AGENT_ROUTES")
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            let file =
+                std::path::PathBuf::from(env::var_os("HOME")?).join(".config/gex-echo/routes.json");
+            file.exists().then_some(file)
+        })
+        .ok_or(MISSING)?;
     let raw = read_regular(Path::new(&file), 16384, true)?;
     let mut pair = gex_platform::decode(&raw)?;
     config::validate_pair(&pair)?;
     pair["transport"] = json!("paired-v1");
     pair["worker"]["harness"] = json!("codex");
-    pair["worker"]["family"] = json!(match string(&pair["worker"]["model"])? {
-        "workbuddy/deepseek-v4.1-flash" => "deepseek",
-        "gpt-5.5" => "openai",
-        _ => return Err("WORKER_MODEL"),
-    });
     pair["reviewer"]["harness"] = json!("pi");
-    pair["reviewer"]["family"] = json!(match string(&pair["reviewer"]["model"])? {
-        "workbuddy/glm-5.3-flash" => "glm",
-        "agy-cli/gemini-4-neon" => "gemini",
-        _ => return Err("PI_MODEL_MISMATCH"),
-    });
+    for role in ["worker", "reviewer"] {
+        pair[role]["family"] =
+            json!(config::family(string(&pair[role]["model"])?).ok_or("ROUTE_CONFIG")?);
+    }
     Ok(pair)
 }
 

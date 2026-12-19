@@ -56,7 +56,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         routes["reviewer"]["sample_gate"] = json!(g);
         routes["reviewer"]["fixed_plan"] = json!(env::var("TEST_FIXED_PLAN").as_deref() == Ok("1"));
-        routes["reviewer"]["sample_capabilities"] = route.flash_sample().probe(&cancel)?;
+        let mut sample_route = route.clone();
+        sample_route.model = "workbuddy/glm-5.3-flash";
+        sample_route.family = "glm";
+        sample_route.worker_family = "fixture";
+        sample_route.timeout = Duration::from_secs(190);
+        routes["reviewer"]["sample_capabilities"] = sample_route.probe(&cancel)?;
     }
     let legacy = env::var("TEST_LEGACY_GATE")
         .ok()

@@ -1,5 +1,24 @@
 use super::*;
 static SENTENCE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^。！？]+[。！？]?").unwrap());
+// A labelled fact may contain multiple complete clauses on a single line.
+// Only allow a clause boundary, never a clipped word or cross-line splice.
+fn labelled_fact(line: &str, q: &str) -> bool {
+    let Some((label, body)) = line.split_once('：') else {
+        return false;
+    };
+    let Some(source) = label
+        .trim()
+        .strip_prefix("已证实（")
+        .and_then(|s| s.strip_suffix('）'))
+    else {
+        return false;
+    };
+    !source.is_empty()
+        && body
+            .trim_start()
+            .strip_prefix(q)
+            .is_some_and(|tail| tail.starts_with('；'))
+}
 fn anchored(line: &str, q: &str) -> bool {
     line.trim() == q || SENTENCE.find_iter(line).any(|s| s.as_str().trim() == q)
 }
@@ -17,8 +36,10 @@ pub fn analysis_evidence(files: &Value, evidence: &Value) -> Result<()> {
             _ => None,
         };
         let matches = |body: &str| {
-            body.lines()
-                .any(|l| !l.trim_start().starts_with('#') && anchored(l, q))
+            body.lines().any(|l| {
+                !l.trim_start().starts_with('#')
+                    && (anchored(l, q) || (key == "current" && labelled_fact(l, q)))
+            })
         };
         ensure(
             enough(q)
@@ -200,6 +221,19 @@ pub fn review(observations: &Value, ctx: &Value) -> Result<Value> {
 #[cfg(test)]
 mod discovery {
     use super::*;
+    #[test]
+    fn fact_clause_keeps_its_polarity_and_boundary() {
+        let line = "已证实（row1）：无法看到占用；仅支持两个时段。";
+        assert!(labelled_fact(line, "无法看到占用"));
+        for q in ["看到占用", "无法看到", "无法看到占用；仅支持"] {
+            assert!(!labelled_fact(line, q));
+        }
+        assert!(!labelled_fact(
+            "尚未证实：无法看到占用；待查",
+            "无法看到占用"
+        ));
+    }
+
     #[test]
     fn separate_sources_support_analysis_without_redefining_rules() {
         let files = json!({"scope.md":"希望接力处理。\n复用任务池可行。\n[B1] 同一任务只处理一次","facts.md":"已有待办队列。","flow.md":"员工接手直至完成。\n\x60\x60\x60mermaid\nflowchart LR\nA-->B\n\x60\x60\x60"});

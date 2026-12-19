@@ -11,6 +11,7 @@ pub struct Multica {
     pub inbox: PathBuf,
     pub routes: BTreeMap<String, String>,
     pub project: Option<String>,
+    pub(super) archived: BTreeSet<String>,
     profile: String,
     api: &'static str,
     app: &'static str,
@@ -33,6 +34,10 @@ impl Multica {
         let id = uuid(&v["project"])?.to_owned();
         let owner = uuid(&v["owner"])?.to_owned();
         let agent = v.get("agent").map(uuid).transpose()?.map(str::to_owned);
+        let mut archived = BTreeSet::new();
+        for item in array(&v["archived_issues"])? {
+            archived.insert(uuid(item)?.to_owned());
+        }
         let mut source = digest(&json!([api, workspace, id, owner]))?;
         if agent.is_some() {
             source = digest(&json!([source, agent]))?;
@@ -58,6 +63,7 @@ impl Multica {
             source,
             inbox,
             stop,
+            archived,
             routes: BTreeMap::new(),
             project: None,
         })
@@ -207,7 +213,7 @@ impl Multica {
         )
     }
     pub fn accepts(&self, id: &str) -> bool {
-        self.routes.get(id) == self.project.as_ref()
+        !self.archived.contains(id) && self.routes.get(id) == self.project.as_ref()
     }
     pub fn list(&self) -> Result<Vec<String>> {
         if let Some(agent) = &self.agent {
@@ -234,7 +240,8 @@ impl Multica {
             for row in items {
                 let id = uuid(&row["id"])?;
                 ensure(seen.insert(id.to_owned()), "MULTICA_PAGING")?;
-                if self.scope(row).is_ok()
+                if self.accepts(id)
+                    && self.scope(row).is_ok()
                     && !matches!(
                         row["status"].as_str(),
                         Some("backlog" | "done" | "cancelled")
@@ -335,4 +342,18 @@ impl Multica {
         }
         Ok(())
     }
+}
+
+#[test]
+fn prior_ledger_is_never_reimported() {
+    let old = "11111111-1111-4111-8111-111111111111";
+    let new = "22222222-2222-4222-8222-222222222222";
+    let config = json!({"workspace":old,"project":old,"owner":old,"archived_issues":[old]});
+    let mut channel =
+        Multica::new(&config, PathBuf::new(), Arc::new(AtomicBool::new(false))).unwrap();
+    assert!(!channel.accepts(old));
+    assert!(channel.accepts(new));
+    channel.routes.insert(old.into(), "other".into());
+    channel.project = Some("other".into());
+    assert!(!channel.accepts(old));
 }

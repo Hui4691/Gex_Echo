@@ -20,12 +20,20 @@ pub fn gateway() -> io::Result<()> {
         None
     };
     let pi = worker.is_none();
+    let native = worker.as_deref() == Some(std::ffi::OsStr::new("chatgpt"));
     let listener = TcpListener::bind("127.0.0.1:17773")?;
     thread::spawn(move || {
         for mut local in listener.incoming().take(16).flatten() {
             let grants = permits.clone();
             thread::spawn(move || -> io::Result<()> {
+                if native {
+                    connect_request(&mut local)?;
+                }
                 let mut gateway = UnixStream::connect("/endpoint")?;
+                if native {
+                    use io::Write;
+                    local.write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")?;
+                }
                 let mut rx = local.try_clone()?;
                 let mut tx = gateway.try_clone()?;
                 thread::spawn(move || {
@@ -45,7 +53,7 @@ pub fn gateway() -> io::Result<()> {
     });
     let program = if matches!(
         worker.as_deref().and_then(|s| s.to_str()),
-        Some("1" | "snapshot")
+        Some("1" | "snapshot" | "chatgpt")
     ) {
         "/opt/codex"
     } else {
@@ -74,4 +82,29 @@ pub fn gateway_entry() -> Option<std::process::ExitCode> {
             ExitCode::FAILURE
         },
     )
+}
+
+// The owner socket points to the TLS endpoint itself. Never forward proxy
+// headers or resolve a caller-provided destination. Leave TLS bytes intact.
+fn connect_request(input: impl io::Read) -> io::Result<()> {
+    use io::Read;
+    let mut request = Vec::new();
+    let mut input = input.take(8192);
+    while !request.ends_with(b"\r\n\r\n") {
+        let mut b = [0];
+        input.read_exact(&mut b)?;
+        request.push(b[0]);
+    }
+    if !request.starts_with(b"CONNECT chatgpt.com:443 HTTP/1.1\r\n") {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    Ok(())
+}
+#[test]
+fn pinned_connect_only() {
+    let mut valid = &b"CONNECT chatgpt.com:443 HTTP/1.1\r\nHost: chatgpt.com\r\n\r\ntls"[..];
+    connect_request(&mut valid).unwrap();
+    assert_eq!(valid, b"tls");
+    assert!(connect_request(&b"CONNECT elsewhere:443 HTTP/1.1\r\n\r\n"[..]).is_err());
+    assert!(connect_request(&b"GET / HTTP/1.1\r\n\r\n"[..]).is_err());
 }

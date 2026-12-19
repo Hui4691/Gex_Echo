@@ -14,24 +14,26 @@ export PATH="$GEX_ROOT/bin:$PATH"
 
 ## 配置工作端与独立验收端
 
-两个本地 Unix 套接字须接受 POST /v1/responses。工作端网关须支持 Codex 的压缩请求，验收端须支持截图。安装包不含账号和网关。外发资料须单独授权。
+默认模式下，两个本地 Unix 套接字须接受 POST /v1/responses。工作端网关须支持 Codex 的压缩请求，验收端须支持截图。安装包不含账号和网关。外发资料须单独授权。
 
-`GEX_AGENT_ROUTES` 指向当前用户私有的 JSON 文件。示例中的路径均须替换为受信任的绝对路径，禁止符号链接。网关套接字由当前用户独占，所在目录也须私有。两端不得共用文件或套接字，配置中不接受凭据或额外字段。
+默认读取 `~/.config/gex-echo/routes.json`，可用 `GEX_AGENT_ROUTES` 显式指定另一份私有配置。示例中的路径均须替换为受信任的绝对路径，禁止符号链接。网关套接字由当前用户独占，所在目录也须私有。两端不得共用文件或套接字，配置中不接受凭据或额外字段。
 
 ```json
 {
-  "worker": {"binary":"/opt/worker/codex","socket":"/run/user/1000/gex/w.sock","model":"gpt-5.5","thinking":"high"},
-  "reviewer": {"binary":"/opt/review/pi","socket":"/run/user/1000/gex/r.sock","model":"workbuddy/glm-5.3-flash","thinking":"off","timeout_secs":900,"images":true}
+  "worker": {"binary":"/opt/worker/codex","socket":"/run/user/1000/gex/w.sock","model":"gpt-6.3-astra","thinking":"high"},
+  "reviewer": {"binary":"/opt/review/pi","socket":"/run/user/1000/gex/r.sock","model":"agy-cli/gemini-4-neon","thinking":"off","timeout_secs":900,"images":true}
 }
 ```
 
-- 仅 Linux，依赖 bubblewrap、Codex CLI 0.177.4、Pi 1.4.0 及与 Pi 同目录的 package.json。工作端使用 gpt-5.5 或显式配置 workbuddy/deepseek-v4.1-flash，按实际配置分别登记 openai、deepseek。支持 low、medium、high、xhigh。验收端另支持 off，允许的另一模型声明为 agy-cli/gemini-4-neon。标准四关的 Pi 超时沿用 reviewer.timeout_secs，取 1–900 秒整数。快速路径和联验仍按各自的调用期限执行。
-- 每个进程只挂自己的本地 Responses 网关端点。网关负责上游鉴权和服务商核验，需要另行提供。示例配置沿用宿主披露，两端均不开工具。R1 的输入独立于工作稿，R2 另起进程。G3 经浏览器核验后传图，G4 另有盲复述。
+- 仅 Linux，依赖 bubblewrap、Codex CLI 0.177.4、Pi 1.4.0 及与 Pi 同目录的 package.json。分别修改 worker 与 reviewer 的 model、thinking。工作端识别 gpt-*、deepseek-*，验收端使用 服务商/模型名，另识别 gemini-*、glm-*、qwen-*、kimi-*。两端须不同家族，选择端点实际提供的型号。支持 low、medium、high、xhigh，验收端另支持 off。标准四关的 Pi 超时沿用 reviewer.timeout_secs，取 1–900 秒整数。快速路径和联验仍按各自的调用期限执行。
+- 每个进程只挂自己的端点。默认模式下，网关负责上游鉴权和服务商核验，需要另行提供。示例配置沿用宿主披露，两端均不开工具。R1 的输入独立于工作稿，R2 另起进程。G3 经浏览器核验后传图，G4 另有盲复述。
+- 可选 Codex 官方登录。给 worker 添加 `"login":"chatgpt"`，仅用于 gpt-*。此时 worker.socket 必须直通 chatgpt.com:443 的 TLS 字节流（例如 systemd-socket-proxyd chatgpt.com:443）。仅向工作端只读挂载本人权限 0600 的 ~/.codex/auth.json，不读取个人指令或插件。到期后在宿主更新登录。此模式使用宿主查证，工作端的 g1-mcp-v1 需要可校验工具请求的 Responses 网关。Pi 仍走单独的 Responses 端点。
+- 配置在账本创建时绑定。切换模型前留存旧配置与账本，用新账本接新任务。若保留历史 Multica 单，在新 multica 配置的 archived_issues 数组中填写旧单 UUID，避免重复接单。
 - doctor 检查本机文件、套接字和客户端版本。image_declared 表示声明，image_verified、provider_verified 保持 false。检查不发推理请求，不能证明远端可用、模型身份、视觉效果或资费。配置改变时禁止原地续跑。
 将文件保存到本人独占目录后运行以下命令。需要第一关自主查证时，在相应角色配置加 `"investigation":"g1-mcp-v1"`。默认走标准四关，项目配置 project.fast_review 可显式选 both 或 final。
 
 ```sh
-export GEX_AGENT_ROUTES="$HOME/.config/gex/routes.json"
+export GEX_AGENT_ROUTES="$HOME/.config/gex-echo/routes.json"
 chmod 600 "$GEX_AGENT_ROUTES"
 gex-rs --version
 gex-rs doctor
@@ -54,7 +56,7 @@ gex-rs status
 
 ## Install and try it
 
-Download the [Linux x64 ZIP and SHA256SUMS](https://github.com/Hui4691/Gex_Echo/releases/tag/v0.0.10). Run the shell block above in your download directory to verify and extract the package. Keep the folder intact. Check the installation with `gex-rs --version` and `gex-rs doctor`. Set GEX_AGENT_ROUTES to the private JSON file shown above. Provide separate local Responses gateways for Codex and Pi. The archive includes neither credentials nor gateways.
+Download the [Linux x64 ZIP and SHA256SUMS](https://github.com/Hui4691/Gex_Echo/releases/tag/v0.0.10). Run the shell block above in your download directory to verify and extract the package. Keep the folder intact. Check the installation with `gex-rs --version` and `gex-rs doctor`. Set GEX_AGENT_ROUTES to the private JSON file shown above. Use independent endpoints. Codex also supports an explicit ChatGPT login with a dedicated TLS relay. The archive includes neither credentials nor gateways.
 
 For real work, configure Codex CLI and Pi before running `gex-rs run`. Selected context is sent to the configured model providers. Interactive checks also need Ego Browser. Use `gex-rs --help` for commands and `gex-rs board --help` for optional board integration. Only enable a board watcher after authorizing the external client to read requests and post notices.
 

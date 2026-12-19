@@ -210,17 +210,19 @@ Linux 隔离验证入口 worker_audit 只核对一次串行 Codex exec 事件，
 
 `cargo build --locked --features pi-runtime --bin gex-rs` 用于隔离验收。候选构建的独立入口、看板和本地任务共用绑定的运行配置，本分支默认构建也只接受 Codex 和 Pi。候选构建缺少配置时拒绝启动新推理，禁止回退到旧客户端。未迁移账本不能通过换环境变量接管。
 
-`GEX_AGENT_ROUTES` 指向当前用户私有的 JSON 文件。示例中的路径均须替换为受信任的绝对路径，禁止符号链接。网关套接字由当前用户独占，所在目录也须私有。两端不得共用文件或套接字，配置中不接受凭据或额外字段。
+默认读取 `~/.config/gex-echo/routes.json`，可用 `GEX_AGENT_ROUTES` 显式指定另一份私有配置。示例中的路径均须替换为受信任的绝对路径，禁止符号链接。网关套接字由当前用户独占，所在目录也须私有。两端不得共用文件或套接字，配置中不接受凭据或额外字段。
 
 ```json
 {
-  "worker": {"binary":"/opt/worker/codex","socket":"/run/user/1000/gex/w.sock","model":"gpt-5.5","thinking":"high"},
-  "reviewer": {"binary":"/opt/review/pi","socket":"/run/user/1000/gex/r.sock","model":"workbuddy/glm-5.3-flash","thinking":"off","timeout_secs":900,"images":true}
+  "worker": {"binary":"/opt/worker/codex","socket":"/run/user/1000/gex/w.sock","model":"gpt-6.3-astra","thinking":"high"},
+  "reviewer": {"binary":"/opt/review/pi","socket":"/run/user/1000/gex/r.sock","model":"agy-cli/gemini-4-neon","thinking":"off","timeout_secs":900,"images":true}
 }
 ```
 
-- 仅 Linux，依赖 bubblewrap、Codex CLI 0.177.4、Pi 1.4.0 及与 Pi 同目录的 package.json。工作端使用 gpt-5.5 或显式配置 workbuddy/deepseek-v4.1-flash，按实际配置分别登记 openai、deepseek。支持 low、medium、high、xhigh。验收端另支持 off，允许的另一模型声明为 agy-cli/gemini-4-neon。标准四关的 Pi 超时沿用 reviewer.timeout_secs，取 1–900 秒整数。快速路径和联验仍按各自的调用期限执行。
-- 每个进程只挂自己的本地 Responses 网关端点。网关负责上游鉴权和服务商核验，需要另行提供。示例配置沿用宿主披露，两端均不开工具。R1 的输入独立于工作稿，R2 另起进程。G3 经浏览器核验后传图，G4 另有盲复述。
+- 仅 Linux，依赖 bubblewrap、Codex CLI 0.177.4、Pi 1.4.0 及与 Pi 同目录的 package.json。分别修改 worker 与 reviewer 的 model、thinking。工作端识别 gpt-*、deepseek-*，验收端使用 服务商/模型名，另识别 gemini-*、glm-*、qwen-*、kimi-*。两端须不同家族，选择端点实际提供的型号。支持 low、medium、high、xhigh，验收端另支持 off。标准四关的 Pi 超时沿用 reviewer.timeout_secs，取 1–900 秒整数。快速路径和联验仍按各自的调用期限执行。
+- 每个进程只挂自己的端点。默认模式下，网关负责上游鉴权和服务商核验，需要另行提供。示例配置沿用宿主披露，两端均不开工具。R1 的输入独立于工作稿，R2 另起进程。G3 经浏览器核验后传图，G4 另有盲复述。
+- 可选 Codex 官方登录。给 worker 添加 `"login":"chatgpt"`，仅用于 gpt-*。此时 worker.socket 必须直通 chatgpt.com:443 的 TLS 字节流（例如 systemd-socket-proxyd chatgpt.com:443）。仅向工作端只读挂载本人权限 0600 的 ~/.codex/auth.json，不读取个人指令或插件。到期后在宿主更新登录。此模式使用宿主查证，工作端的 g1-mcp-v1 需要可校验工具请求的 Responses 网关。Pi 仍走单独的 Responses 端点。
+- 配置在账本创建时绑定。切换模型前留存旧配置与账本，用新账本接新任务。若保留历史 Multica 单，在新 multica 配置的 archived_issues 数组中填写旧单 UUID，避免重复接单。
 - doctor 检查本机文件、套接字和客户端版本。image_declared 表示声明，image_verified、provider_verified 保持 false。检查不发推理请求，不能证明远端可用、模型身份、视觉效果或资费。配置改变时禁止原地续跑。
 - 在仓库根运行 `python3 -B tests/paired_cli.py /绝对路径/gex-rs 4`，末尾分别用 1、2、4 测试签认次数，需要上述客户端、Node 及 ego-browser。测试仅用临时项目和本地合成响应，覆盖断线重试、过期回复、四关、截图、盲复述和旧端零调用。另跑 `cargo test --locked --workspace --features pi-runtime` 验证重启、看板锁、备份恢复和交付验真。默认构建仍须完整运行历史兼容检查。
 

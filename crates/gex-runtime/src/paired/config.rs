@@ -1,3 +1,28 @@
+// Validate identifiers before interpolating the worker model in TOML.
+// Provider prefixes distinguish model families across client names.
+pub(super) fn family(model: &str) -> Option<&'static str> {
+    let id = model.rsplit('/').next()?;
+    if !model
+        .bytes()
+        .all(|c| c.is_ascii_alphanumeric() || b"._/-".contains(&c))
+    {
+        return None;
+    }
+    let (name, variant) = id.split_once('-')?;
+    if !variant.starts_with(|c: char| c.is_ascii_alphanumeric()) {
+        return None;
+    }
+    match name {
+        "gpt" => Some("openai"),
+        "gemini" => Some("gemini"),
+        "deepseek" => Some("deepseek"),
+        "glm" => Some("glm"),
+        "qwen" => Some("qwen"),
+        "kimi" => Some("kimi"),
+        _ => None,
+    }
+}
+
 pub(super) fn validate_pair(v: &serde_json::Value) -> Result<(), &'static str> {
     use serde_json::Value;
 
@@ -18,7 +43,11 @@ pub(super) fn validate_pair(v: &serde_json::Value) -> Result<(), &'static str> {
         Some(mode) if mode == "g1-mcp-v1" => true,
         _ => return Err("ROUTE_CONFIG"),
     };
-    if worker.len() != 4 + usize::from(staged) {
+    let native = worker.get("login").is_some();
+    if native && (worker["login"] != "chatgpt" || staged) {
+        return Err("ROUTE_CONFIG");
+    }
+    if worker.len() != 4 + usize::from(staged) + usize::from(native) {
         return Err("ROUTE_CONFIG");
     }
 
@@ -56,13 +85,15 @@ pub(super) fn validate_pair(v: &serde_json::Value) -> Result<(), &'static str> {
         .and_then(Value::as_str)
         .ok_or("ROUTE_CONFIG")?;
 
-    if !matches!(w_model, "gpt-5.5" | "workbuddy/deepseek-v4.1-flash") {
+    let w_family = family(w_model).ok_or("WORKER_MODEL")?;
+    if !matches!(w_family, "openai" | "deepseek") || (native && !w_model.starts_with("gpt-")) {
         return Err("WORKER_MODEL");
     }
     if !matches!(w_think, "low" | "medium" | "high" | "xhigh") {
         return Err("WORKER_MODEL");
     }
-    if !matches!(r_model, "workbuddy/glm-5.3-flash" | "agy-cli/gemini-4-neon") {
+    let r_family = family(r_model).ok_or("PI_MODEL_MISMATCH")?;
+    if !r_model.contains('/') || w_family == r_family {
         return Err("PI_MODEL_MISMATCH");
     }
     if !matches!(r_think, "off" | "low" | "medium" | "high" | "xhigh") {
@@ -116,6 +147,15 @@ mod tests {
             "reviewer":{"binary":"/opt/r","socket":"/run/r","model":"workbuddy/glm-5.3-flash","thinking":"off","timeout_secs":180,"images":true}
         });
         assert!(validate_pair(&ok).is_ok());
+        let mut personal = ok.clone();
+        personal["worker"]["model"] = json!("gpt-6.3-astra");
+        personal["worker"]["login"] = json!("chatgpt");
+        personal["reviewer"]["model"] = json!("agy-cli/gemini-4-neon");
+        validate_pair(&personal).unwrap();
+        personal["reviewer"]["model"] = json!("other/gpt-6.2-astra");
+        assert_eq!(validate_pair(&personal), Err("PI_MODEL_MISMATCH"));
+        personal["worker"]["model"] = json!("gpt-6.3\nfoo");
+        assert_eq!(validate_pair(&personal), Err("WORKER_MODEL"));
         let mut staged = ok.clone();
         staged["reviewer"]["investigation"] = json!("g1-mcp-v1");
         validate_pair(&staged).unwrap();
