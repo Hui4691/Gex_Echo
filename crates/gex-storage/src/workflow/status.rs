@@ -86,7 +86,15 @@ impl Workflow {
         let (_, standard, trial) = self.path(task)?.ok_or(Failure("STANDARD_REQUIRED"))?;
         ensure(
             !trial
-                && ((held && inherit && policy == Policy::Both && st["gate"] == 1)
+                && ((held
+                    && inherit
+                    && policy
+                        == (if st["fast_final_only"] == true {
+                            Policy::FinalOnly
+                        } else {
+                            Policy::Both
+                        })
+                    && st["gate"] == 1)
                     || (st["gate"] == 1
                         && st["state"] == "HUMAN"
                         && st["route_preview"]["route"]["track"] == "fast")
@@ -347,6 +355,7 @@ impl Workflow {
                 lane["state"] == a.state && a.gate == 1 && a.packet.is_none(),
                 "BAD_CHAIN",
             )?;
+            result["fast_final_only"] = json!(lane["final_only"] == true);
             result["fast_head"] = lane["head"].clone();
             result["question"] = lane["message"].clone();
             result["action"] = json!(match state {

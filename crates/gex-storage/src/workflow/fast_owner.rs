@@ -2,6 +2,21 @@
 use super::*;
 use gex_core::workflow::routing::{FastLab, Policy, State};
 
+fn policy(path: &Value) -> Checked<Policy> {
+    match path["final_only"].as_bool() {
+        Some(true) => Ok(Policy::FinalOnly),
+        Some(false) => Ok(Policy::Both),
+        None if path.get("final_only").is_none() => Ok(Policy::Both),
+        _ => Err(CHANGED),
+    }
+}
+
+fn receipt_at(single: bool, i: usize) -> (usize, &'static str, &'static str) {
+    match (single, i) {
+        (false, 0) => (2, "确认范围", "FAST_F1"),
+        _ => (if single { 5 } else { 6 }, "确认交付", "FAST_F2"),
+    }
+}
 fn prompt(lab: &FastLab) -> Checked<String> {
     let events = lab.history();
     let mut parts = vec![];
@@ -22,7 +37,8 @@ fn prompt(lab: &FastLab) -> Checked<String> {
         }
         State::F2Plan => return Ok("范围已确认，等待局部设计和独立验收。".into()),
         State::F2Confirmation | State::Delivered => {
-            let packet = &events[5]["body"];
+            let plan_index = if lab.policy() == Policy::Both { 3 } else { 2 };
+            let packet = &events[plan_index + 2]["body"];
             for (label, key) in [
                 ("改动前", "before"),
                 ("改动后", "after"),
@@ -36,7 +52,7 @@ fn prompt(lab: &FastLab) -> Checked<String> {
             }
             let review = &packet["review"];
             parts.push(format!("【独立验收】{}", text(&review["reason"])?));
-            for item in events[3]["body"].as_array().ok_or(CHANGED)? {
+            for item in events[plan_index]["body"].as_array().ok_or(CHANGED)? {
                 let row = review["observations"]
                     .as_array()
                     .ok_or(CHANGED)?
@@ -86,7 +102,7 @@ impl Workflow {
     ) -> Checked<Value> {
         let state = stage(lab)?;
         let archive = store(&self.db, &json!(lab.history()))?;
-        a.body["fast_path"] = json!({"evidence":a.body["fast_path"]["evidence"],"archive":archive,"head":lab.pin(),"receipts":receipts,
+        a.body["fast_path"] = json!({"final_only":lab.policy()==Policy::FinalOnly,"evidence":a.body["fast_path"]["evidence"],"archive":archive,"head":lab.pin(),"receipts":receipts,
             "message":prompt(lab)?,"state":state});
         self.update(task, &a, state)?;
         self.event(task, now, state)?;
@@ -119,10 +135,20 @@ impl Workflow {
                 "STANDARD_REQUIRED",
             )?;
             ensure(self.status_inner(task)?["rev"] == rev, "STALE")?;
-            let lab = self.fast_projection_inner(actor, task, Policy::Both, true)?;
+            let lab = self.fast_projection_inner(actor, task, trial.policy(), true)?;
             let (verified, receipts) = match a.state.as_str() {
                 "HUMAN" if lab.state() == State::F1Confirmation && trial.pin() == lab.pin() => {
                     (lab, json!([]))
+                }
+                "HUMAN"
+                    if trial.policy() == Policy::FinalOnly
+                        && trial.state() == State::F2Confirmation =>
+                {
+                    (
+                        lab.resume_verified(trial.history(), trial.pin())
+                            .map_err(Failure)?,
+                        json!([]),
+                    )
                 }
                 "FAST_RUN" if trial.state() == State::F2Confirmation => {
                     let v = lab
@@ -132,7 +158,12 @@ impl Workflow {
                 }
                 _ => return Err(Failure("NOT_READY")),
             };
-            check_runs(task, verified.history(), runs)?;
+            check_runs(
+                task,
+                verified.history(),
+                runs,
+                verified.policy() == Policy::FinalOnly,
+            )?;
             a.body["fast_path"] = json!({"evidence":store(&self.db,&json!(runs))?});
             self.persist_fast(task, a, &verified, receipts, now)
         })
@@ -149,13 +180,13 @@ impl Workflow {
         let history = object(&self.db, text(&path["archive"])?)?;
         let events = history.as_array().ok_or(CHANGED)?;
         let receipts = path["receipts"].as_array().ok_or(CHANGED)?;
-        ensure(receipts.len() <= 2, "BAD_CHAIN")?;
+        let single = policy(path)? == Policy::FinalOnly;
+        ensure(
+            lab.policy() == policy(path)? && receipts.len() <= if single { 1 } else { 2 },
+            "BAD_CHAIN",
+        )?;
         for (i, r) in receipts.iter().enumerate() {
-            let (at, message, state) = if i == 0 {
-                (2, "确认范围", "FAST_F1")
-            } else {
-                (6, "确认交付", "FAST_F2")
-            };
+            let (at, message, state) = receipt_at(single, i);
             let e = events.get(at).ok_or(CHANGED)?;
             lab = lab
                 .resume_verified(&events[..at], text(&e["previous"])?)
@@ -216,7 +247,12 @@ impl Workflow {
             |row| row.get(0),
         )?;
         self.require_notice(&card, input.task, input.rev)?;
-        let mut lab = self.fast_projection_inner(input.actor, input.task, Policy::Both, true)?;
+        let mut lab = self.fast_projection_inner(
+            input.actor,
+            input.task,
+            policy(&a.body["fast_path"])?,
+            true,
+        )?;
         ensure(stage(&lab)? == a.state, "BAD_CHAIN")?;
         let key = hash(&json!([self.scope, input.actor, signature, lab.pin()]))?;
         lab.confirm_bound(&key).map_err(Failure)?;
@@ -229,11 +265,12 @@ impl Workflow {
     }
 }
 
-fn check_runs(task: &str, events: &[Value], runs: &[Value]) -> Checked<()> {
+fn check_runs(task: &str, events: &[Value], runs: &[Value], single: bool) -> Checked<()> {
     if events.len() <= 3 {
         return ensure(runs.is_empty(), "BAD_CHAIN");
     }
-    ensure(events.len() >= 6 && runs.len() == 3, "BAD_CHAIN")?;
+    let start = if single { 2 } else { 3 };
+    ensure(events.len() >= start + 3 && runs.len() == 3, "BAD_CHAIN")?;
     let mut ids = BTreeSet::new();
     for (index, phase) in ["R1", "W", "R2"].iter().enumerate() {
         let p = &runs[index];
@@ -241,7 +278,7 @@ fn check_runs(task: &str, events: &[Value], runs: &[Value]) -> Checked<()> {
             "fast-shadow-v1",
             task,
             phase,
-            events[3 + index]["previous"],
+            events[start + index]["previous"],
             text(&p["prompt_sha256"])?
         ]))?;
         ensure(
@@ -267,9 +304,13 @@ pub(crate) fn check_archive(
     let history = object(db, text(&path["archive"])?)?;
     let events = history.as_array().ok_or(CHANGED)?;
     let evidence = object(db, text(&path["evidence"])?)?;
-    check_runs(task, events, evidence.as_array().ok_or(CHANGED)?)?;
+    let single = policy(path)? == Policy::FinalOnly;
+    check_runs(task, events, evidence.as_array().ok_or(CHANGED)?, single)?;
     let receipts = path["receipts"].as_array().ok_or(CHANGED)?;
     let expected = match path["state"].as_str() {
+        Some("FAST_F2") if single => (5, 0),
+        Some("FAST_DONE") if single => (6, 1),
+        _ if single => return Err(CHANGED),
         Some("FAST_F1") => (2, 0),
         Some("FAST_RUN") => (3, 1),
         Some("FAST_F2") => (6, 1),
@@ -282,11 +323,7 @@ pub(crate) fn check_archive(
         "CHANGED",
     )?;
     for (i, r) in receipts.iter().enumerate() {
-        let (at, message, state) = if i == 0 {
-            (2, "确认范围", "FAST_F1")
-        } else {
-            (6, "确认交付", "FAST_F2")
-        };
+        let (at, message, state) = receipt_at(single, i);
         let rev = r["rev"].as_i64().ok_or(CHANGED)?;
         let id = text(&r["request"])?;
         let signature = hash(

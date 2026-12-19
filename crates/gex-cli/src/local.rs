@@ -250,6 +250,8 @@ pub(crate) fn describe(st: &Value) -> Value {
         "report",
         "changes",
         "question",
+        "fast_final_only",
+        "fast_archive",
         "detail",
         "decision_checks",
         "card",

@@ -14,7 +14,7 @@ from test_rust_board import Watcher
 from test_rust_compat import BIN, RUST
 
 
-def exercise(board):
+def exercise(board, single=False):
     with ExitStack() as stack:
         root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
         _, _, routes, env, project, _, servers, cfg, save = deployment(root, stack, 4)
@@ -114,46 +114,59 @@ def exercise(board):
             assert updated["state"] == result
             return updated, None
 
-        f1 = offered("offer","FAST_F1")
-        assert "确认范围" in f1["question"] and "GOAL_SENTINEL" in f1["question"]
-        assert not seen
-        ready, previous = approve(f1, "确认范围","确认交付",notice if board else None,"FAST_RUN")
-        assert ready["rev"] == f1["rev"] + 1 and not seen
-        f2 = offered("finish","FAST_F2")
+        if single:
+            previous = notice if board else None
+            f2 = offered("single","FAST_F2")
+            assert f2["fast_final_only"] and f2["rev"] == initial["rev"] + 1
+        else:
+            f1 = offered("offer","FAST_F1")
+            assert "确认范围" in f1["question"] and "GOAL_SENTINEL" in f1["question"]
+            assert not seen
+            ready, previous = approve(f1, "确认范围","确认交付",notice if board else None,"FAST_RUN")
+            assert ready["rev"] == f1["rev"] + 1 and not seen
+            f2 = offered("finish","FAST_F2")
         assert seen == ["R1","W","R2"]
         assert "确认交付" in f2["question"] and "DRAFT_SENTINEL" in f2["question"]
         done,_ = approve(f2,"确认交付","确认范围",previous,"FAST_DONE")
         assert done["rev"] == f2["rev"] + 1
         backup(db,shadow)
-        first = run(binary,"confirmed")
-        assert len(first.strip()) == 64 and run(binary,"confirmed") == first
+        confirm = "single-confirmed" if single else "confirmed"
+        first = run(binary,confirm)
+        assert len(first.strip()) == 64 and run(binary,confirm) == first
         import hashlib
         data=(Path(done["folder"])/f"快速交付-V{done['generation']}.zip").read_bytes()
         assert hashlib.sha256(data).hexdigest()==first.strip()
+        assert done["fast_archive"] == first.strip() and done["fast_final_only"] is single
         with closing(sqlite3.connect(shadow)) as check:
             assert check.execute("SELECT count(*) FROM decision").fetchone()==(0,)
             assert check.execute("SELECT count(*) FROM attempt WHERE packet IS NOT NULL").fetchone()==(0,)
             path=json.loads(check.execute("SELECT body FROM attempt WHERE head=1").fetchone()[0])["fast_path"]
-            one,two = path["receipts"]
-            assert one["rev"] == f1["rev"] and two["rev"] == f2["rev"]
-            assert one["request"] != two["request"]
+            if single:
+                one, = path["receipts"]
+                assert one["rev"] == f2["rev"]
+            else:
+                one,two = path["receipts"]
+                assert one["rev"] == f1["rev"] and two["rev"] == f2["rev"]
+                assert one["request"] != two["request"]
             proof = path["evidence"]
             runs=json.loads(check.execute("SELECT content FROM object WHERE hash=?", (proof,)).fetchone()[0])
             assert [r["phase"] for r in runs] == ["R1", "W", "R2"]
             assert len({r["run_id"] for r in runs}) == 3
             assert check.execute("DELETE FROM object WHERE hash=?", (proof,)).rowcount == 1
             check.commit()
-        run(binary,"confirmed",error='Error: "CHANGED"')
+        run(binary,confirm,error='Error: "CHANGED"')
         backup(db,shadow)
         with closing(sqlite3.connect(shadow)) as check:
             assert check.execute("DELETE FROM request WHERE id=?",(one["request"],)).rowcount == 1
             check.commit()
-        run(binary,"confirmed",error='Error: "CHANGED"')
+        run(binary,confirm,error='Error: "CHANGED"')
         assert [len(s.calls) for s in servers.values()] == [2,4]
         assert not any(s.errors for s in servers.values())
-        print("PASS independent fast confirmations, two receipts, no standard packet", "board" if board else "local",flush=True)
+        print("PASS single F2 owner receipt" if single else "PASS independent fast confirmations, two receipts, no standard packet", "board" if board else "local",flush=True)
 
 
 if __name__ == "__main__":
     exercise(False)
     exercise(True)
+    exercise(False,True)
+    exercise(True,True)

@@ -194,10 +194,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
         return Ok(());
     }
-    if let Some(mode @ ("offer" | "finish" | "confirmed")) = env::args().nth(1).as_deref() {
-        let mut trial = Shadow::with_policy(&engine, actor, &task, Policy::Both)?;
+    if let Some(mode @ ("offer" | "finish" | "confirmed" | "single" | "single-confirmed")) =
+        env::args().nth(1).as_deref()
+    {
+        let single = mode.starts_with("single");
+        let policy = if single {
+            Policy::FinalOnly
+        } else {
+            Policy::Both
+        };
+        let mut trial = Shadow::with_policy(&engine, actor, &task, policy)?;
         let rev = before["rev"].as_i64().ok_or("rev")?;
-        if mode == "confirmed" {
+        if matches!(mode, "confirmed" | "single-confirmed") {
+            let other = if single {
+                Policy::Both
+            } else {
+                Policy::FinalOnly
+            };
+            assert!(Shadow::with_policy(&engine, actor, &task, other).is_err());
             let lab = trial.lab();
             assert_eq!(lab.state(), State::Delivered);
             let source = gex_core::digest(&lab.history()[1]).map_err(|_| "invalid")?;
@@ -206,7 +220,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!("{}", gex_core::sha256(&bytes));
             return Ok(());
         }
-        if mode == "finish" {
+        if mode == "finish" || mode == "single" {
             assert_eq!(trial.lab().state(), State::F2Plan);
             let dir = root.join("owner-journal");
             gex_platform::directory(&dir, false)?;
@@ -220,6 +234,37 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let head = fake.lab().pin().to_owned();
             fake.simulate_confirmation(&head, "pretend")?;
             assert!(fake.stage_owner(rev, gex_platform::local::now()?).is_err());
+        }
+        if single {
+            // A final-only task cannot borrow the extra F1 event of a two-stop trial.
+            let mut other = Shadow::with_policy(&engine, actor, &task, Policy::Both)?;
+            let pin = other.lab().pin().to_owned();
+            other.simulate_confirmation(&pin, "borrowed")?;
+            assert_ne!(trial.lab().history()[2]["previous"], other.lab().pin());
+            let mut wrong = trial.runs().to_vec();
+            wrong[0]["binding"] = json!(
+                gex_core::digest(&json!([
+                    "fast-shadow-v1",
+                    task,
+                    "R1",
+                    other.lab().pin(),
+                    wrong[0]["prompt_sha256"]
+                ]))
+                .unwrap()
+            );
+            assert_eq!(
+                flow.stage_fast(
+                    actor,
+                    &task,
+                    rev,
+                    trial.lab(),
+                    &wrong,
+                    gex_platform::local::now()?
+                )
+                .unwrap_err()
+                .code(),
+                "BAD_CHAIN"
+            );
         }
         let hold = |v| trial.stage_owner(v, gex_platform::local::now()?);
         assert_eq!(hold(rev - 1), Err("STALE"));

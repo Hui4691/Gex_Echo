@@ -70,7 +70,7 @@ impl<'a> Shadow<'a> {
     /// Simulated confirmations cannot be used as the source of a real notice.
     pub fn stage_owner(&self, rev: i64, now: i64) -> Result<Value> {
         self.current()?;
-        let mut checked = Self::with_policy(self.engine, self.actor, self.task, Policy::Both)?;
+        let mut checked = Self::with_policy(self.engine, self.actor, self.task, self.policy)?;
         let count = match self.lab.state() {
             State::F1Confirmation => 0,
             State::F2Confirmation => 3,

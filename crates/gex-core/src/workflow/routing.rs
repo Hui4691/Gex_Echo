@@ -198,6 +198,9 @@ impl FastLab {
     pub fn history(&self) -> &[Value] {
         &self.history
     }
+    pub fn policy(&self) -> Policy {
+        self.policy
+    }
     pub fn pin(&self) -> &str {
         &self.version
     }

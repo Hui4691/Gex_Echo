@@ -347,7 +347,15 @@ pub fn present(p: &Project, flow: &Workflow, st: &mut Value) -> Result<()> {
     }
     let fast = if fast_stage(state).is_some() {
         let lab = flow
-            .reviewed_fast_lab("local", task, gex_core::workflow::routing::Policy::Both)
+            .reviewed_fast_lab(
+                "local",
+                task,
+                if st["fast_final_only"] == true {
+                    gex_core::workflow::routing::Policy::FinalOnly
+                } else {
+                    gex_core::workflow::routing::Policy::Both
+                },
+            )
             .map_err(|e| e.code())?;
         if st["fast_head"] != lab.pin() {
             return Err("STALE");
