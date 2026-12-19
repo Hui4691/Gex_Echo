@@ -48,6 +48,29 @@ pub(super) fn correction(
                 "上一份计划漏填 verdict。重新独立判断并提交完整 JSON，先写顶层 verdict。计划完成时用 PASS 和 plan，确需澄清用 NEEDS_INPUT 和 question。只锁业务结果，允许等效实现。仅一次修正。",
             ))
         }
+        "R2" if answer["verdict"] == "PASS"
+            && ctx["qualifications"]
+                .as_array()
+                .is_some_and(|q| !q.is_empty())
+            && answer["additional_checks"]
+                .as_array()
+                .is_some_and(|checks| {
+                    ctx["qualifications"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .any(|q| {
+                            !checks
+                                .iter()
+                                .any(|c| c["kind"] == q["kind"] && c["claim"] == q["claim"])
+                        })
+                }) =>
+        {
+            Some((
+                "UNCHECKED_QUALIFICATION",
+                "上次漏核工作稿中的限定条件。请独立复核并重交完整 JSON。若通过，除原有证据检查外，对 qualifications 每条另写一项 additional_checks，逐字沿用 claim 和 kind，含 id、base、step、expected、actual、impact、verify。不成立则指出缺陷，不可直接通过。",
+            ))
+        }
         "R2" if ctx["gate"] == 1
             && answer["verdict"] == "PASS"
             && answer["analysis"].is_object() =>
@@ -80,6 +103,19 @@ fn only_known_format_failures_can_be_corrected() {
     let mut r = json!({"phase":"R2","workflow":"v2","assured":true,"gate":1});
     assert_eq!(
         correction(&r, &pi, &pass).unwrap().0,
+        "G1_ANALYSIS_EVIDENCE"
+    );
+    let mut qualified = r.clone();
+    qualified["qualifications"] = json!([{"kind":"gap","claim":"pending"}]);
+    let mut incomplete = pass.clone();
+    incomplete["additional_checks"] = json!([]);
+    assert_eq!(
+        correction(&qualified, &pi, &incomplete).unwrap().0,
+        "UNCHECKED_QUALIFICATION"
+    );
+    incomplete["additional_checks"] = qualified["qualifications"].clone();
+    assert_eq!(
+        correction(&qualified, &pi, &incomplete).unwrap().0,
         "G1_ANALYSIS_EVIDENCE"
     );
     r["gate"] = json!(2);

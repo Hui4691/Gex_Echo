@@ -32,7 +32,18 @@ jobs:
       - name: Prepare isolated Linux test clients
         run: |
           sudo apt-get update
-          sudo apt-get install -y bubblewrap
+          sudo apt-get install -y bubblewrap apparmor
+          # Ubuntu 24.04 restricts user namespaces on hosted runners.
+          # Allow only the packaged sandbox launcher to set up its own namespace.
+          if ! /usr/bin/bwrap --unshare-all --die-with-parent --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 /usr/bin/true; then
+            sudo apparmor_parser -r <<'PROFILE'
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile bwrap /usr/bin/bwrap flags=(unconfined) {
+            userns,
+          }
+          PROFILE
+          fi
           python -B tests/paired_requirements.py
           bash tests/paired_archive.sh
           bash scripts/prepare-paired-ci
