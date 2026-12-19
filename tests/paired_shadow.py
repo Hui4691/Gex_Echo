@@ -6,6 +6,7 @@ import tempfile
 from contextlib import ExitStack, closing
 from pathlib import Path
 
+from export_cases import export_answers
 from paired_cli import deployment
 from shadow_fixture import shadow_answers
 from test_rust_board import Watcher
@@ -33,7 +34,7 @@ def inspect_shadow(role, index, payload):
     assert "GOAL_SENTINEL" in repr(ctx["scope"]["goal"])
 
 
-def exercise(board):
+def exercise(board, export=False):
     with ExitStack() as stack:
         def snapshot():
             with closing(sqlite3.connect((root / "shadow.sqlite").as_uri()+"?mode=ro", uri=True)) as conn:
@@ -41,7 +42,10 @@ def exercise(board):
 
         root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
         home, _, routes, env, project, _, servers, _, _ = deployment(root, stack, 4)
-        need, worker, reviewer = shadow_answers(board)
+        if export:
+            need, worker, reviewer, cases = export_answers()
+        else:
+            need, worker, reviewer = shadow_answers(board)
         servers["worker"].answers = worker
         servers["reviewer"].answers = reviewer
         (home / "AGENTS.md").write_text("NEVER_SEND_07")
@@ -78,6 +82,7 @@ def exercise(board):
             with closing(sqlite3.connect(root / "shadow.sqlite")) as dst:
                 src.backup(dst)
 
+        offsets = {"worker": 1, "reviewer": 2}
         phases = []
         bases = []
 
@@ -87,12 +92,16 @@ def exercise(board):
                        for x in m["content"]]
             assert all(x["type"] == "input_text" for x in content)
             payload = json.loads(content[-1]["text"])
-            inspect_shadow(role, index - (1 if role == "worker" else 2), payload)
+            inspect_shadow(role, index - offsets[role], payload)
+            scope = payload["context"]["scope"]
+            assert scope["rules"] == worker[0]["candidate"]["rules"]
+            assert scope["feasibility"] == reviewer[1]["analysis"]["feasibility"]
+            assert not {"files", "plan", "report", "observations", "check_evidence"} & scope.keys()
             if payload["phase"] != "R2":
                 assert all(key not in repr(request) for key in ("PLAN_SENTINEL", "DRAFT_SENTINEL"))
             else:
-                assert payload["context"]["plan"] == reviewer[2]["plan"]
-                assert payload["context"]["draft"] == worker[1]["draft"]
+                assert payload["context"]["plan"] == reviewer[offsets["reviewer"]]["plan"]
+                assert payload["context"]["draft"] == worker[offsets["worker"]]["draft"]
             phases.append(payload["phase"])
             bases.append({k: payload["context"][k] for k in ("entries", "scope")})
 
@@ -109,6 +118,30 @@ def exercise(board):
         assert len({r["profile_sha256"] for r in runs}) == 3
         assert all(r["provider_verified"] is False for r in runs)
         print("PASS shadow", "board" if board else "local", result["state"], phases, flush=True)
+        if export:
+            assert cases[0][2]["impact"] == "local"
+            for (plan, draft, review), impact in zip(cases[1:], ("cross_tenant", "batch_partial"), strict=True):
+                assert review["impact"] == impact and review["verdict"] == "PASS"
+                assert draft["impact"] == "local"
+                offsets.update(worker=len(worker), reviewer=len(reviewer))
+                worker.append({"draft": draft})
+                reviewer.extend([{"plan": plan}, review])
+                result = json.loads(invoke(binary))
+                assert result["state"] == "Standard(1)" and result["standard"] == 4
+                assert result["escalation"] == "NON_LOCAL_IMPACT"
+                assert phases[-3:] == ["R1", "W", "R2"]
+                assert all(b == bases[0] for b in bases)
+                print("PASS export override", impact, flush=True)
+            offsets.update(worker=len(worker), reviewer=len(reviewer))
+            reviewer.append({"plan": cases[0][0][:1]})
+            result = json.loads(invoke(binary))
+            assert result["state"] == "INCOMPLETE_UPSTREAM", result["state"]
+            assert len(result["runs"]) == 1 and len(phases) == 10 and phases[-1] == "R1"
+            assert len(servers["worker"].calls) == 4 and len(servers["reviewer"].calls) == 9
+            assert snapshot() == initial and json.loads(local("status")) == stop
+            assert all(not s.errors for s in servers.values())
+            print("PASS export missing second rule stops before W", flush=True)
+            return
         if not board:
             # Reuse G1's first response ID on F2 and prove W is never called.
             server = servers["reviewer"]
@@ -157,3 +190,4 @@ def exercise(board):
 if __name__ == "__main__":
     exercise(False)
     exercise(True)
+    exercise(False, export=True)

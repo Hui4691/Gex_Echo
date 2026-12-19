@@ -114,6 +114,7 @@ def shadow_answers(escalate):
         "plan": [
             {
                 "id": "T2",
+                "covers": ["G1/B1"],
                 "source": "row1",
                 "step": "PLAN_SENTINEL 按已核对的局部方案更新提示文案。",
                 "expected": "仅提示文案更新且冲突说明保留。",

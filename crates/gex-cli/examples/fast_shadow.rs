@@ -73,7 +73,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(before, flow.status(actor, &task).map_err(|e| e.code())?);
     let lab = trial.lab();
     let replay = flow
-        .fast_lab(actor, &task, Policy::FinalOnly)
+        .reviewed_fast_lab(actor, &task, Policy::FinalOnly)
         .map_err(|e| e.code())?
         .restore(lab.history(), lab.pin())?;
     assert_eq!(lab.state(), replay.state());
@@ -83,7 +83,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     println!(
         "{}",
-        json!({"state":state,"standard":lab.standard().count(),"events":lab.history().len(),"runs":trial.runs()})
+        json!({"state":state,"escalation":lab.history().last().and_then(|v|v.get("escalation")),"standard":lab.standard().count(),"events":lab.history().len(),"runs":trial.runs()})
     );
     Ok(())
 }

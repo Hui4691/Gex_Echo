@@ -222,6 +222,36 @@ fn gate(ctx: &Value) -> Result<u8> {
         .map(|n| n as u8)
         .ok_or("BAD_GATE")
 }
+pub fn upstream_plan(ctx: &Value, items: &Value) -> Result<()> {
+    let mut needed = std::collections::BTreeMap::new();
+    for (i, rules) in ctx["prior_rules"]
+        .as_array()
+        .ok_or("BAD_CHAIN")?
+        .iter()
+        .enumerate()
+    {
+        for r in rules.as_array().ok_or("BAD_CHAIN")? {
+            needed.insert(format!("G{}/{}", i + 1, ident(&r["id"])?), &r["source"]);
+        }
+    }
+    let mut seen = BTreeSet::new();
+    for row in items.as_array().ok_or("PLAN")? {
+        if let Some(covers) = row.get("covers") {
+            for id in covers.as_array().ok_or("BAD_UPSTREAM")? {
+                let k = text(id)?;
+                if needed.get(k).copied() != Some(&row["source"]) {
+                    return Err("BAD_UPSTREAM");
+                }
+                seen.insert(k.to_string());
+            }
+        }
+    }
+    if needed.keys().ne(seen.iter()) {
+        return Err("INCOMPLETE_UPSTREAM");
+    }
+    Ok(())
+}
+
 pub fn plan(items: &Value, ctx: &Value) -> Result<Value> {
     let items = items
         .as_array()

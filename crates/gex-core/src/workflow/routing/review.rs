@@ -13,6 +13,23 @@ impl FastLab {
         if Reviews::risk(&r["risk"]) != Reviews::Final {
             return Err("STANDARD_REQUIRED");
         }
+        let frozen = &body["fast_basis"]["reviewed"];
+        let rules = frozen["rules"]
+            .as_array()
+            .filter(|a| !a.is_empty())
+            .ok_or("BAD_CHAIN")?;
+        let mut scope = json!({"rules":rules});
+        for key in ["decisions", "clarifications"] {
+            if let Some(data) = frozen.get(key) {
+                scope[key] = data.clone();
+            }
+        }
+        for (key, other) in [("process", "need"), ("feasibility", "current")] {
+            if text(&analysis[key])? != text(&analysis[other])? {
+                scope[key] = analysis[key].clone();
+            }
+        }
+        lab.reviewed_scope = Some(scope);
         let sources: BTreeSet<_> = lab
             .plan
             .as_array()
@@ -44,7 +61,7 @@ impl FastLab {
             return Err("STALE");
         }
         let first = &self.history.first().ok_or("STALE")?["body"];
-        let mut scope = json!({});
+        let mut scope = self.reviewed_scope.clone().unwrap_or_else(|| json!({}));
         for field in [
             "current", "goal", "change", "boundary", "risk", "rollback", "evidence",
         ] {
@@ -62,7 +79,13 @@ impl FastLab {
         for source in basis["scope"]["evidence"].as_array().ok_or("NO_EVIDENCE")? {
             entries[ident(source)?] = Value::Null;
         }
-        crate::checks::plan(plan, &json!({"entries":entries,"gate":2}))?;
+        crate::checks::plan(
+            plan,
+            &json!({"entries":entries,"gate":2,"assured":self.reviewed_scope.is_some()}),
+        )?;
+        if let Some(scope) = &self.reviewed_scope {
+            crate::checks::upstream_plan(&json!({"prior_rules":[scope["rules"]]}), plan)?;
+        }
         self.record(State::F2, plan)?;
         self.plan = plan.clone();
         Ok(())

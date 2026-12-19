@@ -39,8 +39,15 @@ impl Workflow {
                 && st["route_preview"]["route"]["track"] == "fast",
             "STANDARD_REQUIRED",
         )?;
-        let mut body = self.head(task)?.body;
-        body["entries"] = object(&self.db, &self.version(task)?)?["entries"].clone();
+        let head = self.head(task)?;
+        let decisions = if inherit {
+            Some(self.decisions_for(task, &head)?)
+        } else {
+            None
+        };
+        let mut body = head.body;
+        let source = object(&self.db, &self.version(task)?)?;
+        body["entries"] = source["entries"].clone();
         for phase in ["W", "R1", "R2"] {
             let receipt = &body[format!("proof_{phase}")];
             let key = text(&body[phase]["evidence"])?;
@@ -83,7 +90,26 @@ impl Workflow {
             "trace":key,"originals":proof["fast_originals"]});
             }
         }
-        let lab = if inherit {
+        let lab = if let Some(decisions) = decisions {
+            // Only the verified candidate can contribute rules. Never forward its files,
+            // the reviewer's observations, role-specific reads or worker preferences.
+            let candidate = object(&self.db, text(&body["W"]["candidate"])?)?;
+            let mut reviewed = json!({"rules":candidate["rules"]});
+            if let Some(rows) = source.get("clarifications") {
+                let mut answers = vec![];
+                for row in rows.as_array().ok_or(CHANGED)? {
+                    answers.push(
+                        json!({"question":text(&row["question"])?,"answer":text(&row["answer"])?}),
+                    );
+                }
+                if !answers.is_empty() {
+                    reviewed["clarifications"] = json!(answers)
+                }
+            }
+            if decisions != json!({"project":{},"task":{}}) {
+                reviewed["decisions"] = decisions;
+            }
+            body["fast_basis"]["reviewed"] = reviewed;
             FastLab::from_reviewed(&body, policy, standard)
         } else {
             FastLab::open(&body, policy, standard)

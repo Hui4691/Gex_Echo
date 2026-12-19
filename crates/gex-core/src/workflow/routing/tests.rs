@@ -394,12 +394,7 @@ fn isolated_f2_plan_survives_restart_and_cannot_be_replaced() {
 
 #[test]
 fn inherit_only_a_checked_local_review_without_requiring_a_second_route_vote() {
-    let mut body = local();
-    body["W"]["evidence"] = json!("worker");
-    body["R2"]["evidence"] = json!("review");
-    body["R2"]["observations"] = json!([{"id":"A","actual":"denied"}]);
-    body["R2"]["analysis"] = json!({"current":"failure","need":"clarity","direction":"retry"});
-    body["R2"]["risk"] = json!({"object":"export","behavior":"wording","impact":"message","reason":"display only","count":1});
+    let mut body = inherited_body();
     let project = |v: &Value| FastLab::from_reviewed(v, Policy::FinalOnly, Reviews::Each);
     let trial = project(&body).unwrap();
     assert_eq!(trial.state(), State::F2Plan);
@@ -418,4 +413,108 @@ fn inherit_only_a_checked_local_review_without_requiring_a_second_route_vote() {
     }
     body["R2"]["observations"][0]["id"] = json!("another");
     assert!(matches!(project(&body), Err("UNBOUND_REVIEW")));
+}
+
+fn inherited_body() -> Value {
+    let mut b = local();
+    b["W"]["evidence"] = json!("worker");
+    b["R2"]["evidence"] = json!("review");
+    b["R2"]["observations"] = json!([{"id":"A","actual":"denied"}]);
+    b["R2"]["analysis"] = json!({"current":"failure","need":"clarity","direction":"retry","feasibility":"reuse the message key","process":"export and retry"});
+    b["R2"]["risk"] = json!({"object":"export","behavior":"wording","impact":"message","reason":"display only","count":1});
+    b["fast_basis"]["reviewed"] = json!({
+        "rules":[{"id":"B1","source":"Q1","behavior":"same tenant","test":"deny other tenant"},
+                 {"id":"B2","source":"Q1","behavior":"retry failed only","test":"skip successes"}],
+        "clarifications":[{"question":"retry how?","answer":"failed only"}],
+        "decisions":{"project":{"tenant":"current"},"task":{}}
+    });
+    b
+}
+
+#[test]
+fn inherited_plan_needs_every_rule_even_if_both_use_one_source() {
+    let mut b = inherited_body();
+    b["R1"]["plan"][0]["step"] = json!("PRIVATE_PLAN");
+    b["R2"]["report"] = json!("PRIVATE_REPORT");
+    let start = || FastLab::from_reviewed(&b, Policy::FinalOnly, Reviews::Each).unwrap();
+    let mut f = start();
+    let pin = f.pin().to_owned();
+    assert_eq!(
+        f.freeze_plan(&pin, &plan(false)),
+        Err("INCOMPLETE_UPSTREAM")
+    );
+    let basis = f.planning_basis().unwrap();
+    let scope = &basis["scope"];
+    assert_eq!(scope["rules"], b["fast_basis"]["reviewed"]["rules"]);
+    assert_eq!(scope["clarifications"][0]["answer"], "failed only");
+    assert_eq!(scope["decisions"]["project"]["tenant"], "current");
+    assert_eq!(scope["feasibility"], "reuse the message key");
+    assert!(!basis.to_string().contains("PRIVATE_"));
+    let mut p = plan(false);
+    p[0]["covers"] = json!(["G1/B1"]);
+    assert_eq!(f.freeze_plan(&pin, &p), Err("INCOMPLETE_UPSTREAM"));
+    p[0]["covers"] = json!(["G1/B1", "G1/B9"]);
+    assert_eq!(f.freeze_plan(&pin, &p), Err("BAD_UPSTREAM"));
+    p[0]["covers"] = json!(["G1/B1", "G1/B2"]);
+    f.freeze_plan(&pin, &p).unwrap();
+    let mut saved = f.history().to_vec();
+    assert_eq!(start().restore(&saved, f.pin()).unwrap().state(), State::F2);
+    saved[0]["body"]["goal"] = json!("different");
+    assert!(start().restore(&saved, f.pin()).is_err());
+}
+
+#[test]
+fn f2_may_not_claim_a_read_from_a_worker_only_g1_window() {
+    let mut b = inherited_body();
+    b["fast_basis"]["originals"]["private_g1"] = json!(digest(&json!("internal")).unwrap());
+    let start = || FastLab::from_reviewed(&b, Policy::FinalOnly, Reviews::Final).unwrap();
+    let mut trial = start();
+    assert!(
+        !trial
+            .planning_basis()
+            .unwrap()
+            .to_string()
+            .contains("private_g1")
+    );
+    let mut p = plan(false);
+    p[0]["covers"] = json!(["G1/B1", "G1/B2"]);
+    trial.freeze_plan(&trial.version.clone(), &p).unwrap();
+    let mut q = packet(false);
+    q["draft"]["evidence"] = json!(["private_g1"]);
+    q["review"]["draft"] = json!(digest(&q["draft"]).unwrap());
+    prepare(&mut trial, &mut q);
+    trial.submit(&trial.version.clone(), &q).unwrap();
+    assert_eq!(trial.state(), State::Standard(1));
+    assert_eq!(trial.history()[4]["escalation"], "NO_EVIDENCE");
+    assert_eq!(
+        start()
+            .restore(trial.history(), trial.pin())
+            .unwrap()
+            .state(),
+        State::Standard(1)
+    );
+}
+
+#[test]
+fn signed_scope_change_invalidates_inherited_history_and_two_stop_still_waits() {
+    let mut b = inherited_body();
+    let open = |body: &Value| FastLab::from_reviewed(body, Policy::Both, Reviews::Pairs).unwrap();
+    let mut trial = open(&b);
+    assert_eq!(trial.state(), State::F1Confirmation);
+    assert_eq!(trial.planning_basis(), Err("STALE"));
+    trial.owner(&trial.version.clone(), "confirmed-f1").unwrap();
+    let mut plan = plan(false);
+    plan[0]["covers"] = json!(["G1/B1", "G1/B2"]);
+    trial.freeze_plan(&trial.version.clone(), &plan).unwrap();
+    pass(&mut trial, false);
+    trial.owner(&trial.version.clone(), "confirmed-f2").unwrap();
+    assert_eq!(
+        open(&b)
+            .restore(trial.history(), trial.pin())
+            .unwrap()
+            .state(),
+        State::Delivered
+    );
+    b["fast_basis"]["reviewed"]["decisions"]["project"]["tenant"] = json!("all");
+    assert!(open(&b).restore(trial.history(), trial.pin()).is_err());
 }

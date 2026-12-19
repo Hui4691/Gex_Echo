@@ -101,6 +101,7 @@ pub struct FastLab {
     plan: Value,
     entries: Value,
     history: Vec<Value>,
+    reviewed_scope: Option<Value>,
     disclosed: BTreeSet<String>,
     owner_receipts: BTreeSet<String>,
 }
@@ -142,6 +143,7 @@ impl FastLab {
         Ok(Self {
             plan: plan.clone(),
             entries: body["entries"].clone(),
+            reviewed_scope: None,
             disclosed,
             state: State::F1,
             policy,
@@ -210,7 +212,13 @@ impl FastLab {
         if !w["evidence"].as_array().is_some_and(|a| {
             !a.is_empty()
                 && a.iter().all(|v| {
-                    ident(v).is_ok_and(|id| self.disclosed.contains(id) && used.insert(id))
+                    ident(v).is_ok_and(|id| {
+                        self.disclosed.contains(id)
+                            && (first
+                                || self.reviewed_scope.is_none()
+                                || self.entries.get(id).is_some())
+                            && used.insert(id)
+                    })
                 })
         }) {
             return self.escalate(packet, "NO_EVIDENCE");
@@ -243,10 +251,12 @@ impl FastLab {
     /// Replay a saved shadow history against a fresh host projection.
     /// The expected head must come from the host, never from the history.
     pub fn restore(mut self, events: &[Value], expected: &str) -> Result<Self> {
-        if !self.history.is_empty() || events.len() > 7 {
+        // Recompute inherited F1 from the verified ledger before replaying F2.
+        let prefix = if self.reviewed_scope.is_some() { 2 } else { 0 };
+        if self.history.len() != prefix || events.len() > 7 || !events.starts_with(&self.history) {
             return Err("STALE");
         }
-        for event in events {
+        for event in &events[prefix..] {
             let previous = text(&event["previous"])?;
             let body = &event["body"];
             match self.state {

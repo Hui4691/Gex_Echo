@@ -6,9 +6,9 @@ use gex_core::{
 };
 use std::collections::BTreeSet;
 
-const PLAN: &str = "仅返回 JSON {plan:[{id,source,step,expected}]}。基于原始需求 entries 与第一步范围独立制定逐项验收计划，覆盖关键反例、相邻功能和回退。source 使用原文 ID。";
+const PLAN: &str = "仅返回 JSON {plan:[{id,source,step,expected,covers}]}。基于原始需求 entries 与第一步范围独立制定逐项验收计划，覆盖关键反例、相邻功能和回退。source 使用原文 ID。covers 按同一来源列出覆盖的 scope.rules 编号（如 [\"G1/B1\"]），全部规则须有验证。跨租户、批量部分成功涉及的权限、结果与重试要分别验证。";
 const WORK: &str = "仅返回 JSON {draft:{before,after,design,verification,adjacent,prd,delivery,impact,evidence}}。给出可交付的改动前后差异、设计、验证、相邻影响、规格与交付说明。evidence 是原文 ID 数组。仅局部改动 impact 为 local。若需改变范围返回 {draft:{scope_changed:true}}。";
-const REVIEW: &str = "逐项核验计划、原始需求、范围及工作稿。仅返回 JSON {verdict,impact,reason,observations:[{id,actual}]}。每项计划恰好一条观察。通过为 PASS，缺陷为 REVISE。仅局部改动 impact 为 local，否则 sensitive。需本人重定范围时附 scope_changed:true。";
+const REVIEW: &str = "逐项核验计划、原始需求、范围及工作稿。仅返回 JSON {verdict,impact,reason,observations:[{id,actual}]}。每项计划恰好一条观察。通过为 PASS，缺陷为 REVISE。仅局部改动 impact 为 local，否则 sensitive。扩大可见组织、改变部分成功或重试行为即使只有一句也须升档。需本人重定范围时附 scope_changed:true。";
 
 pub struct Shadow<'a> {
     actor: &'a str,

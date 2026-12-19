@@ -18,7 +18,7 @@ impl Invocation {
     }
 }
 impl Workflow {
-    fn decisions_for(&self, task: &str, head: &Attempt) -> Checked<Value> {
+    pub(super) fn decisions_for(&self, task: &str, head: &Attempt) -> Checked<Value> {
         let mut project = json!({});
         let mut stmt=self.db.prepare("SELECT p.k,m.v FROM projection p JOIN memory m USING(version) WHERE p.task=? AND p.gen=?")?;
         let mut rows = stmt.query(params![task, head.generation])?;
