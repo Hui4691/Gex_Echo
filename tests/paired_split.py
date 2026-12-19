@@ -10,13 +10,16 @@ import time
 from test_rust_compat import RUST
 
 
-def native_intake(w, stack):
-    agent = str(uuid4())
+def native_intake(w, stack, existing=False):
+    agent = w.config["channels"]["multica"]["agent"] if existing else str(uuid4())
     w.config["channels"]["multica"]["agent"] = agent
-    w.state["card"].update(assignee_type="agent", assignee_id=agent)
+    if not existing:
+        w.state["card"].update(assignee_type="agent", assignee_id=agent)
+    else:
+        assert w.state["children"][w.issue]["assignee_id"]==agent
     w.save()
     folder = w.home / ".multica"
-    folder.mkdir()
+    folder.mkdir(exist_ok=existing)
     (folder/"daemon_task_context.json").write_text(json.dumps(dict(
         managed_by="multica-daemon-task", agent_id=agent, issue_id=w.issue)))
     env = dict(w.env, MULTICA_TOKEN="fixture", MULTICA_WORKSPACE_ID=w.ws)

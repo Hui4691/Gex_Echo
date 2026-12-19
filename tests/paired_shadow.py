@@ -148,6 +148,9 @@ def exercise(board, export=False, joint=False, two_stops=False, escalate=None, s
                 if queue:
                     from paired_separate import verify_queue
                     verify_queue(created, local, servers)
+            if board and queue:
+                from paired_split_delivery import verify_deliveries
+                verify_deliveries(w, servers, stack, native)
             print("PASS intake", "board" if board else "local", intake, flush=True)
             return
         assert "intake_preview" not in stop
@@ -343,6 +346,8 @@ if __name__ == "__main__":
     from paired_intake import grouped_rounds
     grouped_rounds()
     exercise(True, intake="separate", native=True)
+    for native in (False, True):
+        exercise(True, intake="separate", native=native, queue=True)
     exercise(False, intake="separate", queue=True)
     locked_rounds()
     exercise(False, joint=True)
