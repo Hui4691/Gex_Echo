@@ -30,7 +30,7 @@ fn schema(name: &str, phase: &str) -> Value {
             let row = if name == "read_skill" {
                 json!({"type":"object","properties":{"id":string,"level":{"type":"string","enum":["L1","L2"]}},"required":["id","level"],"additionalProperties":false})
             } else {
-                json!({"type":"object","properties":{"id":string,"start":{"type":"integer","minimum":1},"end":{"type":"integer","minimum":1}},"required":["id"],"additionalProperties":false})
+                json!({"type":"object","properties":{"code":string,"id":string,"start":{"type":"integer","minimum":1},"end":{"type":"integer","minimum":1}},"oneOf":[{"required":["id"]},{"required":["code"]}],"additionalProperties":false})
             };
             properties["items"] = json!({"type":"array","items":row,"minItems":1,"maxItems":8});
             json!(["items", "purpose"])
@@ -41,7 +41,9 @@ fn schema(name: &str, phase: &str) -> Value {
         }
     };
     let description = match name {
-        "read_source" => "冻结原文。每项 id，或 id 加 start 和 end（含首尾，最多80行）。",
+        "read_source" => {
+            "冻结原文。每项 id，或 id 加 start 和 end（含首尾，最多80行）。单项 {code:关键词} 直读唯一短代码文件，未取到用 search_code。"
+        }
         "submit_gate" => {
             "只暂存当前阶段候选。evidence_refs 仅用本阶段有内容的 evidence_ref，最终原样返回 receipt 对象。"
         }

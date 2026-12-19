@@ -94,12 +94,16 @@ def exercise(mode):
         root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
         _, _, _, env, project, need, servers, cfg, save = deployment(root, stack, 4)
         cfg["worker"]["investigation"] = "g1-mcp-v1"
-        if mode == "pair":
+        if mode in ("pair","short"):
             cfg["reviewer"]["investigation"] = "g1-mcp-v1"
             reviewer_setup(servers, mode)
         save(cfg)
         refs = worker_setup(servers["worker"], mode)
         review = servers["reviewer"]
+        if mode == "short":
+            from paired_short import short_read, check_short
+            short_read(servers["worker"])
+            short_read(review)
         original = getattr(review, "inspect", inspect_request)
 
         def inspect(role, index, request):
@@ -121,6 +125,12 @@ def exercise(mode):
         for server in servers.values():
             assert not server.errors, server.errors
         print(mode, status["state"], status.get("detail"), flush=True)
+        if mode == "short":
+            assert (status["state"],status["gate"]) == ("HUMAN",1),str(status)[:300]
+            assert (len(servers["worker"].calls),len(review.calls)) == (3,6)
+            task, = run("evolution","list")["tasks"]
+            check_short(project,run("evolution","usage",task["task"]))
+            return
         if mode in EXTRAS:
             assert len(servers["worker"].calls) == 1
         else:
@@ -154,5 +164,5 @@ if __name__ == "__main__":
     import sys
     if not __debug__:
         raise SystemExit("Assertions required")
-    for mode in sys.argv[1:] or ("solo","pair","board","forged",*EXTRAS):
+    for mode in sys.argv[1:] or ("solo","pair","short","board","forged",*EXTRAS):
         exercise(mode)

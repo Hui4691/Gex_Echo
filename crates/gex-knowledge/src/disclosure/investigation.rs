@@ -190,6 +190,21 @@ impl<'a> Inquiry<'a> {
                 let mut out = vec![];
                 let mut covered = self.ranges.clone();
                 for item in items {
+                    if item.get("code").is_some() {
+                        if name != "read_source" || items.len() != 1 || !fields(item, &["code"]) {
+                            return Err(BAD);
+                        }
+                        let row = sources::short_code(docs, &item["code"], purpose)?;
+                        sources::read_lines(
+                            docs,
+                            &row,
+                            purpose,
+                            text(&row["id"])?,
+                            &mut covered,
+                            &mut out,
+                        )?;
+                        continue;
+                    }
                     let id = text(&item["id"])?;
                     if id.trim().is_empty() || id.chars().count() > 128 {
                         return Err(BAD);

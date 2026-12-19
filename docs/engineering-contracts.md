@@ -438,3 +438,9 @@ G4 经 `gex_delivery::portfolio::journey` 从当前账本重新组装各子包�
 跨组复核的预览和回执用 `review_order` 列出来源组之后的顺序。同一任务再次收到另一份关联决定时，即使最早接触的关卡不变，确认范围也要包含这份版本。等待组显示 `WAIT_RELATED`，动作是 `WAIT_FOR_FAMILY_APPROVAL`。等待期间，按任务 ID 领取、运行时重试和普通回复都无法提前启动。每组最终签认与放行紧随其后的一个版本在同一事务内完成，失败时同时回退。无后继的旧记录沿用原流程。
 
 `tests/paired_queue.py` 在临时库中暂存并恢复看板链接，构造原本串行接单难以覆盖的三组重叠场景。签认、发布、投影和重审均走 CLI。另由 `tests/paired_related.py` 验证正常接单与结案，存储测试 `held_reviews_survive_restore_and_reject_early_claims` 单独覆盖备份恢复、租约和逐组放行。
+
+### G1 按关键词直接读取短代码
+
+独立快照 MCP 的 `read_source` 支持单项 `{"items":[{"code":"booking"}],"purpose":"核对预约入口"}`。宿主按当前角色和阶段的完整授权代码快照检索，只有唯一匹配、正文不超过 1024 字节且最多 80 行时才按实际 ID 打开原文。无命中、多候选或超过任一上限时返回 NOT_AVAILABLE，仍可走 search_code 分页后按范围读取。已有 ID 和行号读法不变。不能混入其他项、指定技能、跨库取文或依据已读过滤制造唯一命中。与按行打开共用预算、去重、原文回执、独立验收及后续复查机制。搜索摘录仍不能替代原文。
+
+自动检查使用 gex-knowledge 的 short_code 测试和 tests/paired_worker.py short。后者在临时项目建单后改写工作区文件，核对 W、R1 与 R2 取得同一原文但分别持有本阶段的证据引用。

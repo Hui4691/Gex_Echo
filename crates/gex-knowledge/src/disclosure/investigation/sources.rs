@@ -199,3 +199,24 @@ impl SkillCost {
         out["unread"] = json!(self.ids);
     }
 }
+
+/// Resolve against the full authorized set, never the unread remainder of
+/// a cursor. Return a normal OPEN range; search previews are not evidence.
+pub(super) fn short_code(docs: &Archive, term: &Value, purpose: &str) -> Result<Value> {
+    let term = term
+        .as_str()
+        .map(str::trim)
+        .filter(|s| (2..=128).contains(&s.chars().count()))
+        .ok_or(BAD)?;
+    let query = json!({"verdict":"SEARCH","queries":[term],"purpose":purpose,"kind":"code"});
+    let hits = lookup::page(docs, &query, &mut lookup::Window::default(), None)?;
+    let [hit] = hits.as_slice() else {
+        return Err(DENY);
+    };
+    let id = text(&hit["id"])?;
+    let body = text(&docs.get(id).ok_or(DENY)?["body"])?;
+    if body.len() > 1024 || body.lines().count() > 80 {
+        return Err(DENY);
+    }
+    Ok(json!({"id":id,"start":1,"end":body.lines().count()}))
+}
