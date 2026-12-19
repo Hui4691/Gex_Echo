@@ -71,7 +71,7 @@ pub(super) fn validate_pair(v: &serde_json::Value) -> Result<(), &'static str> {
 
     let timeout = reviewer.get("timeout_secs").ok_or("ROUTE_CONFIG")?;
     let timeout = timeout.as_u64().ok_or("PI_TIMEOUT")?;
-    if !(1..=300).contains(&timeout) {
+    if !(1..=crate::MAX_GATE_SECS).contains(&timeout) {
         return Err("PI_TIMEOUT");
     }
 
@@ -123,10 +123,19 @@ mod tests {
         validate_pair(&staged).unwrap();
         staged["reviewer"]["unknown"] = json!(true);
         assert!(validate_pair(&staged).is_err());
-        for t in [1, 300] {
+        for t in [1, 300, 301, 404, 900] {
             let mut v = ok.clone();
             v["reviewer"]["timeout_secs"] = json!(t);
             assert!(validate_pair(&v).is_ok());
+            let cancel = std::sync::atomic::AtomicBool::new(false);
+            let client = crate::Client {
+                routes: &v,
+                isolated: true,
+                cancel: &cancel,
+            };
+            assert_eq!(client.gate_secs("R1"), t);
+            assert_eq!(client.gate_secs("R2"), t);
+            assert_eq!(client.gate_secs("W"), 300);
         }
         let mut v = ok.clone();
         v["reviewer"]["model"] = json!("agy-cli/gemini-4-neon");
@@ -152,7 +161,7 @@ mod tests {
             ("reviewer", "images", json!("true")),
             ("reviewer", "images", json!(1)),
             ("reviewer", "timeout_secs", json!(0)),
-            ("reviewer", "timeout_secs", json!(301)),
+            ("reviewer", "timeout_secs", json!(901)),
             ("reviewer", "timeout_secs", json!("180")),
             ("reviewer", "timeout_secs", json!(180.5)),
             ("worker", "credential", json!("secret")),

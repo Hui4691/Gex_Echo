@@ -53,7 +53,7 @@ impl Route<'_> {
                 .eq_ignore_ascii_case(self.worker_family.trim())
             || !matches!(self.thinking, "off" | "low" | "medium" | "high" | "xhigh")
             || self.timeout.is_zero()
-            || self.timeout > Duration::from_secs(300)
+            || self.timeout > Duration::from_secs(MAX_GATE_SECS)
         {
             return Err(ID);
         }

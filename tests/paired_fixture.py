@@ -137,12 +137,15 @@ def check_doctor(run, config, save):
 
     try:
         execute(valid)
+        extended = copy.deepcopy(valid)
+        extended["reviewer"]["timeout_secs"] = 900
+        execute(extended)
         cases = [
             (("reviewer", "model"), "gpt-5.5", "PI_MODEL_MISMATCH"),
             (("reviewer", "socket"), valid["worker"]["socket"], "ROUTE_PATH"),
             (("reviewer", "binary"), "/missing-file-509", "PI_BINARY"),
             (("reviewer", "images"), False, "PI_IMAGE_UNAVAILABLE"),
-            (("reviewer", "timeout_secs"), 301, "PI_TIMEOUT"),
+            (("reviewer", "timeout_secs"), 901, "PI_TIMEOUT"),
             (("token",), sentinel, "ROUTE_CONFIG"),
         ]
         for path, value, code in cases:

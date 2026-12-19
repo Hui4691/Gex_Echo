@@ -24,43 +24,7 @@ fn clients(root: &Path) -> PathBuf {
     fs::copy(executable("codex"), executable("alma")).unwrap();
     let responses = root.join("responses");
     fs::create_dir(&responses).unwrap();
-    let mut data: Value = serde_json::from_str(include_str!("fixtures/booking.json")).unwrap();
-    let review = &mut data["claude"];
-    for (n, index) in [2, 4, 6].into_iter().enumerate() {
-        review[index]["plan"][0]["covers"] =
-            json!((1..=n + 1).map(|g| format!("G{g}/B1")).collect::<Vec<_>>());
-    }
-    for index in [3, 5, 8] {
-        review[index]["additional_checks"] = json!([]);
-    }
-    review[8]["handoff_checks"] =
-        json!({"B1":{"quote":review[7]["behavior"],"status":"match","reason":"首单保留"}});
-    for n in [3, 5, 8] {
-        review[n]["measured"] = json!({"I1":{"value":1,"basis":"S1 保留首单"}});
-    }
-    let checks=["current","feasibility"].iter().enumerate().map(|(i,k)| {
-        let claim=&review[1]["analysis"][*k];
-        json!({"id":format!("A{i}"),"base":"T1","claim":claim,"source":"row1","quote":claim,
-        "kind":"verified","step":"核对需求原文","expected":"用户有说明","actual":"原文明确描述此条件"})
-    }).collect::<Vec<_>>();
-    review[1]["additional_checks"] = json!(checks);
-    data["codex"][1]["invariants"] = json!({"I1":{"rule":"B1","case":"S1","object":"预约","scope":"同一时段","condition":"已有预约","at":"提交后","state":"有效","expected":1,"result":1}});
-    for name in ["codex", "claude"] {
-        fs::write(responses.join(name), "0").unwrap();
-        for (index, row) in data[name].as_array().unwrap().iter().enumerate() {
-            let text = row.to_string();
-            let message = if name == "codex" {
-                format!(
-                    "{}\n{}",
-                    json!({"type":"item.completed","item":{"type":"agent_message","text":text}}),
-                    json!({"type":"turn.completed"})
-                )
-            } else {
-                json!({"type":"result","subtype":"success","num_turns":1,"is_error":false,"result":text}).to_string()
-            };
-            fs::write(responses.join(format!("{name}-{index}")), message).unwrap();
-        }
-    }
+    fs::write(responses.join("claude"), "0").unwrap();
     bin
 }
 
@@ -84,7 +48,6 @@ fn booking_with_restarts_and_verified_delivery() {
     fs::create_dir(&home).unwrap();
     let binary =
         env::var_os("GEX_TEST_BINARY").unwrap_or_else(|| env!("CARGO_BIN_EXE_gex-rs").into());
-    #[cfg(feature = "pi-runtime")]
     let (mut gateway, route_root) = {
         use std::io::{BufRead, BufReader};
         use std::process::Stdio;
@@ -104,7 +67,6 @@ fn booking_with_restarts_and_verified_delivery() {
         assert_eq!(ready.trim(), "READY");
         (child, server)
     };
-    #[cfg(feature = "pi-runtime")]
     for directory in [bin.clone(), route_root.join("bin")] {
         for name in ["python", "python3"] {
             assert!(!directory.join(name).try_exists().unwrap());
@@ -116,7 +78,6 @@ fn booking_with_restarts_and_verified_delivery() {
             .env_clear()
             .env("PATH", &bin)
             .env("HOME", &home);
-        #[cfg(feature = "pi-runtime")]
         cmd.env("GEX_AGENT_ROUTES", route_root.join("agents.json"))
             .env(
                 "PATH",
@@ -130,15 +91,12 @@ fn booking_with_restarts_and_verified_delivery() {
         cmd.args(args).output().unwrap()
     };
     let run = |args: &[&str]| -> Value { serde_json::from_slice(&success(call(args))).unwrap() };
-    #[cfg(feature = "pi-runtime")]
     assert_eq!(
         run(&["doctor"]),
         json!({"codex":true,"pi":true,"worker":"gpt-5.5",
         "reviewer":"workbuddy/glm-5.3-flash","family":"glm","image_declared":true,
         "image_verified":false,"provider_verified":false,"transport":"paired-v1"})
     );
-    #[cfg(not(feature = "pi-runtime"))]
-    assert_eq!(run(&["doctor"]), json!({"codex":true,"claude":true}));
     let config = root.join("board");
     gex_platform::directory(&config, true).unwrap();
     let cfg = config.join("board.json");
@@ -186,7 +144,6 @@ fn booking_with_restarts_and_verified_delivery() {
         state = run(&["reply", card, &rev, "通过"]);
     }
     assert_eq!(state["state"], "CLOSED");
-    #[cfg(feature = "pi-runtime")]
     {
         use std::io::Write;
         assert_eq!(

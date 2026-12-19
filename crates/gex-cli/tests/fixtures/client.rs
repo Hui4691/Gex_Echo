@@ -7,6 +7,10 @@ fn main() {
     let exe = env::current_exe().unwrap();
     let name = exe.file_stem().unwrap().to_str().unwrap();
     let dir = exe.parent().unwrap().parent().unwrap().join("responses");
+    if name == "claude" {
+        fs::write(dir.join(name), "called").unwrap();
+        std::process::exit(1);
+    }
     if name == "alma" {
         assert_eq!(env::args().nth(1).as_deref(), Some("board"));
         println!("{}", fs::read_to_string(dir.join("alma")).unwrap());

@@ -47,7 +47,7 @@ pub(crate) fn response(raw: &[u8], harness: &str) -> Result<(String, Value)> {
         }
         _ => return Err(BLOCKED),
     };
-    Ok((text, super::meter::reported(&rows, harness)))
+    Ok((text, super::meter::reported(&rows)))
 }
 fn number(data: &[u8], offset: usize) -> Result<u32> {
     let bytes = data.get(offset..offset + 4).ok_or(BLOCKED)?;
@@ -108,7 +108,7 @@ mod receipt_tests {
         let review=br#"{"type":"result","subtype":"success","num_turns":1,"is_error":false,"result":"{}","usage":{"input_tokens":3,"cache_read_input_tokens":11,"cache_creation_input_tokens":7,"output_tokens":4},"total_cost_usd":0.25}"#;
         let rows = frames::rows(review).unwrap();
         assert_eq!(archive::review(&rows).unwrap(), "{}");
-        let m = crate::meter::reported(&rows, "claude-code");
+        let m = crate::meter::archive_meter(&rows);
         assert!(response(review, "claude-code").is_err());
         assert_eq!(m["input_tokens"], 21);
         assert_eq!(m["cost_usd"], 0.25);

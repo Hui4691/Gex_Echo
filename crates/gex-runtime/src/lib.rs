@@ -62,7 +62,18 @@ pub struct Client<'a> {
     pub isolated: bool,
     pub cancel: &'a AtomicBool,
 }
+pub const MAX_GATE_SECS: u64 = 900;
 impl Client<'_> {
+    pub fn gate_secs(&self, phase: &str) -> u64 {
+        if matches!(phase, "R1" | "R2") {
+            self.routes["reviewer"]["timeout_secs"]
+                .as_u64()
+                .unwrap_or(300)
+                .min(MAX_GATE_SECS)
+        } else {
+            300
+        }
+    }
     #[cfg(target_os = "linux")]
     pub fn run_snapshot<'h>(
         &self,
@@ -83,7 +94,7 @@ impl Client<'_> {
             phase,
             prompt,
             binding,
-            Duration::from_secs(300),
+            Duration::from_secs(self.gate_secs(phase)),
             images,
             Some(handler),
         )

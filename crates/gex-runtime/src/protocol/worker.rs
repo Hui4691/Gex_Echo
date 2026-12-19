@@ -95,7 +95,7 @@ pub fn worker_trace(raw: &[u8], attempts: &[Value], receipt: &Value) -> Result<V
     )?;
     let end = next()?;
     check(end["type"] == "turn.completed" && lines.next().is_none())?;
-    let meter = crate::meter::reported(&[end], "codex");
+    let meter = crate::meter::reported(&[end]);
     check(meter["uncached_input_tokens"].is_u64() && meter["output_tokens"].is_u64())?;
     Ok(meter)
 }

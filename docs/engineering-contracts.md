@@ -213,11 +213,11 @@ Linux 隔离验证入口 worker_audit 只核对一次串行 Codex exec 事件，
 ```json
 {
   "worker": {"binary":"/opt/worker/codex","socket":"/run/user/1000/gex/w.sock","model":"gpt-5.5","thinking":"high"},
-  "reviewer": {"binary":"/opt/review/pi","socket":"/run/user/1000/gex/r.sock","model":"workbuddy/glm-5.3-flash","thinking":"off","timeout_secs":90,"images":true}
+  "reviewer": {"binary":"/opt/review/pi","socket":"/run/user/1000/gex/r.sock","model":"workbuddy/glm-5.3-flash","thinking":"off","timeout_secs":900,"images":true}
 }
 ```
 
-- 仅 Linux，依赖 bubblewrap、Codex CLI 0.177.4、Pi 1.4.0 及与 Pi 同目录的 package.json。工作端支持 low、medium、high、xhigh。验收端另支持 off，允许的另一模型声明为 agy-cli/gemini-4-neon。超时为 1–300 秒整数。
+- 仅 Linux，依赖 bubblewrap、Codex CLI 0.177.4、Pi 1.4.0 及与 Pi 同目录的 package.json。工作端支持 low、medium、high、xhigh。验收端另支持 off，允许的另一模型声明为 agy-cli/gemini-4-neon。标准四关的 Pi 超时沿用 reviewer.timeout_secs，取 1–900 秒整数。快速路径和联验仍按各自的调用期限执行。
 - 每个进程只挂自己的本地 Responses 网关端点。网关负责上游鉴权和服务商核验，需要另行提供。示例配置沿用宿主披露，两端均不开工具。R1 的输入独立于工作稿，R2 另起进程。G3 经浏览器核验后传图，G4 另有盲复述。
 - doctor 检查本机文件、套接字和客户端版本。image_declared 表示声明，image_verified、provider_verified 保持 false。检查不发推理请求，不能证明远端可用、模型身份、视觉效果或资费。配置改变时禁止原地续跑。
 - 在仓库根运行 `python3 -B tests/paired_cli.py /绝对路径/gex-rs 4`，末尾分别用 1、2、4 测试签认次数，需要上述客户端、Node 及 ego-browser。测试仅用临时项目和本地合成响应，覆盖断线重试、过期回复、四关、截图、盲复述和旧端零调用。另跑 `cargo test --locked --workspace --features pi-runtime` 验证重启、看板锁、备份恢复和交付验真。默认构建仍须完整运行历史兼容检查。

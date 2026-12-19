@@ -282,7 +282,11 @@ impl Engine<'_> {
             sha256(prompt.as_bytes())
         ]))?;
         self.flow
-            .renew_call(call, now()?, 600)
+            .renew_call(
+                call,
+                now()?,
+                600.max(self.client.gate_secs(text(&ctx["phase"])?) as i64 + 120),
+            )
             .map_err(|e| e.code())?;
         let start = Instant::now();
         call.start_turn();
