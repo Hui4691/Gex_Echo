@@ -10,6 +10,8 @@ mod output;
 mod projection;
 mod response;
 #[cfg(target_os = "linux")]
+mod session;
+#[cfg(target_os = "linux")]
 pub mod trial;
 
 const PRODUCT: &str = include_str!("../../../gex_echo/skills/product.json");
@@ -62,6 +64,20 @@ impl Engine<'_> {
         // The last image is always the independently captured G3 evidence.
         if let Some(v) = capture {
             images.push(&v.screen);
+        }
+        #[cfg(target_os = "linux")]
+        if ctx["gate"] == 1
+            && ctx["assured"] == true
+            && matches!(phase, "R1" | "R2")
+            && self.client.routes["reviewer"]["investigation"] == "g1-mcp-v1"
+            && ctx["library"].get("research").is_some()
+            && ctx["library"]["frame_trial"] == false
+        {
+            let mut view = scope.compact(true)?;
+            if numbers.len() != images.len() {
+                media::remap(&mut view, &numbers)?;
+            }
+            return self.investigate(call, &mut scope, view, &images);
         }
         for i in 0..scope.max_turns() {
             self.flow

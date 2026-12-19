@@ -8,6 +8,8 @@ mod mcp;
 mod progress;
 #[cfg(feature = "pi-runtime")]
 mod route_hint;
+#[cfg(all(target_os = "linux", feature = "pi-runtime"))]
+mod snapshot;
 use clap::{Parser, Subcommand, ValueEnum};
 use gex_knowledge::{Kind, MEMORY_LIMIT, memory};
 use gex_platform::project::Project;
@@ -243,6 +245,16 @@ fn run(cli: Cli) -> Result<(), String> {
 }
 
 fn main() -> ExitCode {
+    #[cfg(all(target_os = "linux", feature = "pi-runtime"))]
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("snapshot")) {
+        return if std::env::current_exe().ok().as_deref() == Some(std::path::Path::new("/trial"))
+            && snapshot::serve().is_ok()
+        {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        };
+    }
     #[cfg(all(target_os = "linux", feature = "pi-runtime"))]
     if let Some(exit) = gex_runtime::pi::gateway_entry() {
         return exit;

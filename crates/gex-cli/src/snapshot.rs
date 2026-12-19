@@ -88,7 +88,10 @@ impl ServerHandler for Snapshot {
 pub fn serve() -> Result<(), Box<dyn std::error::Error>> {
     let conn = UnixStream::connect("/agent/scope")?;
     let args: Vec<_> = std::env::args().collect();
-    if args.len() != 4 || !matches!(args[2].as_str(), "R1" | "R2" | "W") {
+    if args.len() != 4
+        || !matches!(args[3].as_str(), "stage" | "final")
+        || !matches!(args[2].as_str(), "R1" | "R2" | "W")
+    {
         return Err("WRONG_PHASE".into());
     }
     let count = if args[3] == "stage" { 5 } else { 4 };

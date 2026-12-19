@@ -1,7 +1,13 @@
 import json
+from typing import NamedTuple
 
 
-def emit_response(handler, model: str, sequence: int, answer: dict):
+class ToolCall(NamedTuple):
+    name: str
+    arguments: dict
+
+
+def emit_response(handler, model: str, sequence: int, answer: dict | ToolCall):
     rid = f"resp_{sequence}"
     msg_id = f"msg_{sequence}"
     text = json.dumps(answer, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
@@ -31,43 +37,52 @@ def emit_response(handler, model: str, sequence: int, answer: dict):
     }
     send("response.created", {"response": created})
 
-    item_added = {
-        "id": msg_id,
-        "type": "message",
-        "role": "assistant",
-        "status": "in_progress",
-        "content": [],
-    }
-    send("response.output_item.added", {"output_index": 0, "item": item_added})
+    if isinstance(answer, ToolCall):
+        item_done = dict(type="function_call", id=f"fc_{sequence}", call_id=f"call_{sequence}",
+                         name=answer.name, arguments="", status="in_progress")
+        send("response.output_item.added", dict(output_index=0, item=item_done))
+        args = json.dumps(answer.arguments, ensure_ascii=False)
+        send("response.function_call_arguments.delta", dict(item_id=item_done["id"], output_index=0, delta=args))
+        item_done.update(status="completed", arguments=args)
+        send("response.function_call_arguments.done", dict(item_id=item_done["id"], output_index=0, arguments=args))
+    else:
+        item_added = {
+            "id": msg_id,
+            "type": "message",
+            "role": "assistant",
+            "status": "in_progress",
+            "content": [],
+        }
+        send("response.output_item.added", {"output_index": 0, "item": item_added})
 
-    part_added = {"type": "output_text", "text": "", "annotations": []}
-    send(
-        "response.content_part.added",
-        {"item_id": msg_id, "output_index": 0, "content_index": 0, "part": part_added},
-    )
+        part_added = {"type": "output_text", "text": "", "annotations": []}
+        send(
+            "response.content_part.added",
+            {"item_id": msg_id, "output_index": 0, "content_index": 0, "part": part_added},
+        )
 
-    send(
-        "response.output_text.delta",
-        {"item_id": msg_id, "output_index": 0, "content_index": 0, "delta": text},
-    )
-    send(
-        "response.output_text.done",
-        {"item_id": msg_id, "output_index": 0, "content_index": 0, "text": text},
-    )
+        send(
+            "response.output_text.delta",
+            {"item_id": msg_id, "output_index": 0, "content_index": 0, "delta": text},
+        )
+        send(
+            "response.output_text.done",
+            {"item_id": msg_id, "output_index": 0, "content_index": 0, "text": text},
+        )
 
-    part_done = {"type": "output_text", "text": text, "annotations": []}
-    send(
-        "response.content_part.done",
-        {"item_id": msg_id, "output_index": 0, "content_index": 0, "part": part_done},
-    )
+        part_done = {"type": "output_text", "text": text, "annotations": []}
+        send(
+            "response.content_part.done",
+            {"item_id": msg_id, "output_index": 0, "content_index": 0, "part": part_done},
+        )
 
-    item_done = {
-        "id": msg_id,
-        "type": "message",
-        "role": "assistant",
-        "status": "completed",
-        "content": [part_done],
-    }
+        item_done = {
+            "id": msg_id,
+            "type": "message",
+            "role": "assistant",
+            "status": "completed",
+            "content": [part_done],
+        }
     send("response.output_item.done", {"output_index": 0, "item": item_done})
 
     usage = {

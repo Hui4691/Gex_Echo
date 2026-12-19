@@ -108,6 +108,38 @@ pub struct Client<'a> {
     pub cancel: &'a AtomicBool,
 }
 impl Client<'_> {
+    #[cfg(target_os = "linux")]
+    pub fn review_snapshot<'h>(
+        &self,
+        phase: &str,
+        prompt: &str,
+        binding: &str,
+        images: &[&[u8]],
+        handler: &'h mut pi::Handler<'h>,
+    ) -> Result<Reply> {
+        #[cfg(feature = "pi-runtime")]
+        {
+            check(
+                self.routes["transport"] == "paired-v1"
+                    && self.routes["reviewer"]["investigation"] == "g1-mcp-v1"
+                    && matches!(phase, "R1" | "R2"),
+            )?;
+            paired::run(
+                self,
+                phase,
+                prompt,
+                binding,
+                Duration::from_secs(300),
+                images,
+                Some(handler),
+            )
+        }
+        #[cfg(not(feature = "pi-runtime"))]
+        {
+            let _ = (phase, prompt, binding, images, handler);
+            Err("PI_ROUTE_REQUIRED")
+        }
+    }
     pub fn run(
         &self,
         phase: &str,
@@ -127,7 +159,7 @@ impl Client<'_> {
             if self.routes["transport"] != "paired-v1" {
                 return Err("PI_ROUTE_REQUIRED");
             }
-            paired::run(self, phase, prompt, binding, timeout, images)
+            paired::run(self, phase, prompt, binding, timeout, images, None)
         }
         #[cfg(not(feature = "pi-runtime"))]
         self.original(phase, prompt, binding, timeout, images)

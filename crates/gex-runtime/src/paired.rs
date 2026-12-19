@@ -68,13 +68,14 @@ pub fn doctor() -> Result<Value> {
     )
 }
 
-pub(super) fn run(
+pub(super) fn run<'h>(
     client: &Client<'_>,
     phase: &str,
     prompt: &str,
     binding: &str,
     timeout: Duration,
     images: &[&[u8]],
+    handler: Option<&'h mut pi::Handler<'h>>,
 ) -> Result<Reply> {
     let start = Instant::now();
     let deadline = start.checked_add(timeout).ok_or(BLOCKED)?;
@@ -103,10 +104,25 @@ pub(super) fn run(
                 .checked_duration_since(Instant::now())
                 .filter(|s| !s.is_zero())
                 .ok_or("RUNTIME_TIMEOUT")?;
-            let answer = r.run_media(phase, prompt, binding, client.cancel, None, images)?;
+            let staged = handler.is_some();
+            let answer = r.run_media(
+                phase,
+                prompt,
+                binding,
+                client.cancel,
+                handler.map(|h| (true, h)),
+                images,
+            )?;
             let meter = &answer.evidence["meter"];
-            if meter["model"] != r.model
-                || meter["requests"].as_array().is_none_or(|a| a.len() != 1)
+            let tools = meter["tools"].as_u64().ok_or("PI_RECEIPT")?;
+            if (if staged {
+                !(1..=14).contains(&tools)
+            } else {
+                tools != 0
+            }) || meter["model"] != r.model
+                || meter["requests"]
+                    .as_array()
+                    .is_none_or(|a| a.len() as u64 != tools + 1)
                 || !meter["input_tokens"].is_u64()
                 || !meter["output_tokens"].is_u64()
             {

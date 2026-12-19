@@ -73,7 +73,12 @@ pub(super) fn validate_pair(v: &serde_json::Value) -> Result<(), &'static str> {
     if !matches!(reviewer.get("images"), Some(Value::Bool(true))) {
         return Err("PI_IMAGE_UNAVAILABLE");
     }
-    if reviewer.len() != 6 {
+    let expected = match reviewer.get("investigation") {
+        None => 6,
+        Some(mode) if mode == "g1-mcp-v1" => 7,
+        _ => return Err("ROUTE_CONFIG"),
+    };
+    if reviewer.len() != expected {
         return Err("ROUTE_CONFIG");
     }
 
@@ -106,6 +111,11 @@ mod tests {
             "reviewer":{"binary":"/opt/r","socket":"/run/r","model":"workbuddy/glm-5.3-flash","thinking":"off","timeout_secs":180,"images":true}
         });
         assert!(validate_pair(&ok).is_ok());
+        let mut staged = ok.clone();
+        staged["reviewer"]["investigation"] = json!("g1-mcp-v1");
+        validate_pair(&staged).unwrap();
+        staged["reviewer"]["unknown"] = json!(true);
+        assert!(validate_pair(&staged).is_err());
         for t in [1, 300] {
             let mut v = ok.clone();
             v["reviewer"]["timeout_secs"] = json!(t);
@@ -121,6 +131,9 @@ mod tests {
             assert!(validate_pair(&v).is_err());
         }
         for (role, key, invalid) in [
+            ("reviewer", "investigation", json!(true)),
+            ("reviewer", "investigation", json!("all")),
+            ("reviewer", "investigation", json!(null)),
             ("reviewer", "model", json!("gpt-5.5")),
             ("worker", "model", json!("workbuddy/glm-5.3-flash")),
             ("reviewer", "model", json!("unknown/foo")),

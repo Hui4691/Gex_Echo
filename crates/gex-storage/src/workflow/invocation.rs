@@ -284,6 +284,12 @@ impl Workflow {
                 let n=self.db.execute("INSERT OR IGNORE INTO call_record VALUES(?,?,?)",params![hash(&json!(run_id))?,hash(run)?,token])?;
                 ensure(n==1,"RUN_MISMATCH")?;
                 if phase!=Phase::Work && self.routes["transport"]=="paired-v1" {
+                    if run.get("tools").is_some() {
+                        ensure(call.context["gate"]==1 && call.context["assured"]==true &&
+                            call.context["library"]["frame_trial"]==false &&
+                            call.context["library"].get("research").is_some() &&
+                            proof["previous"]==json!([]),"PI_RECEIPT")?;
+                    }
                     usage::register_pi_response(&self.db,run,&self.routes[route])?;
                 }
             }

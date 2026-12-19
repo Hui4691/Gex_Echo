@@ -46,6 +46,8 @@ if [[ ${1:-all} != parity ]]; then
   if [[ ${1:-all} == runtime ]]; then exit 0; fi
   "$python" -B tests/paired_board.py
   "$python" -B tests/paired_choice.py
+  git ls-files -z -- skills | tar --null -T - -cf - | tar -xf - -C "$archive"
+  "$python" -B tests/paired_inquiry.py
 fi
 if [[ ${1:-all} != entry ]]; then
   touch "$archive/scratch-only"

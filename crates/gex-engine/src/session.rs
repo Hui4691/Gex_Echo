@@ -1,6 +1,22 @@
 //! Per-invocation journal. No write capability. A stage receipt alone never
 //! completes the lease, not even on the last tool call.
 use super::*;
+use gex_runtime::pi::Route;
+use std::sync::atomic::AtomicBool;
+
+pub(super) enum Review<'a> {
+    Lab {
+        flow: &'a Workflow,
+        route: &'a Route<'a>,
+        cancel: &'a AtomicBool,
+        stage: bool,
+    },
+    Paired {
+        engine: &'a Engine<'a>,
+        images: &'a [&'a [u8]],
+    },
+}
+
 use gex_knowledge::disclosure::investigation::Inquiry;
 use std::collections::BTreeMap;
 const BAD: &str = "BAD_SUBMISSION";
@@ -78,8 +94,8 @@ impl Staged {
         Ok(body)
     }
 }
-impl Trial<'_> {
-    pub(super) fn tools(
+impl Review<'_> {
+    pub(super) fn run(
         &self,
         call: &Invocation,
         scope: &mut Scope,
@@ -88,7 +104,30 @@ impl Trial<'_> {
     ) -> Result<(Value, Value)> {
         let ctx = &call.context;
         let phase = text(&ctx["phase"])?;
-        let stage = self.mode == "P2";
+        let (flow, cancel, stage) = match self {
+            Self::Lab {
+                flow,
+                cancel,
+                stage,
+                ..
+            } => (*flow, *cancel, *stage),
+            Self::Paired { engine, .. } => (engine.flow, engine.client.cancel, true),
+        };
+        let guard = || {
+            match self {
+                Self::Lab { .. } => flow.check_trial_reply(call, now()?),
+                Self::Paired { engine, .. } => {
+                    if engine.client.routes != flow.routes()
+                        || *flow.routes() != gex_runtime::active_routes()?
+                    {
+                        return Err("ROUTE_CHANGED");
+                    }
+                    flow.check_review_reply(call, now()?)
+                }
+            }
+            .map_err(|e| e.code())
+        };
+        guard()?;
         let mut inquiry = Inquiry::new(scope, binding)?;
         if let Some(leads) = ctx["library"]["research"].get("term_leads") {
             inquiry.seed(leads)?;
@@ -97,9 +136,7 @@ impl Trial<'_> {
         let mut staged = Staged::default();
         let mut attempts = Vec::new();
         let mut resolve = |request: &Value, name: &str, args: &Value| {
-            self.flow
-                .renew_call(call, now()?, 600)
-                .map_err(|e| e.code())?;
+            flow.renew_call(call, now()?, 600).map_err(|e| e.code())?;
             let id = hash(request)?;
             let digest = hash(&json!([name, args]))?;
             if let Some((prior, value)) = cache.get(&id) {
@@ -132,25 +169,29 @@ impl Trial<'_> {
         };
         let mut handle = |request: &Value, name: &str, args: &Value| {
             let answer = resolve(request, name, args)?;
-            if self.cancel.load(std::sync::atomic::Ordering::Relaxed) {
+            if cancel.load(std::sync::atomic::Ordering::Relaxed) {
                 return Err("INTERRUPTED");
             }
-            self.flow
-                .check_trial_reply(call, now()?)
-                .map_err(|e| e.code())?;
+            guard()?;
             Ok(answer)
         };
-        let reply = self.route.run(
-            phase,
-            prompt,
-            binding,
-            self.cancel,
-            Some((stage, &mut handle)),
-        )?;
+        let reply = match self {
+            Self::Lab { route, .. } => {
+                route.run(phase, prompt, binding, cancel, Some((stage, &mut handle)))?
+            }
+            Self::Paired { engine, images } => {
+                engine
+                    .client
+                    .review_snapshot(phase, prompt, binding, images, &mut handle)?
+            }
+        };
         call.measured(&reply.evidence);
-        self.flow
-            .renew_call(call, now()?, 600)
-            .map_err(|e| e.code())?;
+        guard()?;
+        if matches!(self, Self::Paired { .. }) && reply.evidence["meter"]["tools"] != attempts.len()
+        {
+            return Err("PI_RECEIPT");
+        }
+        flow.renew_call(call, now()?, 600).map_err(|e| e.code())?;
         if !inquiry.missing.is_empty() {
             return Err("REQUIRED_SOURCE");
         }
@@ -198,4 +239,62 @@ fn replay_guard_validates_terminal_receipt() {
         assert_eq!(guard().finish(&invalid), Err("RECEIPT_MISMATCH"));
     }
     assert_eq!(guard().finish(&expected), Ok(body));
+}
+
+impl Engine<'_> {
+    pub(super) fn investigate(
+        &self,
+        call: &Invocation,
+        scope: &mut Scope,
+        mut view: Value,
+        images: &[&[u8]],
+    ) -> Result<(Value, Value, Vec<Value>)> {
+        let ctx = &call.context;
+        if view.get("research").is_none() {
+            return Err("RESEARCH_SNAPSHOT_UNAVAILABLE");
+        }
+        // The regular role contract governs the payload, not the MCP envelope.
+        view["required"] = json!(format!(
+            "{}已知需多项时合并查阅，依赖前一项结果再分轮。按 read_contract 使用工具。",
+            projection::BASE_REQUIREMENT
+        ));
+        view["read_contract"] = json!(
+            "可用本阶段授权的快照工具批量查阅。目录项可直接用 read_source，搜索摘要不能作为原文。read_skill 的 installed:技能名先看 L1 条件，触发必读时取 L2 原文和引用。将本关合同要求的完整结果放入 submit_gate.payload，kind 等于当前阶段，evidence_refs 只填本会话采用的 evidence_ref。最终只返回该工具给出的 receipt JSON。"
+        );
+        let prompt = encode(&view, Encoding::Prompt).map_err(|_| "INVALID_JSON")?;
+        let binding = hash(&json!([
+            "g1-mcp-v1",
+            call.manifest,
+            sha256(prompt.as_bytes())
+        ]))?;
+        self.flow
+            .renew_call(call, now()?, 600)
+            .map_err(|e| e.code())?;
+        let start = Instant::now();
+        call.start_turn();
+        let (mut answer, mut proof) = Review::Paired {
+            engine: self,
+            images,
+        }
+        .run(call, scope, &prompt, &binding)?;
+        if proof["image_sha256"] != json!(images.iter().map(|v| sha256(v)).collect::<Vec<_>>()) {
+            return Err("RUN_MISMATCH");
+        }
+        proof["elapsed_ms"] = json!(start.elapsed().as_millis() as u64);
+        proof["meter"]["prompt_bytes"] = json!(prompt.len());
+        proof["meter"]["action"] = answer["verdict"].clone();
+        proof["meter"]["images"] = json!(images.len());
+        proof["meter"]["image_bytes"] = json!(images.iter().map(|i| i.len()).sum::<usize>());
+        proof["previous"] = json!([]);
+        scope.finish(&mut answer)?;
+        let refs = proof["evidence_refs"].as_array().ok_or(BAD)?;
+        let originals = scope
+            .originals()
+            .into_iter()
+            .filter(|r| r.get("receipt").is_none_or(|s| refs.contains(s)))
+            .collect::<Vec<_>>();
+        let (out, objects) = assurance::finish(ctx, answer, &originals)?;
+        proof["usage"] = scope.usage();
+        Ok((out, proof, objects))
+    }
 }

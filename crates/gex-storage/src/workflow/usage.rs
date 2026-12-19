@@ -16,64 +16,8 @@ fn digests(v: &Value) -> Option<&[Value]> {
     .then_some(ids)
 }
 
-pub(super) fn register_pi_response(db: &Connection, run: &Value, route: &Value) -> Checked<()> {
-    ensure(
-        run["transport"] == "paired-v1"
-            && run["harness"] == "pi"
-            && run["requested_model"] == route["model"]
-            && run["meter"]["model"] == route["model"]
-            && run["declared_family"] == route["family"],
-        "PI_RECEIPT",
-    )?;
-    let [id] = digests(&run["meter"]["requests"]).ok_or(Failure("PI_RECEIPT"))? else {
-        return Err(Failure("PI_RECEIPT"));
-    };
-    // In the same immediate transaction as call_record. Never count an
-    // auxiliary identity as another client execution.
-    prepare_index(db)?;
-    let inserted = db.execute(
-        "INSERT INTO pi_response(digest,run) VALUES(?,?) ON CONFLICT(digest) DO NOTHING",
-        params![text(id)?, hash(&run["run_id"])?],
-    )?;
-    ensure(inserted == 1, "PI_RESPONSE_REUSED")
-}
-
-fn prepare_index(db: &Connection) -> Checked<()> {
-    if db.table_exists(None, "pi_response")? {
-        return Ok(());
-    }
-    db.execute_batch("CREATE TABLE pi_response(digest TEXT PRIMARY KEY NOT NULL,run TEXT NOT NULL REFERENCES call_record(response_id))")?;
-    // Older paired ledgers may predate the index. Seed only from accepted
-    // reviewer evidence, never from arbitrary objects supplied by the worker.
-    let mut stmt = db.prepare("SELECT body FROM attempt ORDER BY rowid")?;
-    let mut rows = stmt.query([])?;
-    while let Some(row) = rows.next()? {
-        let body = parse(&row.get::<_, String>(0)?)?;
-        for phase in ["R1", "R2"] {
-            let Some(key) = body[phase]["evidence"].as_str() else {
-                continue;
-            };
-            let proof = object(db, key)?;
-            for run in proof["previous"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .chain([&proof])
-            {
-                if run["transport"] != "paired-v1" || run["harness"] != "pi" {
-                    continue;
-                }
-                for id in digests(&run["meter"]["requests"]).ok_or(Failure("PI_RECEIPT"))? {
-                    db.execute(
-                        "INSERT INTO pi_response VALUES(?,?) ON CONFLICT(digest) DO NOTHING",
-                        params![text(id)?, hash(&run["run_id"])?],
-                    )?;
-                }
-            }
-        }
-    }
-    Ok(())
-}
+mod responses;
+pub(super) use responses::register_pi_response;
 
 fn totals(rows: &[&Value]) -> Value {
     let conflict = rows.iter().any(|r| r["request_conflict"] == true);
@@ -89,6 +33,7 @@ fn totals(rows: &[&Value]) -> Value {
         "request_conflict":conflict,"model_requests":complete.then_some(identified)});
     for name in [
         "tools",
+        "snapshot_reads",
         "uncached_input_tokens",
         "input_tokens",
         "output_tokens",
@@ -100,7 +45,7 @@ fn totals(rows: &[&Value]) -> Value {
         "prompt_bytes",
         "elapsed_ms",
     ] {
-        if conflict && (name.ends_with("_tokens") || name == "tools") {
+        if conflict && (name.ends_with("_tokens") || matches!(name, "tools" | "snapshot_reads")) {
             out[name] = Value::Null;
             continue;
         }
@@ -163,7 +108,12 @@ fn summarize(task: &str, mut rows: Vec<Value>) -> Value {
         let selected: Vec<_> = rows.iter().filter(|r| r["gate"] == gate).collect();
         if !selected.is_empty() {
             let mut gate_totals = totals(&selected);
-            if selected.iter().all(|r| r["action"].is_string()) {
+            // Embedded reads share a single aggregate meter with submission.
+            // No attributable per-read token breakdown is available.
+            if selected
+                .iter()
+                .all(|r| r["action"].is_string() && r["snapshot_reads"] == 0)
+            {
                 let reads: Vec<_> = selected
                     .iter()
                     .copied()
@@ -234,6 +184,9 @@ pub(super) fn report(db: &Connection, task: &str) -> Checked<Value> {
                 ] {
                     call[field] = run["meter"][field].clone();
                 }
+                call["snapshot_reads"] = json!(run["tools"].as_array().map_or(0, |events| {
+                    events.iter().filter(|e| e["tool"] != "submit_gate").count()
+                }));
                 // Compare the host payload and ordered attachments, never infer
                 // identical reasoning, billing or outcomes from the fingerprint.
                 call["repeated_input"] = match (

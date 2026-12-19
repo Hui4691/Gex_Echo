@@ -11,7 +11,7 @@ impl Workflow {
         let lease = call.lease();
         let task = text(&lease["task"])?;
         let (head, phase) = self.live(lease, now)?;
-        if self.scope == "offline/g1" {
+        if self.scope == "offline/g1" || self.routes["reviewer"]["investigation"] == "g1-mcp-v1" {
             self.access("local", task)?;
         }
         let original: Option<String> = self
@@ -50,6 +50,24 @@ impl Workflow {
     /// The in-memory context is immutably borrowed and checked in full at commit.
     pub fn check_trial_reply(&self, call: &Invocation, now: i64) -> Checked<()> {
         self.trial_routes()?;
+        self.recheck_reply(call, now)
+    }
+
+    pub fn check_review_reply(&self, call: &Invocation, now: i64) -> Checked<()> {
+        ensure(
+            cfg!(feature = "pi-runtime")
+                && !self.scope.starts_with("offline/")
+                && self.routes["transport"] == "paired-v1"
+                && self.routes["reviewer"]["investigation"] == "g1-mcp-v1"
+                && call.context["gate"] == 1
+                && call.context["assured"] == true
+                && matches!(call.context["phase"].as_str(), Some("R1" | "R2")),
+            "WRONG_DEPLOYMENT",
+        )?;
+        self.recheck_reply(call, now)
+    }
+
+    fn recheck_reply(&self, call: &Invocation, now: i64) -> Checked<()> {
         let tx = self.db.unchecked_transaction()?;
         self.check_invocation(call, now)?;
         tx.commit()?;

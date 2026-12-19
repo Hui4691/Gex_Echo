@@ -1,7 +1,7 @@
 //! Linux-only experiment. Invoke inside an isolated fixture with a clean HOME.
 //! Neither an existing database path nor an approval action can be supplied.
 #[cfg(target_os = "linux")]
-#[path = "g1_trial/snapshot.rs"]
+#[path = "../src/snapshot.rs"]
 mod snapshot;
 #[cfg(target_os = "linux")]
 fn main() -> Result<(), Box<dyn std::error::Error>> {

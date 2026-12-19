@@ -1,6 +1,5 @@
 //! Explicit offline G1 only. Fixed worker draft, normal host lease and output
 //! checks. The caller cannot inject a reviewer result or request an approval.
-mod session;
 use super::*;
 use gex_runtime::pi::Route;
 use std::sync::atomic::AtomicBool;
@@ -61,7 +60,13 @@ impl Trial<'_> {
                     json!({"run_id":binding,"binding":binding,"harness":"codex","phase":"W","prompt_sha256":sha256(prompt.as_bytes()),"text_sha256":sha256(body.as_bytes()),"fixed":true}),
                 )
             } else if tools {
-                self.tools(call, &mut scope, &prompt, &binding)?
+                session::Review::Lab {
+                    flow: self.flow,
+                    route: &self.route,
+                    cancel: self.cancel,
+                    stage: self.mode == "P2",
+                }
+                .run(call, &mut scope, &prompt, &binding)?
             } else {
                 let response = self
                     .route
