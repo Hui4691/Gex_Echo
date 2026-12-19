@@ -21,7 +21,52 @@ pub fn review_note(gate: u8) -> String {
     REVIEW.replace("{scope_note}", if gate == 1 { ANALYSIS } else { BOUNDARY })
 }
 
+const QUOTE_BEFORE: &str = "quote 逐字引用含编号的完整规则，不附列表符或表格符。引用 acceptance.md 时使用带编号的 test 原文。";
+const QUOTE_NOW: &str = include_str!("../../../gex_echo/skills/review-quote.txt");
+
+pub(super) fn exact_quote(contract: &str) -> Result<String> {
+    if contract.matches(QUOTE_BEFORE).count() != 1 {
+        return Err("STALE_BINDING");
+    }
+    Ok(contract.replacen(QUOTE_BEFORE, QUOTE_NOW, 1))
+}
+
+const BASIS_BEFORE: &str = "quote 只填独立证据原文。其余新增前提在 claim 逐字引用候选稿。";
+const BASIS_NOW: &str = include_str!("../../../gex_echo/skills/review-basis.txt");
+
+const DESIGN_CHECK: &str = include_str!("../../../gex_echo/skills/review-design.txt");
+
+pub(super) fn evidence_note(gate: u8) -> Result<String> {
+    let note = review_note(gate);
+    if gate == 1 {
+        return Ok(note);
+    }
+    if note.matches(BASIS_BEFORE).count() != 1 {
+        return Err("STALE_BINDING");
+    }
+    let mut note = note.replacen(BASIS_BEFORE, BASIS_NOW, 1);
+    if gate == 2 {
+        note.push('\n');
+        note.push_str(DESIGN_CHECK);
+    }
+    Ok(note)
+}
+
 pub fn version() -> String {
+    sha256(
+        format!(
+            "{}\n{}\n{}\n{}",
+            previous_version(),
+            QUOTE_NOW,
+            BASIS_NOW,
+            DESIGN_CHECK
+        )
+        .as_bytes(),
+    )
+}
+
+// Previously frozen tasks keep their original R2 evidence instructions.
+pub(super) fn previous_version() -> String {
     sha256(
         [
             product_version(),

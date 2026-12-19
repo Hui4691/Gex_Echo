@@ -1,0 +1,34 @@
+use super::*;
+
+#[test]
+fn exact_rule_quote_is_pinned_and_does_not_change_the_old_plan() {
+    let old = "ebbd0bdb0efad9b9dcd7be2ac1a1a5c6c72983252246a6f95d5aa8eaeb8af0d3";
+    let new = review_version();
+    assert_ne!(new, old);
+    for gate in 1..=4 {
+        let mut input = json!({"gate":gate,"phase":"R2","source":{"workflow":"v2","product_version":old,"entries":{"row1":"need"}},
+            "prior":vec![json!({"files":{"scope.md":"prior"},"rules":[]});gate-1],"approved":vec![true;gate-1]});
+        let (earlier, _) = project(&input).unwrap();
+        assert_eq!(earlier["assured"], true);
+        let body = earlier["contract"].as_str().unwrap();
+        let legacy = "quote 逐字引用含编号的完整规则，不附列表符或表格符。引用 acceptance.md 时使用带编号的 test 原文。";
+        assert_eq!(body.matches(legacy).count(), 1);
+        input["source"]["product_version"] = json!(new);
+        let (current, _) = project(&input).unwrap();
+        let expected = body.replace(legacy,"quote 严格等于“[规则id] ”加 candidate.rules 中对应的 behavior 原值（acceptance.md 改用 test）。只引这一条，勿附相邻正文、列表符或表格符。");
+        let expected = if gate == 1 {
+            expected
+        } else {
+            expected.replace("quote 只填独立证据原文。其余新增前提在 claim 逐字引用候选稿。", "设计机制的推演和反例写入 observations.actual，不能用需求证明实现已存在。additional_checks 只补查外部事实前提及 qualifications。verified 的 source 用原始 ID（如 row1，勿加 entry/），quote 只填支持该事实的独立原文。claim 逐字引候选。")
+        };
+        let expected = if gate == 2 {
+            expected
+                + "\n逐项区分目标、已写明的产品机制和推测。必要前提不等于已实现的设计。若必验结果要靠你替工作稿补出关键步骤才能成立，按有依据的缺口退回；等价方案能证明结果即可。"
+        } else {
+            expected
+        };
+        assert_eq!(current["contract"], expected);
+        input["source"]["product_version"] = json!("stale");
+        assert_eq!(project(&input).unwrap_err(), "STALE_BINDING");
+    }
+}

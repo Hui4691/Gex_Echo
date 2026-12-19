@@ -1,0 +1,1 @@
+设计机制的推演和反例写入 observations.actual，不能用需求证明实现已存在。additional_checks 只补查外部事实前提及 qualifications。verified 的 source 用原始 ID（如 row1，勿加 entry/），quote 只填支持该事实的独立原文。claim 逐字引候选。

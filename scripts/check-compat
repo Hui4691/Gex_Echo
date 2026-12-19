@@ -45,6 +45,10 @@ expected = """        from hashlib import sha256
 expected += """        source["product_version"] = sha256(source["product_version"].encode() +
             b"".join((roles / f"review-{k}.txt").read_bytes() for k in ("plan","review","revision","analysis","boundary","work","measure","result","visible","handoff","choice","route"))).hexdigest()
 """
+expected += """        source["product_version"] = sha256(bytes([10]).join([
+            source["product_version"].encode(),
+            *((roles / f"review-{k}.txt").read_bytes() for k in ("quote","basis","design"))])).hexdigest()
+"""
 path.write_text(text.replace(key, expected + key))
 PY
 python -B scripts/export-contracts --check

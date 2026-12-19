@@ -62,7 +62,8 @@ pub(super) fn project(inputs: &Value) -> Result<(Value, String)> {
         .map(|item| catalog.read(text(&item["id"])?, text(&item["version"])?))
         .collect::<Result<Vec<_>>>()?;
     let enhanced = source.get("product_version").is_some();
-    let assured = source["product_version"] == review_version();
+    let exact_quote = source["product_version"] == review_version();
+    let assured = exact_quote || source["product_version"] == assurance::previous_version();
     if enhanced && (workflow != "v2" || !assured && source["product_version"] != product_version())
     {
         return Err("STALE_BINDING");
@@ -232,8 +233,15 @@ pub(super) fn project(inputs: &Value) -> Result<(Value, String)> {
         let phase_note = match phase {
             "R1" => assurance::PLAN,
             "R2" => {
+                if exact_quote {
+                    contract = assurance::exact_quote(&contract)?;
+                }
                 contract = assurance::revision::instructions(contract);
-                review = assurance::review_note(gate);
+                review = if exact_quote {
+                    assurance::evidence_note(gate)?
+                } else {
+                    assurance::review_note(gate)
+                };
                 &review
             }
             "W" => assurance::WORK,
@@ -288,6 +296,10 @@ fn scoped_preferences(rows: &Value, gate: u8) -> Result<Value> {
     }
     Ok(Value::Array(visible))
 }
+
+#[cfg(test)]
+#[path = "projection/quote_tests.rs"]
+mod quote_tests;
 
 #[cfg(test)]
 mod tests {

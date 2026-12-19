@@ -448,3 +448,10 @@ G4 经 `gex_delivery::portfolio::journey` 从当前账本重新组装各子包�
 ### 关联组的独立交付校验
 
 来源组签认只能解除下一个关联组的等待。关联组按自己重新签认的范围完成 G2 机制联验、G4 交付联验和父目标核对。即使两组子单标识和交接内容相同，来源组的交接回执不能用来提交关联组的父目标复核，来源组的终审回执也不能签认关联组。关联组确认重放返回原签认，两组新交付与先前归档均保持原字节。用 scripts/check-paired family 的跨组场景复查。
+
+### R2 规则引文与独立事实
+
+新版独立验收的 observations.evidence.quote 只取方括号编号、一个空格与对应规则的 behavior 全文。acceptance.md 对应 test 全文。相邻段落、列表标记、表格分隔符不能进入这段引文。G2 到 G4 的设计推演和反例写在 actual。additional_checks 继续逐项核验另需查证的事实和 qualifications，verified 使用原始证据 ID 与原文。不得用需求证明拟议机制已实现。G1 的现状和可行性仍分别要求独立来源。
+
+新说明参与 review_version。更新前一版的任务继续使用自己的合同、附加核查与签认要求。未知版本照常拒绝。未放宽证据比对，未更改退回依据格式。回归见 gex-engine 的 exact_rule_quote_is_pinned_and_does_not_change_the_old_plan。
+G2 还要区分已写明的设计与评审人推测，缺少必要步骤时按可验证的依据退回。能证明业务结果的等价路径可以通过。新版本将原 review_version 的十六进制文本与 review-quote、review-basis、review-design 三份 txt 原文按顺序以单个换行符连接，再取 SHA-256。历史校验独立计算整个冻结对象。
