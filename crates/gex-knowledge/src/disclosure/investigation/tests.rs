@@ -17,7 +17,12 @@ fn scope(phase: &str) -> Scope {
         "research":{"format":1,"project":"trial","sha256":"unused","wiki":1,"code":3,
         "skills":{"verify":{"description":"适用：验证。例外：已取消","references":["rules.md"],"roles":"R"}}}});
     lib["version"] = json!(crate::library::version(&lib).unwrap());
-    Scope::new(&json!({"gate":1,"workflow":"v2","phase":phase,"scope":"trial","required":"check","contract":"check","entries":{"row1":"goal"},"clarifications":[],"effective_decisions":[],"prior_rules":[],"media":[],"methods":methods,"skill_directory":list,"references":{},"library":lib})).unwrap()
+    let mut ctx = json!({"gate":1,"workflow":"v2","phase":phase,"scope":"trial","required":"check","contract":"check","entries":{"row1":"goal"},"clarifications":[],"effective_decisions":[],"prior_rules":[],"media":[],"methods":methods,"skill_directory":list,"references":{},"library":lib});
+    if phase == "R2" {
+        ctx["plan"] = json!([{"id":"T1","source":"row1","step":"重复预约","expected":"拒绝","counterexample":"产生冲突"}]);
+        ctx["candidate"] = json!({"summary":"预约","files":{"scope.md":"访客请求预约，管理员需要防止重复占用。\n目前各处独立登记，存在冲突风险。\n在提交前检查时段，已有预约时提示冲突。\n[B1] 时段只能预约一次"},"rules":[{"id":"B1","source":"row1","behavior":"时段只能预约一次","test":"同一时段重复预约被拒绝"}]});
+    }
+    Scope::new(&ctx).unwrap()
 }
 fn doc(kind: &str, body: &str) -> Value {
     json!({"kind":kind,"body":body,"sha256":sha256(body.as_bytes()),"path":"app/sample.ts"})
@@ -386,3 +391,5 @@ fn skill_budget_reports_atomic_cost_and_blocks_incomplete_evidence() {
         "NO_NEW"
     );
 }
+
+mod leads;

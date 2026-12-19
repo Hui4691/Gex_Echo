@@ -90,6 +90,9 @@ impl Trial<'_> {
         let phase = text(&ctx["phase"])?;
         let stage = self.mode == "P2";
         let mut inquiry = Inquiry::new(scope, binding)?;
+        if let Some(leads) = ctx["library"]["research"].get("term_leads") {
+            inquiry.seed(leads)?;
+        }
         let mut cache = BTreeMap::<String, (String, Value)>::new();
         let mut staged = Staged::default();
         let mut attempts = Vec::new();

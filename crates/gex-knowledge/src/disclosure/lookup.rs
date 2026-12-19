@@ -23,7 +23,24 @@ pub(super) struct Research {
 impl Research {
     #[cfg(test)]
     pub(super) fn test_docs(&mut self, docs: Archive) {
-        self.docs = Some(docs)
+        self.set_archive(docs);
+    }
+    fn set_archive(&mut self, mut docs: Archive) {
+        docs.retain(|_, d| {
+            let role = d.get("roles").is_none_or(|a| {
+                if d["kind"] == "skill" {
+                    a.as_str().is_some_and(|s| s.contains(self.role.as_str()))
+                } else {
+                    a.as_array()
+                        .is_some_and(|a| a.iter().any(|r| r == &self.role))
+                }
+            });
+            role && d.get("gates").is_none_or(|v| {
+                v.as_array()
+                    .is_some_and(|a| a.iter().any(|g| g == self.gate))
+            })
+        });
+        self.docs = Some(docs);
     }
     pub(super) fn contract(&self) -> &'static str {
         if self.misses >= 2 || self.spent >= BYTES {
@@ -33,22 +50,7 @@ impl Research {
     }
     pub(super) fn archive(&mut self) -> Result<&Archive> {
         if self.docs.is_none() {
-            let mut docs = load(&self.info)?;
-            docs.retain(|_, d| {
-                let role = d.get("roles").is_none_or(|a| {
-                    if d["kind"] == "skill" {
-                        a.as_str().is_some_and(|s| s.contains(self.role.as_str()))
-                    } else {
-                        a.as_array()
-                            .is_some_and(|a| a.iter().any(|r| r == &self.role))
-                    }
-                });
-                role && d.get("gates").is_none_or(|v| {
-                    v.as_array()
-                        .is_some_and(|a| a.iter().any(|g| g == self.gate))
-                })
-            });
-            self.docs = Some(docs);
+            self.set_archive(load(&self.info)?);
         }
         self.docs.as_ref().ok_or(BAD)
     }

@@ -3,6 +3,7 @@
 import os, socketserver, shutil, http.server, json, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 from trial_replay import Replay
+import trial_terms
 
 dumps = lambda x: json.dumps(x, ensure_ascii=False)
 
@@ -57,7 +58,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
                 withdraw(private, "invalidated" if mode == "invalidated" else "revoked")
                 injected.append(idx)
-            position = replay.position(idx)
+            position = trace.position(replay.position(idx))
             kind = ["R1", "R2"][(position - 1) // turns]
             step = (position - 1) % turns
             if step or (mode == "old-page" and idx == 5):
@@ -81,7 +82,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     ),
                 )
                 return
-            if mode == "bridge" and step == 1:
+            tool = trace.next_tool(idx, output if step else None)
+            if tool:
+                name, arg = tool
+            elif mode == "bridge" and step == 1:
                 answer = fixture["claude"][idx // 2 - 1]
             elif step == 2:
                 answer = {"receipt": "fake"} if mode == "forged" else output
@@ -233,13 +237,16 @@ for mode in sys.argv[1:] or ["P0"]:
         cfg.mkdir()
         replay = Replay(mode)
         files = replay.sources(root)
+        trace = trial_terms.Trace(mode)
+        if trace.searches:
+            trial_terms.prepare(root, files, mode)
         policy = cfg / "research.json"
         policy.write_text(dumps(dict(wiki=[], code=files, skills=True)))
         policy.chmod(0o600)
         injected = []
         private = root / "tmp"
         private.mkdir(mode=0o700)
-        tools = replay.restart or mode in faults or mode in ("P2", "forged", "bridge", "broken", "cross")
+        tools = replay.restart or mode in faults or bool(trace.searches) or mode in ("P2", "forged", "bridge", "broken", "cross")
         turns = 3 if tools and mode != "bridge" else 2
         reqs = []
         wire = []
@@ -272,6 +279,8 @@ for mode in sys.argv[1:] or ["P0"]:
             recovery=replay.restart,
             need=need,
         )
+        if trace.searches:
+            args["term_leads"] = trial_terms.leads()
         start = time.monotonic()
         p = subprocess.run(
             [os.environ["LAB"]],
@@ -297,6 +306,10 @@ for mode in sys.argv[1:] or ["P0"]:
                 and stages[-1]["state"] == "BLOCKED_RUNTIME"
                 and stages[-1]["detail"] == "BAD_FORMAT"
             )
+            continue
+        if trace.searches:
+            assert p.returncode == 0
+            trial_terms.verify(stages, reqs, trace)
             continue
         if replay.enabled:
             assert p.returncode == 0

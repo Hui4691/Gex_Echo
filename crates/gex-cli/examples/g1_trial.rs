@@ -64,9 +64,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         )?)
     };
     let flow = open()?;
-    let source = json!({"workflow":"v2","product_version":gex_engine::review_version(),"method_versions":policy_versions("v2")?,
+    let mut source = json!({"workflow":"v2","product_version":gex_engine::review_version(),"method_versions":policy_versions("v2")?,
         "library":snapshot(&std::env::current_dir()?,scope,&[],false,None)?,
         "scope":"fixture","entries":{"row1":args["need"]},"preferences":[],"media":[],"review_count":4});
+    // One synthetic task only. These hypotheses are never part of a project
+    // dictionary, and are covered by both the snapshot pin and task version.
+    if let Some(leads) = args.get("term_leads") {
+        if !matches!(mode, "P2" | "bridge") || !source["library"]["research"].is_object() {
+            return Err("INVALID_TERM_SCOPE".into());
+        }
+        gex_knowledge::disclosure::investigation::validate_leads(leads)?;
+        let lib = &mut source["library"];
+        lib["research"]["term_leads"] = leads.clone();
+        lib["version"] = json!(gex_knowledge::library::version(lib)?);
+    }
     let st = flow.create(
         "local",
         "sample",

@@ -95,43 +95,6 @@ impl<'a> Inquiry<'a> {
             missing: Set::new(),
         })
     }
-    /// A host-only, one-run hypothesis. Both endpoints must have support in
-    /// this role's visible documents. Suggestions never rewrite the query.
-    pub fn suggest(
-        &mut self,
-        term: &str,
-        target: &str,
-        source: &str,
-        destination: &str,
-    ) -> Result<()> {
-        if self.revoked
-            || self.calls != 0
-            || self.terms.len() >= 32
-            || term == target
-            || [term, target]
-                .iter()
-                .any(|t| !(2..=64).contains(&t.chars().count()))
-        {
-            return Err(BAD);
-        }
-        let docs = self.scope.research.as_mut().ok_or(DENY)?.archive()?;
-        let locate = |key: &str, word: &str| -> Result<Value> {
-            let doc = docs
-                .get(key)
-                .filter(|d| matches!(d["kind"].as_str(), Some("code" | "wiki")))
-                .ok_or(DENY)?;
-            let n = text(&doc["body"])?
-                .lines()
-                .position(|l| l.contains(word))
-                .ok_or(DENY)?;
-            Ok(json!({"id":key,"line":n+1,"sha256":doc["sha256"]}))
-        };
-        let edge = json!({"term":term,"target":target,"from":locate(source,term)?,"to":locate(destination,target)?,
-            "relation":"candidate","status":"待查，不能推断业务等价或访问权限"});
-        self.binding = hash(&json!([self.binding, edge]))?;
-        self.terms.push(edge);
-        Ok(())
-    }
     pub fn originals(&self) -> Vec<Value> {
         self.scope.originals()
     }
@@ -345,20 +308,8 @@ impl<'a> Inquiry<'a> {
             self.misses.remove(&query);
         }
         let mut out = json!({"hits":hits,"more":more||limited,"outcome":state,"remaining":lookup::BYTES-self.spent,"calls_left":12-self.calls});
-        if let Some(queries) = args["queries"].as_array() {
-            let hints = self
-                .terms
-                .iter()
-                .filter(|t| queries.contains(&t["term"]) && !queries.contains(&t["target"]))
-                .take(2.min(5 - queries.len()))
-                .collect::<Vec<_>>();
-            let size = json!(hints).to_string().len();
-            if !hints.is_empty() && !limited && self.spent + size <= lookup::BYTES {
-                out["suggestions"] = json!(hints);
-                bytes += size;
-                self.spent += size;
-                out["remaining"] = json!(lookup::BYTES - self.spent);
-            }
+        if !limited {
+            bytes += self.include_leads(args, &mut out);
         }
         if limited && name == "read_skill" {
             cost.report(&mut out);
@@ -403,6 +354,8 @@ impl<'a> Inquiry<'a> {
         Ok(out)
     }
 }
+mod leads;
+pub use leads::validate_leads;
 mod sources;
 use sources::{directory, valid_repo};
 #[cfg(test)]
