@@ -70,7 +70,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         return Ok(());
     }
-    if env::args().nth(1).as_deref() == Some("resume-test") {
+    if let Some(mode @ ("resume-test" | "resume-final")) = env::args().nth(1).as_deref() {
+        let both = mode == "resume-test";
+        let dir = root.join("fast-journal");
+        gex_platform::directory(&dir, false)?;
         let expected = env::args().nth(2).ok_or("missing digest")?;
         let fresh = |receipt: &str| -> Result<Shadow<'_>, &'static str> {
             let mut trial = Shadow::with_policy(&engine, actor, &task, Policy::Both)?;
@@ -78,38 +81,58 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             trial.simulate_confirmation(&pin, receipt)?;
             Ok(trial)
         };
-        let mut trial = fresh("scope")?;
+        let mut trial = if both {
+            fresh("scope")?
+        } else {
+            Shadow::start(&engine, actor, &task)?
+        };
         if expected != "start" {
             assert!(expected.len() == 64 && expected.bytes().all(|c| c.is_ascii_hexdigit()));
-            let record: serde_json::Value =
-                serde_json::from_slice(&std::fs::read(root.join(&expected))?)?;
+            let record: serde_json::Value = gex_platform::decode(&gex_platform::read_regular(
+                &dir.join(&expected),
+                128 * 1024 * 1024,
+                true,
+            )?)?;
             assert!(fresh("other")?.resume(&record, &expected).is_err());
-            assert!(
+            let other = if both {
                 Shadow::start(&engine, actor, &task)?
-                    .resume(&record, &expected)
-                    .is_err()
-            );
+            } else {
+                fresh("scope")?
+            };
+            assert!(other.resume(&record, &expected).is_err());
             let mut wrong = record.clone();
             wrong["answers"][0] = json!("{}");
             assert!(fresh("scope")?.resume(&wrong, &expected).is_err());
             let changed = gex_core::digest(&wrong)?;
             assert!(matches!(
-                fresh("scope")?.resume(&wrong, &changed),
+                (if both {
+                    fresh("scope")?
+                } else {
+                    Shadow::start(&engine, actor, &task)?
+                })
+                .resume(&wrong, &changed),
                 Err("UNBOUND_SOURCE")
             ));
             trial = trial.resume(&record, &expected)?;
         }
-        let pin = match trial.step()? {
+        let state = match trial.step_once(&dir) {
+            Err("FAST_STEP_UNCERTAIN") => {
+                println!("{}", json!({"busy":true}));
+                return Ok(());
+            }
+            other => other?,
+        };
+        let pin = match state {
             State::F2 | State::F2Review => {
-                use std::os::unix::fs::OpenOptionsExt;
                 let (checkpoint, digest) = trial.checkpoint()?;
-                let file = std::fs::OpenOptions::new()
-                    .create_new(true)
-                    .write(true)
-                    .mode(0o600)
-                    .open(root.join(&digest))?;
-                serde_json::to_writer(&file, &checkpoint)?;
-                file.sync_all()?;
+                let file = dir.join(&digest);
+                let bytes = serde_json::to_vec(&checkpoint)?;
+                match gex_platform::create_once(&file, &bytes) {
+                    Err("ALREADY_EXISTS") => {
+                        assert_eq!(gex_platform::read_regular(&file, bytes.len(), true)?, bytes)
+                    }
+                    other => other?,
+                }
                 digest
             }
             State::F2Confirmation => {

@@ -1,5 +1,6 @@
 //! Opt-in shadow replay. Never writes task state or treats a simulated stop as approval.
 use super::*;
+mod once;
 use gex_core::{
     checks::exact,
     workflow::routing::{FastLab, Policy, State},
