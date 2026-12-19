@@ -247,6 +247,24 @@ pub(super) fn project(inputs: &Value) -> Result<(Value, String)> {
             ctx["prior_approved"] = inputs["approved"].clone();
         }
     }
+    if let Some(boundary) = source["family"].get("boundary") {
+        let child = &source["family"];
+        contract.push_str(&format!(
+            "\n本人已确认子单 {} 的范围和适用决定，按此边界补查，避免重写父级分析。{}",
+            text(&child["key"])?,
+            boundary
+        ));
+        if gate == 2 && phase != "R1" {
+            let peers = json!({"来自":child["requires"],"交给":child["downstream"]});
+            ctx["handoffs"] = peers.clone();
+            if peers.as_object().is_some_and(|m| {
+                m.values()
+                    .any(|v| v.as_array().is_some_and(|a| !a.is_empty()))
+            }) {
+                contract.push_str(&format!("仅为所列交接 {} 在 design.md 中逐条给出可见表格，每行严格按 | 方向（来自或交给） | 对端编号 | 对象 | 标识 | 角色 | 状态 | 生效时点 | 异常处理 | 幂等规则 | 责任人 | 排列，每格写明设计值。",peers));
+            }
+        }
+    }
     ctx["contract"] = json!(contract);
     Ok((ctx, catalog.fingerprint))
 }

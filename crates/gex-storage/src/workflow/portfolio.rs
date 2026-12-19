@@ -3,6 +3,7 @@
 use super::*;
 use gex_core::workflow::portfolio;
 mod dispatch;
+mod pair;
 
 /// Both approvals refer to the same owner-visible G1 and ordered split offer.
 pub struct SplitConsent<'a> {
@@ -150,7 +151,14 @@ impl Workflow {
             child["inherits"] = json!(refs);
             children.push(child);
         }
-        let parent = json!({"task":task,"gate":1,"generation":a.generation,"seal":a.seal,"version":version,
+        let need = source["entries"]
+            .as_object()
+            .ok_or(INVALID)?
+            .values()
+            .map(text)
+            .collect::<Checked<Vec<_>>>()?
+            .join("\n");
+        let parent = json!({"task":task,"need":need,"gate":1,"generation":a.generation,"seal":a.seal,"version":version,
             "candidate":candidate,"decisions":decisions,"coverage":coverage});
         let binding = json!({"owner":actor,"scope":self.scope,"parent":parent,"notice":self.status_inner(task)?["rev"],
                "proposals":proposals,"children":children});
@@ -238,17 +246,19 @@ impl Workflow {
             .map(|rule|json!({"id":rule["id"],"decision":rule["decision"],"test":rule["test"],"source":rule["source"]})).collect::<Vec<_>>();
         let local = json!({"result":child["result"],"owner":child["owner"],"success":child["success"],
                 "rules":inherited,"check":row["check"]});
-        let entries = source["entries"].as_object_mut().ok_or(INVALID)?;
-        ensure(!entries.contains_key("parentScope"), "DUPLICATE_ID")?;
-        entries.insert(
-            "parentScope".into(),
-            json!(format!(
-                "本人已确认的子需求边界。继承共同决定，本关只补查局部证据和边界。{}",
-                wire(&local)?
-            )),
-        );
+        let downstream = scope["children"]
+            .as_object()
+            .ok_or(INVALID)?
+            .iter()
+            .filter(|(_, item)| {
+                item["requires"]
+                    .as_array()
+                    .is_some_and(|ids| ids.contains(&child["id"]))
+            })
+            .map(|(k, _)| k)
+            .collect::<Vec<_>>();
         source["family"] = json!({"task":parent["task"],"version":parent["version"],"generation":parent["generation"],
-             "packet":parent["packet"],"actor":actor,"key":id,"requires":row["requires"],"selection":scope["selection"]});
+             "packet":parent["packet"],"actor":actor,"key":id,"boundary":local,"downstream":downstream,"requires":row["requires"],"selection":scope["selection"]});
         let result = self.create_inner(
             actor,
             &alias,
@@ -289,3 +299,11 @@ fn child_alias(selection: &str, id: &str) -> Checked<String> {
 }
 
 pub(crate) use dispatch::check_dispatch;
+
+pub(super) fn needs_joint(db: &Connection, task: &str) -> Checked<bool> {
+    Ok(dispatch::current(db, task)?.is_some_and(|f| {
+        ["requires", "downstream"]
+            .iter()
+            .any(|name| f[*name].as_array().is_some_and(|a| !a.is_empty()))
+    }))
+}

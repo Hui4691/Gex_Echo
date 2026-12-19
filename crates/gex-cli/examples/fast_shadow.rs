@@ -41,7 +41,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if env::args().nth(1).as_deref() == Some("reserve") {
         return queue::verify(&db, &task, serde_json::from_str(&config)?, routes, &boot);
     }
-    if env::args().nth(1).as_deref() == Some("family") {
+    if env::args().nth(1).as_deref() == Some("family")
+        || env::args().nth(1).as_deref() == Some("linked")
+    {
         return family::verify(&db, &task, serde_json::from_str(&config)?, routes, &boot);
     }
     let flow =

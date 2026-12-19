@@ -242,3 +242,50 @@ impl<'a> Trial<'a> {
         Ok((joint, review))
     }
 }
+
+impl Engine<'_> {
+    /// Trusted paired runtime entry. Neither a simulated outcome nor a caller
+    /// supplied pair can be submitted here. Resolve both sides from the ledger.
+    pub fn review_mechanism(&self, actor: &str, from: &str, to: &str) -> Result<Value> {
+        let snapshot = || {
+            self.flow
+                .mechanism_input(actor, from, to)
+                .map_err(|e| e.code())
+        };
+        let view = snapshot()?;
+        if !view["previous"].is_null() {
+            return Ok(view["previous"].clone());
+        }
+        let input = &view["input"];
+        let current = || {
+            if snapshot()? == view {
+                Ok(())
+            } else {
+                Err("STALE_PAIR")
+            }
+        };
+        let mut trial = Trial::new(
+            self,
+            &input["parent"],
+            &input["children"],
+            &input["choice"],
+            &input["edge"],
+            &current,
+        )?;
+        if let Err(code) = trial.mechanism(&input["left"], &input["right"]) {
+            // A rejected observation still consumes a client call. No release
+            // row is created and no prior plan is reused on a fresh attempt.
+            if !trial.runs.is_empty() && current().is_ok() {
+                let stopped = json!({"plan":trial.plan,"review":trial.observations.first(),"runs":trial.runs,"stopped":code});
+                self.flow
+                    .record_mechanism(actor, input, &stopped)
+                    .map_err(|e| e.code())?;
+            }
+            return Err(code);
+        }
+        let report = json!({"plan":trial.plan,"review":trial.observations.first().ok_or("UNRESOLVED_RISK")?,"runs":trial.runs});
+        self.flow
+            .record_mechanism(actor, input, &report)
+            .map_err(|e| e.code())
+    }
+}

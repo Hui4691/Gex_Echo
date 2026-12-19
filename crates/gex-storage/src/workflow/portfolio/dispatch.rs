@@ -73,15 +73,16 @@ pub(super) fn current(db: &Connection, task: &str) -> Checked<Option<Value>> {
             .map(|r| &r["id"])
             .collect::<Vec<_>>()
     );
+    f["offer"] = json!(key);
     Ok(Some(f.clone()))
 }
 
-pub(crate) fn check_dispatch(db: &Connection, task: &str, gate: u8) -> Checked<()> {
+pub(crate) fn check_dispatch(db: &Connection, task: &str, gate: u8) -> Checked<Value> {
     let Some(f) = current(db, task)? else {
-        return Ok(());
+        return Ok(Value::Null);
     };
     if gate < 2 {
-        return Ok(());
+        return Ok(Value::Null);
     }
     let deps = f["requires"].as_array().ok_or(CHANGED)?;
     for dep in deps {
@@ -90,8 +91,29 @@ pub(crate) fn check_dispatch(db: &Connection, task: &str, gate: u8) -> Checked<(
               WHERE a.task=? AND a.valid=1 AND a.gate=2 AND a.state='APPROVED' AND a.packet IS NOT NULL
               AND t.paused IS NULL")?.exists([upstream])?,"WAIT_UPSTREAM_DESIGN")?;
     }
-    if gate >= 3 && (!deps.is_empty() || f["downstream"].as_array().is_none_or(|a| !a.is_empty())) {
-        return Err(Failure("MECHANISM_REQUIRED"));
+    let mut seals = vec![];
+    if gate >= 3 {
+        for dep in deps {
+            let from = resolve(db, &f, text(dep)?)?;
+            seals.push(pair::release(db, &from, task)?);
+        }
+        for child in f["downstream"].as_array().ok_or(CHANGED)? {
+            let to = resolve(db, &f, text(child)?)?;
+            seals.push(pair::release(db, task, &to)?);
+        }
     }
-    Ok(())
+    if seals.is_empty() {
+        return Ok(Value::Null);
+    }
+    let pins = json!(seals);
+    let mut earlier =
+        db.prepare("SELECT body FROM attempt WHERE task=? AND valid=1 AND gate>=3")?;
+    let mut rows = earlier.query([task])?;
+    while let Some(row) = rows.next()? {
+        let body = parse(&row.get::<_, String>(0)?)?;
+        if let Some(used) = body.get("joint") {
+            ensure(used == &pins, "STALE_PAIR")?;
+        }
+    }
+    Ok(pins)
 }

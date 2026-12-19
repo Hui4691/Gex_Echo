@@ -40,7 +40,10 @@ impl Workflow {
     pub(super) fn live(&self, lease: &Value, now: i64) -> Checked<(Attempt, Phase)> {
         let task = text(&lease["task"])?;
         let a = self.active(task)?;
-        portfolio::check_dispatch(&self.db, task, a.gate)?;
+        ensure(
+            portfolio::check_dispatch(&self.db, task, a.gate)? == lease["joint"],
+            "STALE_PAIR",
+        )?;
         ensure(lease["routes_hash"] == self.fingerprint, "ROUTES_CHANGED")?;
         let phase = Phase::for_state(&a.state).ok_or(Failure("STALE"))?;
         ensure(
@@ -153,6 +156,9 @@ impl Workflow {
             "UPDATE job SET status='DONE',result=? WHERE task=? AND gen=? AND phase=?",
             params![result, task, generation, phase],
         )?;
+        if let Some(seals) = lease.get("joint") {
+            a.body["joint"] = seals.clone();
+        }
         a.body[phase] = output.clone();
         a.body[format!("proof_{phase}")] = receipt.clone();
         self.accept(task, a, stage, output)?;

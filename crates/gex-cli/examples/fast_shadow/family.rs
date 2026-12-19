@@ -92,6 +92,9 @@ pub(super) fn verify(
         flow.issue(child("to"), t, 60).unwrap_err().code(),
         "WAIT_UPSTREAM_DESIGN"
     );
+    if std::env::args().nth(1).as_deref() == Some("linked") {
+        return linked(flow, &file, &profile, task, child("from"), child("to"), t);
+    }
     let a = flow.issue(child("from"), t, 60)?;
     let b = flow.issue(child("partial"), t, 60)?;
     assert_eq!(a["gate"], 2);
@@ -129,5 +132,118 @@ pub(super) fn verify(
         4
     );
     println!("{}", json!({"state":"PARENT_REOPENED","tasks":4}));
+    Ok(())
+}
+
+fn linked(
+    flow: Workflow,
+    file: &std::path::Path,
+    profile: &Value,
+    task: &str,
+    from: &str,
+    to: &str,
+    t: i64,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use gex_engine::Engine;
+    use gex_runtime::Client;
+    use std::sync::atomic::AtomicBool;
+    let cancel = AtomicBool::new(false);
+    let engine = Engine {
+        flow: &flow,
+        client: Client {
+            routes: flow.routes(),
+            isolated: true,
+            cancel: &cancel,
+        },
+    };
+    for id in [from, to] {
+        for expected in ["PLAN", "REVIEW", "HUMAN"] {
+            let result = engine.step(id)?;
+            let st = flow.status("local", id)?;
+            assert_eq!(st["state"], expected, "{result}");
+        }
+        let st = flow.status("local", id)?;
+        let status = flow.reply(
+            &Reply {
+                actor: "local",
+                task: id,
+                generation: st["generation"].as_i64().unwrap(),
+                rev: st["rev"].as_i64().unwrap(),
+                request_id: &format!("design-{id}"),
+                message: "通过",
+                supply_input: false,
+            },
+            t + 20,
+        )?;
+        assert_eq!(status["gate"], 3);
+        assert_eq!(
+            flow.issue(id, t + 20, 90).unwrap_err().code(),
+            "MECHANISM_REQUIRED"
+        );
+    }
+    assert!(engine.review_mechanism("intruder", from, to).is_err());
+    assert!(engine.review_mechanism("local", to, from).is_err());
+    assert_eq!(
+        engine.review_mechanism("local", from, to),
+        Err("UNRESOLVED_RISK")
+    );
+    assert_eq!(
+        flow.issue(from, t + 20, 90).unwrap_err().code(),
+        "MECHANISM_REQUIRED"
+    );
+    let check = engine.review_mechanism("local", from, to)?;
+    assert!(check["ready"].is_string() && check["receipt"].is_string());
+    let routes = flow.routes().clone();
+    drop(flow);
+    let flow = Workflow::open(Connection::open(file)?, profile.clone(), routes, "new-boot")?;
+    let engine = Engine {
+        flow: &flow,
+        client: Client {
+            routes: flow.routes(),
+            isolated: true,
+            cancel: &cancel,
+        },
+    };
+    assert_eq!(check, engine.review_mechanism("local", from, to)?);
+    let now = gex_platform::local::now()?;
+    let upstream = flow.issue(from, now, 90)?;
+    let downstream = flow.issue(to, now, 90)?;
+    for row in [&upstream, &downstream] {
+        assert_eq!(row["gate"], 3);
+        assert_eq!(row["lease"]["joint"], json!([check["receipt"]]));
+    }
+    let scope = profile["scope"].as_str().unwrap();
+    assert_eq!(
+        history(file, scope, History::Usage(task))?["totals"]["calls"],
+        7
+    );
+    let mut altered = downstream["lease"].clone();
+    altered["joint"] = json!([]);
+    assert_eq!(
+        flow.renew(&altered, now + 1, 90).unwrap_err().code(),
+        "STALE_PAIR"
+    );
+    flow.renew(&downstream["lease"], now + 1, 90)?;
+    let st = flow.status("local", from)?;
+    let changed = flow.reply(
+        &Reply {
+            actor: "local",
+            task: from,
+            generation: st["generation"].as_i64().unwrap(),
+            rev: st["rev"].as_i64().unwrap(),
+            request_id: "reopen-source",
+            message: "更正G2：改为先锁定再改期",
+            supply_input: false,
+        },
+        now + 1,
+    )?;
+    assert_eq!(changed["gate"], 2);
+    assert!(flow.renew(&downstream["lease"], now + 2, 90).is_err());
+    assert!(engine.review_mechanism("local", from, to).is_err());
+
+    println!(
+        "{}",
+        json!({"state":"PAIR_RELEASED","root":task,"path":file.exists(),"profile":profile.is_object()})
+    );
     Ok(())
 }

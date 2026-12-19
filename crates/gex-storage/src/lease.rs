@@ -60,7 +60,7 @@ pub(crate) fn claim_in(
         )
         .optional()?
         .ok_or(Failure("NO_ACTION"))?;
-    crate::workflow::portfolio::check_dispatch(tx, task, gate)?;
+    let joint = crate::workflow::portfolio::check_dispatch(tx, task, gate)?;
     let phase = gex_core::workflow::Phase::for_state(&state)
         .ok_or(Failure("NO_ACTION"))?
         .id();
@@ -74,8 +74,10 @@ pub(crate) fn claim_in(
         )
         .optional()?
         .ok_or(Failure("NO_ACTION"))?;
-    Ok(
-        json!({"task":task,"gen":generation,"phase":phase,"fence":fence,
-        "context":seal,"routes_hash":routes}),
-    )
+    let mut lease = json!({"task":task,"gen":generation,"phase":phase,"fence":fence,
+        "context":seal,"routes_hash":routes});
+    if !joint.is_null() {
+        lease["joint"] = joint;
+    }
+    Ok(lease)
 }

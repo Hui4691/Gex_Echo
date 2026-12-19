@@ -82,6 +82,7 @@ impl Workflow {
                     matches!(a.state.as_str(), "HUMAN" | "ARBITRATION"),
                     "NOT_READY",
                 )?;
+                portfolio::check_dispatch(&self.db, task, a.gate)?;
                 self.inspect_for_owner(task, &a)?;
                 let items = self.proposed(task)?;
                 let direction = replies::direction(message);

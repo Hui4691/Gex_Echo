@@ -14,6 +14,9 @@ fn draft(ctx: &Value, raw: &Value, changes: &mut Value) -> Result<(Value, Value)
         _ => raw.clone(),
     };
     let evidence = checks::candidate(&content, ctx)?;
+    if let Some(peers) = ctx.get("handoffs") {
+        gex_core::workflow::portfolio::handoffs(text(&content["files"]["design.md"])?, peers)?;
+    }
     let changes = changes.as_object_mut().ok_or("BAD_CHANGE")?;
     for (k, v) in changes.iter() {
         if k.trim().is_empty() || text(v).is_err() {

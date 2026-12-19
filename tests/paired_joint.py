@@ -74,3 +74,7 @@ def exercise_pair(servers, invoke, binary, snapshot):
             assert record["reports"][1]["plan"] == record["reports"][0]["plan"]
         assert snapshot() == initial and len(servers["worker"].calls) == 1
         print("PASS independent joint", mode, error or "checked", len(answers), flush=True)
+
+    from paired_linked import linked
+    linked(servers, invoke, binary)
+    assert snapshot() == initial

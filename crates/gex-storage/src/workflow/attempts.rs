@@ -256,7 +256,12 @@ impl Workflow {
         let Some((minimum, current, _)) = self.path(task)? else {
             return self.update(task, &a, "HUMAN");
         };
-        let required = current.required(a.gate, &a.body);
+        let mut required = current.required(a.gate, &a.body);
+        if a.gate == 2 && required == Reviews::Final && portfolio::needs_joint(&self.db, task)? {
+            // A dependent design needs an actual owner packet before the
+            // upstream boundary can be consumed. Pair G1/G2 at this point.
+            required = Reviews::Pairs;
+        }
         let mut opinions = json!({"W":a.body["W"]["risk"],"R1":a.body["R1"]["risk"]});
         if !a.body["R2"]["risk"].is_null() {
             opinions["R2"] = a.body["R2"]["risk"].clone();
