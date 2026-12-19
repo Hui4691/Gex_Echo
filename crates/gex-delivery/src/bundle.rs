@@ -255,15 +255,13 @@ fn check_v2(m: &Value, files: &Value) -> Result<()> {
             )?;
         }
     }
-    for key in [
-        "G1/scope.md",
-        "G2/design.md",
-        "G2/sequence.md",
-        "G2/scenarios.md",
-        "G3/map.md",
-        "G3/controls.md",
-    ] {
-        require(sources.contains_key(key), "STALE_SOURCE")?;
+    compose::verify_handoff(files, &m["sources"], &m["cases"])?;
+    for block in sources["G3/controls.md"]["blocks"]
+        .as_object()
+        .ok_or(BAD)?
+        .values()
+    {
+        pin(block)?;
     }
     for key in ["sequence.md", "architecture.md", "flow.md"] {
         if let Some(body) = files.get(key) {

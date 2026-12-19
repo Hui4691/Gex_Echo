@@ -1,7 +1,10 @@
 //! G4 consumes the actual G1–G3 artifacts. The only new input is the delivery
 //! summary, rollout notes, optional guide switch and data for existing scenarios.
 use super::*;
+mod lineage;
 use artifacts::{diagram, table_order};
+pub use lineage::verify_handoff;
+use lineage::{destinations, page_table};
 use records::{Records, ids, sections, table};
 
 fn prose(body: &str, anchors: &Set) -> String {
@@ -245,37 +248,7 @@ fn build(prior: &Value, delta: &Value, carry_limits: bool) -> Result<Value> {
         .into(),
         "[功能地图](map.md) · [功能架构](architecture.md) · [验收用例](acceptance.md)".into(),
     ]);
-    let mut pages = vec![
-        if demo {
-            "| 节点与触发 | 演示 | 详细说明 |"
-        } else {
-            "| 归属与入口 | 原型 | 详细说明 |"
-        }
-        .to_owned(),
-        "| --- | --- | --- |".into(),
-    ];
-    for (key, row) in paths.iter() {
-        let parent = text(&row[1])?;
-        let parent = paths
-            .rows
-            .get(parent)
-            .and_then(|p| p[0].as_str())
-            .unwrap_or(parent);
-        let link = if demo {
-            entry.to_owned()
-        } else {
-            format!("[查看原型](prototype.html{})", text(&row[5])?)
-        };
-        pages.push(format!(
-            "| {parent} → {}（{}） · {} | {link} | [{}](#{}) |",
-            text(&row[0])?,
-            text(&row[2])?,
-            text(&row[3])?,
-            text(&row[4])?,
-            key.to_lowercase()
-        ));
-    }
-    prd.push(pages.join("\n"));
+    prd.push(page_table(&paths, demo)?);
     let mut blocks = json!({});
     for key in &paths.order {
         let body = controls.get(*key).ok_or("BAD_SECTION")?;
@@ -332,24 +305,14 @@ fn build(prior: &Value, delta: &Value, carry_limits: bool) -> Result<Value> {
     }
     let name = if demo { "demo.md" } else { "prototype.html" };
     files[name] = experience[name].clone();
-    let mut destinations = json!({"scope.md":scope_uses,"facts.md":["prd.md"],"flow.md":["flow.md","prd.md","acceptance.md"],
-        "design.md":["prd.md"],"sequence.md":["sequence.md","prd.md"],"scenarios.md":["prd.md","architecture.md","acceptance.md"],
-        "controls.md":["prd.md"],"map.md":["map.md","prd.md","architecture.md","acceptance.md"]});
-    destinations[name] = json!([name]);
     if delta["guide"] == true {
         files["guide.md"] = json!(guide(&rows, &steps)?);
-        for key in ["scenarios.md", "map.md"] {
-            destinations[key]
-                .as_array_mut()
-                .ok_or("INVALID_FILES")?
-                .push(json!("guide.md"));
-        }
     }
+    let destinations = destinations(&files, scope_uses.contains(&"acceptance.md"));
     let mut sources = json!({});
     for i in 0..3 {
         for (key, value) in prior[i]["files"].as_object().ok_or("INVALID_FILES")? {
-            sources[format!("G{}/{key}", i + 1)] =
-                json!({"sha256":sha256(text(value)?.as_bytes()),"uses":destinations[key]});
+            sources[format!("G{}/{key}", i + 1)] = json!({"sha256":sha256(text(value)?.as_bytes()),"uses":destinations[format!("G{}/{key}", i + 1)]});
         }
     }
     sources["G3/controls.md"]["blocks"] = blocks;

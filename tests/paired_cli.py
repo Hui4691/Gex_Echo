@@ -104,6 +104,7 @@ def inspect_request(role, index, request):
             )
         else:
             assert not images
+    return payload
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -289,10 +290,12 @@ def verify_usage(report, *, interrupted_phase):
     print("usage verified: 13 processes, 9 Pi responses, worker request count unknown")
 
 
-def pair(root, binary, stack, reviews=4, replay=False, rejected=False):
+def pair(root, binary, stack, reviews=4, replay=False, rejected=False, *, configure=None):
     home, tools, routes, env, project, need, servers, config, save = deployment(
         root, stack, reviews
     )
+    if configure is not None:
+        configure(servers)
     if binary is None:
         # Only expose the browser launcher and its helpers to the tested
         # executable. Python belongs to the fixture process, outside its PATH.
@@ -414,10 +417,11 @@ def pair(root, binary, stack, reviews=4, replay=False, rejected=False):
         assert after["totals"]["calls"] == 3 and after["billing"]["observed"]["calls"] == 4
         print("PI_RESPONSE_REUSED blocked, retry only R2")
         return
-    verify_reviews(reviews, start, run, counts)
+    final = verify_reviews(reviews, start, run, counts)
     verify_usage(run("evolution", "usage", task["task"]), interrupted_phase="W")
     print(f"reviews {reviews} verified", flush=True)
     print("PASS 4 Codex + 9 Pi, G3 PNG, G4 blind handoff, CLOSED, zero legacy calls")
+    return final
 
 
 if __name__ == "__main__":

@@ -71,7 +71,7 @@ pub fn table_order(body: &str) -> Vec<&str> {
         .filter_map(|s| s.trim().trim_matches('|').split('|').next().map(str::trim))
         .collect()
 }
-fn coverage(rows: &records::Records, index: usize) -> Result<Set> {
+pub(super) fn coverage(rows: &records::Records, index: usize) -> Result<Set> {
     let mut result = Set::new();
     for row in rows.values() {
         result.extend(records::ids(&row[index])?)
@@ -128,20 +128,7 @@ pub(super) fn validate(data: &Value, gate: u8, ctx: &Value, rules: Set) -> Resul
                 ensure(coverage(&rows, 0)? == rules, "G2_SCENARIO_REQUIRED")?;
                 ensure(rows.keys().eq(scenarios.iter()), "SCENARIO_MISMATCH")?;
             }
-            if let Some(body) = files.get("demo.md") {
-                for page in pages.values() {
-                    ensure(page[2] == "节点" && page[5] == "-", "INVALID_NODE")?;
-                }
-                static ID: LazyLock<Regex> =
-                    LazyLock::new(|| Regex::new(r"(?:^|[^A-Za-z0-9])(S[1-9]\d*)").unwrap());
-                let seen: Set = ID
-                    .captures_iter(text(body)?)
-                    .map(|c| c[1].to_owned())
-                    .collect();
-                ensure(scenarios.is_subset(&seen), "MISSING_SCENARIO")?;
-            } else {
-                preview::scenarios(files, &pages, &scenarios)?;
-            }
+            validate_entry(files, &pages, &scenarios)?;
         }
         4 => {
             let meta = &data["assembly"];
@@ -196,6 +183,28 @@ pub fn package(files: &Value, outputs: &Value, case_hashes: &Value) -> Result<()
                 )?;
             }
         }
+    }
+    Ok(())
+}
+
+pub(super) fn validate_entry(
+    files: &Value,
+    pages: &records::Records,
+    scenarios: &Set,
+) -> Result<()> {
+    if let Some(body) = files.get("demo.md") {
+        for page in pages.values() {
+            ensure(page[2] == "节点" && page[5] == "-", "INVALID_NODE")?;
+        }
+        static ID: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(r"(?:^|[^A-Za-z0-9])(S[1-9]\d*)").unwrap());
+        let seen: Set = ID
+            .captures_iter(text(body)?)
+            .map(|c| c[1].to_owned())
+            .collect();
+        ensure(scenarios.is_subset(&seen), "MISSING_SCENARIO")?;
+    } else {
+        preview::scenarios(files, pages, scenarios)?;
     }
     Ok(())
 }
