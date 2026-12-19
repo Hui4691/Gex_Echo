@@ -10,15 +10,19 @@ from pathlib import Path
 from paired_cli import deployment, inspect_request
 
 
-def exercise(binary, repeat):
+def exercise(binary, repeat, broken=False):
     with tempfile.TemporaryDirectory() as folder, ExitStack() as stack:
         root = Path(folder)
         _, _, _, env, project, need, agents, _, _ = deployment(root, stack, 4)
         worker, reviewer = agents.values()
         plan, verdict = reviewer.answers[:2]
         missing = {"plan": plan["plan"]}
+        if broken:
+            missing = json.dumps(missing) + ',"verdict":"PASS"}'
         wrong = copy.deepcopy(verdict)
         wrong["analysis"]["process"] = "原文中没有的流程。"
+        if broken:
+            wrong = '{"verdict":"PASS","report":"选择"下午"并确认"}'
         reviewer.answers[:2] = [missing, missing if repeat else plan, wrong, verdict]
         snapshots = []
 
@@ -49,7 +53,7 @@ def exercise(binary, repeat):
         assert len(worker.calls) == 1 and len(reviewer.calls) == (2 if repeat else 4), status
         assert usage["billing"]["observed"]["calls"] == 1 + len(reviewer.calls)
         if repeat:
-            assert status["state"] == "BLOCKED_RUNTIME" and status["detail"] == "BAD_VERDICT"
+            assert status["state"] == "BLOCKED_RUNTIME" and status["detail"] == ("INVALID_JSON" if broken else "BAD_VERDICT")
             assert "R1" not in usage["phases"]
         else:
             assert status["state"] == "HUMAN" and status["gate"] == 1
@@ -60,3 +64,4 @@ def exercise(binary, repeat):
 if __name__ == "__main__":
     for repeat in (False, True):
         exercise(Path(sys.argv[1]).resolve(), repeat)
+        exercise(Path(sys.argv[1]).resolve(), repeat, broken=True)

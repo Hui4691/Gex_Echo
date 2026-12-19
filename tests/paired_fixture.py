@@ -8,10 +8,10 @@ class ToolCall(NamedTuple):
     namespace: str | None = None
 
 
-def emit_response(handler, model: str, sequence: int, answer: dict | ToolCall):
+def emit_response(handler, model: str, sequence: int, answer: dict | ToolCall | str):
     rid = f"resp_{sequence}"
     msg_id = f"msg_{sequence}"
-    text = json.dumps(answer, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    text = answer if isinstance(answer, str) else json.dumps(answer, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     seq = 1
 
     def send(event_type, obj):

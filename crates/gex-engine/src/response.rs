@@ -21,14 +21,18 @@ pub(super) fn parse(raw: &str, proof: &mut Value) -> Result<Value> {
     decode(raw.as_bytes())
 }
 
-/// Correct two observed projection errors. Never infer the missing verdict,
+pub(super) fn can_correct(ctx: &Value, proof: &Value) -> bool {
+    proof["harness"] == "pi" && ctx["workflow"] == "v2" && ctx["assured"] == true
+}
+
+/// Never infer the missing verdict,
 /// change the candidate or pass the previous response to another role.
 pub(super) fn correction(
     ctx: &Value,
     proof: &Value,
     answer: &Value,
 ) -> Option<(&'static str, &'static str)> {
-    if proof["harness"] != "pi" || ctx["workflow"] != "v2" || ctx["assured"] != true {
+    if !can_correct(ctx, proof) {
         return None;
     }
     match ctx["phase"].as_str()? {

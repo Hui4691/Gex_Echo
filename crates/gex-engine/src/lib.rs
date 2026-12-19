@@ -138,7 +138,23 @@ impl Engine<'_> {
             proof["meter"]["image_bytes"] = json!(selected.iter().map(|b| b.len()).sum::<usize>());
             proof["meter"]["prompt_bytes"] = json!(prompt.len());
             call.measured(&proof);
-            let answer = response::parse(&response.text, &mut proof)?;
+            let answer = match response::parse(&response.text, &mut proof) {
+                Err("INVALID_JSON")
+                    if correction.is_none()
+                        && matches!(phase, "R1" | "R2")
+                        && !scope.awaiting_restatement()
+                        && response::can_correct(ctx, &proof) =>
+                {
+                    correction = Some(
+                        "上一份回复不是完整合法的 JSON。请独立重交一个完整对象，顶层先写 verdict，所有字段放在同一对象内，正文引用用中文引号或正确转义。仅一次修正。",
+                    );
+                    proof["meter"]["action"] = json!("FORMAT_ERROR");
+                    proof["format_error"] = json!("INVALID_JSON");
+                    trail.push(proof);
+                    continue;
+                }
+                result => result?,
+            };
             proof["meter"]["action"] = json!(answer["verdict"].as_str().unwrap_or("UNKNOWN"));
             let repairing = repair.is_some();
             let answer = if let Some(fix) = repair.take() {
