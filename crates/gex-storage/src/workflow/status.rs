@@ -195,6 +195,13 @@ impl Workflow {
             {
                 result["directions"] = options;
             }
+            let policy = if source["require_all_gates"] == true {
+                ensure(required == Reviews::Each, "BAD_REVIEW_POLICY")?;
+                result["require_all_gates"] = json!(true);
+                Policy::RequireAllGates
+            } else {
+                Policy::Legacy
+            };
             result["review_count"] = json!(required.count());
             result["trial_g2"] = json!(trial);
             result["review_gates"] = json!([]);
@@ -207,8 +214,8 @@ impl Workflow {
                     .any(|role| body[role]["risk"].get("track").is_some())
             {
                 let mut projection = body.clone();
-                projection["entries"] = object(&self.db, &self.version(task)?)?["entries"].clone();
-                result["route_preview"] = shadow(&projection, Policy::Legacy);
+                projection["entries"] = source["entries"].clone();
+                result["route_preview"] = shadow(&projection, policy);
             }
             let revision: Option<String> = self
                 .db

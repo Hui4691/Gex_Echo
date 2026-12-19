@@ -327,6 +327,15 @@ impl Workflow {
             )?,
             "ALREADY_BOUND",
         )?;
+        if let Some(flag) = source.get("require_all_gates") {
+            ensure(
+                flag.is_boolean()
+                    && (flag == false
+                        || (source["workflow"] == "v2"
+                            && source.get("review_count").is_none_or(|count| count == 4))),
+                "BAD_REVIEW_POLICY",
+            )?;
+        }
         let task = token::<16>()?;
         let snapshot = store(&self.db, source)?;
         self.db.execute(

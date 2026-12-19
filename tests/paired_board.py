@@ -35,6 +35,9 @@ def verify_rounds(w, reviews, counts):
         stop = w.wait()
         assert (stop["state"], stop["gate"]) == ("HUMAN", gate)
         assert "route_preview" not in stop
+        if w.config.get("require_all_gates"):
+            assert stop["require_all_gates"] is True and stop["review_gates"] == [gate]
+            assert stop["risk"]["opinions"]["W"]["count"] == 1
         assert stop["card"] == "mc_" + w.issue and stop["rev"] > previous_rev
         expected = (gate, 2 * gate + int(gate == 4))
         assert counts() == expected
@@ -97,12 +100,14 @@ def attach(w, reviews, stack, configure=None):
     return cfg, counts
 
 
-def exercise(reviews):
+def exercise(reviews, *, strict=False):
     with ExitStack() as stack:
         w = Watcher()
         stack.callback(w.doCleanups)
         w.setUp()
-        cfg, counts = attach(w, reviews, stack)
+        cfg, counts = attach(w, 1 if strict else reviews, stack)
+        if strict:
+            w.config.update(review_count=reviews, require_all_gates=True)
         card = w.state["card"]
         card.update(creator_type="agent", creator_id=str(uuid4()))
         card["requester_id"] = w.owner

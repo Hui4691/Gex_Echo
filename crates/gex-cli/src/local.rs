@@ -212,6 +212,9 @@ pub(crate) fn freeze(
         source["product_version"] = json!(gex_engine::review_version());
         source["preferences"] = json!(preferences()?);
         source["review_count"] = json!(p.reviews);
+        if p.require_all_gates {
+            source["require_all_gates"] = json!(true);
+        }
         source["revision"] = json!(request.revision);
         source["trial_g2"] = json!(request.trial_g2);
     } else if request.frame_trial
@@ -256,6 +259,7 @@ pub(crate) fn describe(st: &Value) -> Value {
         "workflow",
         "disposition",
         "review_count",
+        "require_all_gates",
         "review_gates",
         "risk",
         "revision",
@@ -281,6 +285,7 @@ pub(crate) fn describe(st: &Value) -> Value {
         && st["state"] == "HUMAN"
         && st["gate"] == 1
         && st["trial_g2"] == false
+        && st["require_all_gates"] != true
         && matches!(st["review_count"].as_u64(), Some(1 | 2 | 4))
         && preview["simulation"] == true
         && route["track"] == "fast"
@@ -362,6 +367,9 @@ fn describe_projection_guards_route_preview() {
             assert!(describe(&input).get("route_preview").is_none(), "{ptr}");
         }
     }
+    let mut locked = base.clone();
+    locked["require_all_gates"] = json!(true);
+    assert!(describe(&locked).get("route_preview").is_none());
     let mut valid = base;
     valid["route_preview"]["route"]["secret"] = json!("SECRET_TOKEN_123");
     valid["route_preview"]["route"]["internal"] = json!({"token":"SECRET_NESTED_456"});

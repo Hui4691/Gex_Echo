@@ -75,6 +75,9 @@ enum Command {
         workflow: String,
         #[arg(long, default_value_t = 4)]
         reviews: u8,
+        /// v2 所有需求逐关签认，不参与快速流程（须配合 4 次审阅）
+        #[arg(long)]
+        require_all_gates: bool,
         #[arg(long, default_value = "deliveries")]
         output: String,
     },
@@ -160,9 +163,17 @@ fn run(cli: Cli) -> Result<(), String> {
             name,
             workflow,
             reviews,
+            require_all_gates,
             output,
         } => {
-            let path = Project::init(&root, name.as_deref(), &workflow, reviews, &output)?;
+            let path = Project::init_with_policy(
+                &root,
+                name.as_deref(),
+                &workflow,
+                reviews,
+                require_all_gates,
+                &output,
+            )?;
             println!("{}", path.display());
         }
         Command::New(request) => println!("{:#}", local::Local::open(&root)?.create(request)?),

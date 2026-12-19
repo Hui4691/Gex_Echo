@@ -7,6 +7,7 @@ pub struct Project {
     pub key: String,
     pub workflow: String,
     pub reviews: u8,
+    pub require_all_gates: bool,
     pub output: PathBuf,
 }
 impl Project {
@@ -64,6 +65,13 @@ impl Project {
         if !matches!(reviews, 1 | 2 | 4) || !matches!(workflow, "v1" | "v2") {
             return Err("BAD_WORKFLOW");
         }
+        let require_all_gates = cfg
+            .get("require_all_gates")
+            .map_or(Some(false), Value::as_bool)
+            .ok_or("BAD_REVIEW_POLICY")?;
+        if require_all_gates && (workflow != "v2" || reviews != 4) {
+            return Err("BAD_REVIEW_POLICY");
+        }
         if workflow == "v1" && reviews != 4 {
             return Err("V2_REQUIRED");
         }
@@ -74,6 +82,7 @@ impl Project {
             output,
             workflow: workflow.into(),
             reviews: reviews as u8,
+            require_all_gates,
         })
     }
 
@@ -108,6 +117,17 @@ impl Project {
         reviews: u8,
         output: &str,
     ) -> Result<PathBuf> {
+        Self::init_with_policy(root, name, workflow, reviews, false, output)
+    }
+
+    pub fn init_with_policy(
+        root: &Path,
+        name: Option<&str>,
+        workflow: &str,
+        reviews: u8,
+        require_all_gates: bool,
+        output: &str,
+    ) -> Result<PathBuf> {
         let dir = root.join(".gex");
         if dir.symlink_metadata().is_ok() {
             return Err("ALREADY_INITIALIZED");
@@ -121,6 +141,9 @@ impl Project {
         let key: String = raw.iter().map(|b| format!("{b:02x}")).collect();
         let mut cfg = json!({"project":{"root":"..","name":name,"key":key,"output":output},
             "channels":{"local":{}},"workflow":workflow,"review_count":reviews});
+        if require_all_gates {
+            cfg["require_all_gates"] = json!(true);
+        }
         Self::from_config(root, &cfg)?;
         if workflow == "v1" {
             let obj = cfg.as_object_mut().ok_or("BAD_PROJECT")?;
@@ -134,5 +157,57 @@ impl Project {
         let path = dir.join("project.json");
         create_once(&path, bytes.as_bytes())?;
         Ok(path)
+    }
+}
+
+#[test]
+fn require_all_gates_policy() {
+    let root = std::env::current_dir().unwrap();
+    let base = || -> Value {
+        json!({
+            "project": {"name": "example", "key": "p"},
+            "workflow": "v2",
+            "review_count": 4
+        })
+    };
+    let ok = |cfg: &Value| {
+        Project::from_settings(&root, cfg)
+            .unwrap()
+            .require_all_gates
+    };
+    let rejected =
+        |cfg: &Value| matches!(Project::from_settings(&root, cfg), Err("BAD_REVIEW_POLICY"));
+
+    let mut cfg = base();
+    assert!(!ok(&cfg));
+    cfg["require_all_gates"] = json!(false);
+    assert!(!ok(&cfg));
+    cfg["require_all_gates"] = json!(true);
+    assert!(ok(&cfg));
+
+    let mut omitted = base();
+    omitted.as_object_mut().unwrap().remove("review_count");
+    omitted["require_all_gates"] = json!(true);
+    assert!(ok(&omitted));
+
+    let mut legacy = base();
+    legacy["workflow"] = json!("v1");
+    assert!(!ok(&legacy));
+    legacy["require_all_gates"] = json!(false);
+    assert!(!ok(&legacy));
+    legacy["require_all_gates"] = json!(true);
+    assert!(rejected(&legacy));
+
+    for count in [1, 2] {
+        let mut bad = base();
+        bad["require_all_gates"] = json!(true);
+        bad["review_count"] = json!(count);
+        assert!(rejected(&bad));
+    }
+
+    for flag in [json!(null), json!("true"), json!(1)] {
+        let mut bad = base();
+        bad["require_all_gates"] = flag;
+        assert!(rejected(&bad));
     }
 }

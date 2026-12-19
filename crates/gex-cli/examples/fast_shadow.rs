@@ -58,6 +58,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             cancel: &AtomicBool::new(false),
         },
     };
+    if env::args().nth(1).as_deref() == Some("locked") {
+        assert_eq!(before["require_all_gates"], true);
+        assert_eq!(before["route_preview"]["route"]["track"], "standard");
+        assert_eq!(before["route_preview"]["route"]["force_each"], true);
+        for policy in [Policy::Both, Policy::FinalOnly] {
+            assert!(matches!(
+                Shadow::with_policy(&engine, actor, &task, policy),
+                Err("STANDARD_REQUIRED")
+            ));
+        }
+        return Ok(());
+    }
     if env::args().nth(1).as_deref() == Some("two-stops") {
         let mut preview = Shadow::with_policy(&engine, actor, &task, Policy::Both)?;
         let first = preview.lab().pin().to_owned();

@@ -34,7 +34,7 @@ def inspect_shadow(role, index, payload):
     assert "GOAL_SENTINEL" in repr(ctx["scope"]["goal"])
 
 
-def exercise(board, export=False, joint=False, two_stops=False, escalate=None):
+def exercise(board, export=False, joint=False, two_stops=False, escalate=None, strict=False):
     with ExitStack() as stack:
         def snapshot():
             with closing(sqlite3.connect((root / "shadow.sqlite").as_uri()+"?mode=ro", uri=True)) as conn:
@@ -67,6 +67,8 @@ def exercise(board, export=False, joint=False, two_stops=False, escalate=None):
             w.setUp()
             w.env.update(GEX_AGENT_ROUTES=str(routes), PATH=f"{w.fx.bin}:{env['PATH']}")
             w.config["review_count"] = 4
+            if strict:
+                w.config["require_all_gates"] = True
             w.state["card"]["description"] = need
             w.save()
             w.cli()
@@ -74,23 +76,55 @@ def exercise(board, export=False, joint=False, two_stops=False, escalate=None):
             sent = dict(w.state["sent"])
             db = w.cfg.with_name("board.sqlite")
         else:
-            if two_stops and not escalate:
+            if strict:
+                for args in (("--workflow", "v1"), ("--reviews", "1"), ("--reviews", "2")):
+                    bad = subprocess.run([RUST, "--project", project, "init", "--require-all-gates", *args],
+                                         cwd=root, env=env, capture_output=True, text=True, timeout=30)
+                    assert bad.returncode and "BAD_REVIEW_POLICY" in bad.stderr, bad.stderr
+                    assert not (project / ".gex").exists()
+                local("init", "--require-all-gates")
+            elif two_stops and not escalate:
                 local("init")
             else:
                 local("init", "--reviews", "4")
+            if strict:
+                cfg = project / ".gex/project.json"
+                settings = json.loads(cfg.read_text())
+                assert settings.pop("require_all_gates") is True
             local("new", need)
+            if strict:
+                cfg.write_text(json.dumps(settings))  # The task must keep its frozen policy.
             stop = json.loads(local("run"))
             db = project / ".gex/board.sqlite"
         assert (stop["state"], stop["gate"]) == ("HUMAN", 1), str(stop)[:500]
-        preview = stop["route_preview"]
-        assert preview["simulation"] is True and preview["current_reviews"] == stop["review_count"] == 4
-        assert preview["route"] == {"track": "fast", "requires_opt_in": True, "stops": ["F2"]}
-        assert preview["alternative_stops"] == ["F1", "F2"]
-        assert stop["review_gates"] == [1] and "仅供比较" in preview["summary"]
+        if strict:
+            assert "route_preview" not in stop and stop["review_count"] == 4
+            assert stop["require_all_gates"] is True and stop["review_gates"] == [1]
+        else:
+            preview = stop["route_preview"]
+            assert preview["simulation"] is True and preview["current_reviews"] == stop["review_count"] == 4
+            assert preview["route"] == {"track": "fast", "requires_opt_in": True, "stops": ["F2"]}
+            assert preview["alternative_stops"] == ["F1", "F2"]
+            assert stop["review_gates"] == [1] and "仅供比较" in preview["summary"]
         assert [len(s.calls) for s in servers.values()] == [1, 2]
         with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as src:
             with closing(sqlite3.connect(root / "shadow.sqlite")) as dst:
                 src.backup(dst)
+
+        if strict:
+            initial = snapshot()
+            invoke(BIN / "examples/fast_shadow", "locked")
+            assert snapshot() == initial
+            if board:
+                w.config.pop("require_all_gates")
+                w.save()
+                assert w.cli() == stop and w.state["sent"] == sent
+            else:
+                assert json.loads(local("status")) == stop
+            assert [len(s.calls) for s in servers.values()] == [1, 2]
+            assert all(not s.errors for s in servers.values())
+            print("PASS locked", "board" if board else "local", flush=True)
+            return
 
         if joint:
             from paired_joint import exercise_pair
@@ -240,12 +274,25 @@ def exercise(board, export=False, joint=False, two_stops=False, escalate=None):
         assert all(not s.errors for s in servers.values())
 
 
+def locked_rounds():
+    # Reuse one-review responses so the project's explicit policy, not model
+    # risk, accounts for the four distinct approvals.
+    from paired_cli import pair
+    from paired_board import exercise as board_rounds
+    with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+        pair(Path(tmp), RUST, stack, reviews=4, strict=True)
+    board_rounds(4, strict=True)
+    print("PASS locked low-risk responses through all gates", flush=True)
+
+
 if __name__ == "__main__":
+    locked_rounds()
     exercise(False, joint=True)
     exercise(True, joint=True)
     exercise(False)
     exercise(True)
     exercise(False, export=True)
     for board in (False, True):
+        exercise(board, strict=True)
         for escalate in (False, True):
             exercise(board, two_stops=True, escalate=escalate)

@@ -140,7 +140,7 @@ REVIEW_STOPS = {
 }
 
 
-def verify_reviews(reviews, start, run, counts):
+def verify_reviews(reviews, start, run, counts, *, strict=False):
     if type(reviews) is not int or reviews not in REVIEW_STOPS:
         raise ValueError("reviews must be 1, 2 or 4")
 
@@ -154,6 +154,9 @@ def verify_reviews(reviews, start, run, counts):
         assert status["state"] == "HUMAN", str(status)[:360]
         assert status["gate"] == gate
         assert "route_preview" not in status
+        if strict:
+            assert status["require_all_gates"] is True and status["review_gates"] == [gate]
+            assert status["risk"]["opinions"]["W"]["count"] == 1
         assert status["card"] == card
         assert counts() == (gate, 2 * gate + (1 if gate == 4 else 0))
 
@@ -291,9 +294,9 @@ def verify_usage(report, *, interrupted_phase):
     print("usage verified: 13 processes, 9 Pi responses, worker request count unknown")
 
 
-def pair(root, binary, stack, reviews=4, replay=False, rejected=False, *, configure=None):
+def pair(root, binary, stack, reviews=4, replay=False, rejected=False, *, configure=None, strict=False):
     home, tools, routes, env, project, need, servers, config, save = deployment(
-        root, stack, reviews
+        root, stack, 1 if strict else reviews
     )
     if configure is not None:
         configure(servers)
@@ -356,7 +359,8 @@ def pair(root, binary, stack, reviews=4, replay=False, rejected=False, *, config
     check_doctor(lambda: command("doctor"), config, save)
     assert all(not s.calls for s in servers.values())
     print("preflight verified, no inference", flush=True)
-    rc, _out, err = command("init", "--reviews", str(reviews))
+    extra = ["--require-all-gates"] if strict else []
+    rc, _out, err = command("init", "--reviews", str(reviews), *extra)
     assert not rc, err
     st = run("new", need)
     assert st["state"] == "WORK"
@@ -418,7 +422,7 @@ def pair(root, binary, stack, reviews=4, replay=False, rejected=False, *, config
         assert after["totals"]["calls"] == 3 and after["billing"]["observed"]["calls"] == 4
         print("PI_RESPONSE_REUSED blocked, retry only R2")
         return
-    final = verify_reviews(reviews, start, run, counts)
+    final = verify_reviews(reviews, start, run, counts, strict=strict)
     verify_usage(run("evolution", "usage", task["task"]), interrupted_phase="W")
     print(f"reviews {reviews} verified", flush=True)
     print("PASS 4 Codex + 9 Pi, G3 PNG, G4 blind handoff, CLOSED, zero legacy calls")
