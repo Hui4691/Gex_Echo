@@ -12,6 +12,8 @@ pub mod history;
 mod invocation;
 pub use invocation::{Invocation, Started};
 mod maintenance;
+pub(crate) mod portfolio;
+pub use portfolio::SplitConsent;
 mod memory;
 mod recovery;
 mod rpc;
@@ -261,6 +263,7 @@ impl Workflow {
             .ok_or(Failure("NOT_FOUND"))?;
         ensure(policy == self.pin, "STALE_BINDING")?;
         ensure(paused.is_none(), "PAUSED")?;
+        portfolio::check_dispatch(&self.db, task, 1)?;
         self.head(task)
     }
     fn replay(&self, actor: &str, id: &str, signature: &str) -> Checked<Option<Value>> {

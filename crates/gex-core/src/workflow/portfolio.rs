@@ -45,6 +45,14 @@ pub fn split(parent: &Value, children: &Value, approved: &Value) -> Result<Value
     {
         return Err("SPLIT_NOT_CONFIRMED");
     }
+    let mut records = preview_split(parent, children)?;
+    records["simulation"] = json!(true);
+    records["selection"] = json!(pin(approved)?);
+    Ok(records)
+}
+/// Resolve a proposed set for display only. This projection carries no
+/// selection, reservation or authority to launch children.
+pub fn preview_split(parent: &Value, children: &Value) -> Result<Value> {
     let root = ident(&parent["task"])?;
     let decisions = index(&parent["decisions"])?;
     let entries = index(children)?;
@@ -123,7 +131,7 @@ pub fn split(parent: &Value, children: &Value, approved: &Value) -> Result<Value
         }
         waves.push(ready);
     }
-    Ok(json!({"simulation":true,"children":records,"waves":waves,"selection":pin(approved)?}))
+    Ok(json!({"children":records,"waves":waves}))
 }
 
 pub const CONTRACT: [&str; 8] = [
@@ -187,7 +195,7 @@ impl Joint {
         right: &Value,
         review: &Value,
         gate: u8,
-    ) -> Result<()> {
+    ) -> Result<Vec<String>> {
         if pin(scope)? != self.parent
             || review["plan"] != self.plan
             || review["from"] != pin(left)?
@@ -201,13 +209,18 @@ impl Joint {
         }
         let checks = index(&review["observations"])?;
         if checks.keys().ne(self.risks.iter())
-            || checks
-                .values()
-                .any(|v| text(&v["actual"]).is_err() || v["status"] != "match")
+            || checks.values().any(|v| {
+                text(&v["actual"]).is_err()
+                    || !matches!(v["status"].as_str(), Some("match" | "unknown" | "conflict"))
+            })
         {
             return Err("UNRESOLVED_RISK");
         }
-        Ok(())
+        Ok(checks
+            .into_iter()
+            .filter(|(_, v)| v["status"] != "match")
+            .map(|(id, _)| id)
+            .collect())
     }
     pub fn before_prototype(
         &mut self,
@@ -217,7 +230,7 @@ impl Joint {
         review: &Value,
     ) -> Result<Value> {
         self.mechanism = None;
-        self.validate(scope, left, right, review, 2)?;
+        let unresolved = self.validate(scope, left, right, review, 2)?;
         let mut conflicts = vec![];
         for field in CONTRACT {
             let out = text(&left["output"][field])?;
@@ -234,7 +247,16 @@ impl Joint {
             }
         }
         if !conflicts.is_empty() {
-            return Ok(json!({"return_gate":2,"pair":self.edge,"conflicts":conflicts}));
+            // Surface concrete contract failures even when a reviewer lacks evidence.
+            // They direct repair only and never create a release seal.
+            let mut repair = json!({"return_gate":2,"pair":self.edge,"conflicts":conflicts});
+            if !unresolved.is_empty() {
+                repair["unresolved"] = json!(unresolved);
+            }
+            return Ok(repair);
+        }
+        if !unresolved.is_empty() {
+            return Err("UNRESOLVED_RISK");
         }
         let designs = [
             text(&left["design"])?.to_owned(),
@@ -275,7 +297,9 @@ impl Joint {
         review: &Value,
     ) -> Result<Value> {
         let (seal, _) = self.mechanism.as_ref().ok_or("MECHANISM_REQUIRED")?;
-        self.validate(scope, left, right, review, 4)?;
+        if !self.validate(scope, left, right, review, 4)?.is_empty() {
+            return Err("UNRESOLVED_RISK");
+        }
         self.check_packages(scope, left, right)?;
         let route = &review["journey"];
         for key in [

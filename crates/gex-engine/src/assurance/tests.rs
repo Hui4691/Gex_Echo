@@ -116,6 +116,7 @@ fn scope_references_are_not_rule_ids() {
     let (ctx, _) = projection::project(&input).unwrap();
     let contract = text(&ctx["contract"]).unwrap();
     assert!(!contract.contains("第一关在 risk 内"));
+    assert!(contract.contains("唯一合法值为 \"U1\""));
     let demo = contract
         .split_once("第一组示例 ")
         .unwrap()

@@ -91,6 +91,21 @@ fn align_before_prototype_preserve_old_edition_and_check_goal_again() {
     r["mapping"]["state"] =
         json!({"from":"published","to":"online","trigger":"publish","authority":"invented"});
     let stale = report(&j, &l, &r);
+    for status in ["conflict", "unknown"] {
+        let mut uncertain = stale.clone();
+        uncertain["observations"][0]["status"] = json!(status);
+        let repair = j.before_prototype(&scope, &l, &r, &uncertain).unwrap();
+        assert_eq!(repair["conflicts"], json!(["state"]));
+        assert_eq!(repair["unresolved"], json!(["R1"]));
+        assert_eq!(repair["return_gate"], 2);
+        assert!(repair.get("ready").is_none() && j.mechanism.is_none());
+    }
+    let mut missing = stale.clone();
+    missing["observations"] = json!([]);
+    assert_eq!(
+        j.before_prototype(&scope, &l, &r, &missing),
+        Err("UNRESOLVED_RISK")
+    );
     assert_eq!(
         j.before_prototype(&scope, &l, &r, &stale).unwrap()["conflicts"],
         json!(["state"])
@@ -103,6 +118,12 @@ fn align_before_prototype_preserve_old_edition_and_check_goal_again() {
     assert_eq!(
         j.before_prototype(&scope, &l, &r, &stale),
         Err("STALE_PAIR")
+    );
+    let mut unknown = report(&j, &l, &r);
+    unknown["observations"][0]["status"] = json!("unknown");
+    assert_eq!(
+        j.before_prototype(&scope, &l, &r, &unknown),
+        Err("UNRESOLVED_RISK")
     );
     let ready = j
         .before_prototype(&scope, &l, &r, &report(&j, &l, &r))

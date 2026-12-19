@@ -38,7 +38,7 @@ impl Workflow {
                 matches!(
                     status["state"].as_str(),
                     Some("HUMAN" | "NEEDS_INPUT" | "ARBITRATION")
-                ),
+                ) || (current == 1 && status["state"] == "APPROVED" && g == 1),
                 "NOT_READY",
             )?;
             ensure((1..=current).contains(&g), "BAD_GATE")?;

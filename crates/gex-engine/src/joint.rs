@@ -10,8 +10,8 @@ use gex_delivery::portfolio::Child;
 use std::collections::BTreeSet;
 
 const PLAN: &str = "按原始目标和两端各自要实现的结果独立列交接风险。只返回 JSON {plan:[{id,step,expected}]}。写可复现的动作与预期，覆盖正常、异常、变更和恢复，不猜实现。";
-const MECHANISM: &str = "依照计划和共同决定核对上下游对象、ID、角色、状态、生效时机、异常、幂等与责任人。只返回 JSON {observations:[{id,status,actual}]}，逐项报告观察。确认一致为 match，有缺陷为 conflict，缺证据为 unknown。后两种在 actual 中指出双方和最早错误决定。";
-const DELIVERY: &str = "按计划核对两端交付引文是否实现原始目标，追踪创建、交接、消费、变更、恢复、上线顺序和历史兼容。缺证据不得通过。只返回 JSON {observations:[{id,status,actual}],resolved:布尔值,journey:{create,handoff,consume,change,recover,order,compatibility}}。每项观察用 match、conflict 或 unknown，轨迹各项写明核验依据。";
+const MECHANISM: &str = "这是原型前的设计联审。按上游 output 到下游 input 的方向逐字段比对，值不同且无已批映射即指出具体冲突。只评设计能否闭环，不要求生产执行记录；设计未说明的关键条件仍为 unknown。依照计划和共同决定核对上下游对象、ID、角色、状态、生效时机、异常、幂等与责任人。只返回 JSON {observations:[{id,status,actual}]}，严格按 plan 每个 id 恰好一项。共同决定和交接字段只作依据，写进对应 actual，不另编检查号。确认一致为 match，有缺陷为 conflict，缺证据为 unknown。后两种在 actual 中指出双方和最早错误决定。";
+const DELIVERY: &str = "按计划核对两端交付引文是否实现原始目标，追踪创建、交接、消费、变更、恢复、上线顺序和历史兼容。缺证据不得通过。只返回 JSON {observations:[{id,status,actual}],resolved:布尔值,journey:{create,handoff,consume,change,recover,order,compatibility}}。逐项沿用 plan 的 id，不增删、不重复。每项观察用 match、conflict 或 unknown，轨迹各项写明核验依据。";
 
 pub struct Trial<'a> {
     engine: &'a Engine<'a>,

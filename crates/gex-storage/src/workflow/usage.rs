@@ -142,6 +142,10 @@ pub(super) fn report(db: &Connection, task: &str) -> Checked<Value> {
     while let Some(row) = rows.next()? {
         found = true;
         let body = parse(&row.get::<_, String>(3)?)?;
+        // Inherited evidence is metered once on the approved parent.
+        if body.get("inheritance").is_some() {
+            continue;
+        }
         for phase in ["W", "R1", "R2"] {
             let Some(key) = body[phase]["evidence"].as_str() else {
                 continue;

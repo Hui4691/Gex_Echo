@@ -71,7 +71,25 @@ pub fn review(observations: &Value, ctx: &Value) -> Result<Value> {
                 .cloned(),
         );
     }
+    let mut excluded = vec![];
     for row in rows {
+        if row.get("applicability").is_some() {
+            let id = ident(&row["id"])?;
+            ensure(
+                v2 && gate > 1
+                    && ctx["assured"] == true
+                    && row["applicability"] == "outside_scope"
+                    && items
+                        .iter()
+                        .any(|i| i["id"] == id && i["hypothesis"] == true),
+                "REQUIRED_CHECK",
+            )?;
+            pending.remove(id).ok_or("OPEN_BLOCKER")?;
+            exact(row, &["id", "actual", "applicability", "evidence"])?;
+            ensure(row["evidence"] == json!([]), "UNSUPPORTED_EVIDENCE")?;
+            excluded.push(json!({"id":id,"reason":text(&row["actual"])?}));
+            continue;
+        }
         let mut keys = vec!["id", "actual", "evidence"];
         if delivery {
             keys.push("scenarios");
@@ -140,10 +158,12 @@ pub fn review(observations: &Value, ctx: &Value) -> Result<Value> {
         gate != 4 || covered.values().all(|v| v.len() == documents.len()),
         "UNREVIEWED_DELIVERY_PAIR",
     )?;
-    Ok(
-        json!({"plan":digest(&ctx["plan"]).map_err(|_|"PLAN")?,"observed":rows.len(),
-        "rule_ids":covered.keys().collect::<Vec<_>>(),"evidence_digest":digest(observations).map_err(|_|"OBSERVATIONS")?}),
-    )
+    let mut receipt = json!({"plan":digest(&ctx["plan"]).map_err(|_|"PLAN")?,"observed":rows.len()-excluded.len(),
+        "rule_ids":covered.keys().collect::<Vec<_>>(),"evidence_digest":digest(observations).map_err(|_|"OBSERVATIONS")?});
+    if !excluded.is_empty() {
+        receipt["excluded"] = json!(excluded);
+    }
+    Ok(receipt)
 }
 
 #[cfg(test)]
@@ -169,3 +189,7 @@ mod discovery {
         assert!(brief(&draft).is_err());
     }
 }
+
+#[cfg(test)]
+#[path = "hypotheses.rs"]
+mod hypotheses;

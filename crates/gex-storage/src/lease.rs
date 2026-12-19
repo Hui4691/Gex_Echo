@@ -50,16 +50,17 @@ pub(crate) fn claim_in(
     now: i64,
     deadline: i64,
 ) -> Checked<Value> {
-    let (generation, state, seal): (i64, String, String) = tx
+    let (generation, state, seal, gate): (i64, String, String, u8) = tx
         .query_row(
-            "SELECT a.gen,coalesce(t.paused,a.state),a.seal
+            "SELECT a.gen,coalesce(t.paused,a.state),a.seal,a.gate
          FROM attempt a JOIN task t ON a.task=t.id
          WHERE a.task=? AND a.head=1 AND t.paused IS NULL",
             [task],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )
         .optional()?
         .ok_or(Failure("NO_ACTION"))?;
+    crate::workflow::portfolio::check_dispatch(tx, task, gate)?;
     let phase = gex_core::workflow::Phase::for_state(&state)
         .ok_or(Failure("NO_ACTION"))?
         .id();

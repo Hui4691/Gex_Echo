@@ -40,6 +40,7 @@ impl Workflow {
     pub(super) fn live(&self, lease: &Value, now: i64) -> Checked<(Attempt, Phase)> {
         let task = text(&lease["task"])?;
         let a = self.active(task)?;
+        portfolio::check_dispatch(&self.db, task, a.gate)?;
         ensure(lease["routes_hash"] == self.fingerprint, "ROUTES_CHANGED")?;
         let phase = Phase::for_state(&a.state).ok_or(Failure("STALE"))?;
         ensure(

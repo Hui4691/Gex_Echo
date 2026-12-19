@@ -1,5 +1,8 @@
 //! Test-only companion to tests/paired_shadow.py. No task or route arguments.
 #[cfg(all(target_os = "linux", feature = "pi-runtime"))]
+#[path = "fast_shadow/family.rs"]
+mod family;
+#[cfg(all(target_os = "linux", feature = "pi-runtime"))]
 #[path = "fast_shadow/joint.rs"]
 mod joint;
 #[cfg(all(target_os = "linux", feature = "pi-runtime"))]
@@ -37,6 +40,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let boot: String = db.query_row("SELECT boot FROM deployment", [], |r| r.get(0))?;
     if env::args().nth(1).as_deref() == Some("reserve") {
         return queue::verify(&db, &task, serde_json::from_str(&config)?, routes, &boot);
+    }
+    if env::args().nth(1).as_deref() == Some("family") {
+        return family::verify(&db, &task, serde_json::from_str(&config)?, routes, &boot);
     }
     let flow =
         Workflow::open(db, serde_json::from_str(&config)?, routes, &boot).map_err(|e| e.code())?;

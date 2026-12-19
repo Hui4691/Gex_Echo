@@ -242,7 +242,9 @@ pub fn upstream_plan(ctx: &Value, items: &Value) -> Result<()> {
                 if needed.get(k).copied() != Some(&row["source"]) {
                     return Err("BAD_UPSTREAM");
                 }
-                seen.insert(k.to_string());
+                if row["hypothesis"] != true {
+                    seen.insert(k.to_string());
+                }
             }
         }
     }
@@ -277,6 +279,16 @@ pub fn plan(items: &Value, ctx: &Value) -> Result<Value> {
             )?;
             keys.push("counterexample");
         }
+        if item.get("hypothesis").is_some() {
+            ensure(
+                ctx["assured"] == true
+                    && ctx["workflow"] == "v2"
+                    && gate(ctx)? > 1
+                    && item["hypothesis"] == true,
+                "PLAN",
+            )?;
+            keys.push("hypothesis");
+        }
         exact(item, &keys)?;
         text(&item["step"])?;
         text(&item["expected"])?;
@@ -285,7 +297,9 @@ pub fn plan(items: &Value, ctx: &Value) -> Result<Value> {
             ids.insert(ident(&item["id"])?) && entries.contains_key(source),
             "PLAN",
         )?;
-        sources.insert(source);
+        if item["hypothesis"] != true {
+            sources.insert(source);
+        }
     }
     ensure(sources.len() == entries.len(), "INCOMPLETE_PLAN")?;
     Ok(json!({"check_ids":ids}))

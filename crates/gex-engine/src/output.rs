@@ -188,6 +188,17 @@ fn reviewer(ctx: &Value, mut answer: Value, mut keys: Vec<&str>) -> Result<(Valu
     }
     answer["machine"] = json!("PASS");
     answer["blockers"] = json!([]);
+    if let Some(excluded) = evidence["excluded"].as_array() {
+        let mut report = text(&answer["report"])?.to_owned();
+        for entry in excluded {
+            report.push_str(&format!(
+                "\n未计入通过项的范围外假设 {}　{}",
+                text(&entry["id"])?,
+                text(&entry["reason"])?
+            ));
+        }
+        answer["report"] = json!(report);
+    }
     answer["check_evidence"] = evidence;
     Ok((answer, vec![]))
 }

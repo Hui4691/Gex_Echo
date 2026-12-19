@@ -8,6 +8,9 @@ def exercise_pair(servers, invoke, binary, snapshot):
     assert json.loads(invoke(binary, "reserve")) == {"state": "RESERVED", "simulation": True}
     assert snapshot() == initial
     print("PASS queued split after G1, original unchanged", flush=True)
+    assert json.loads(invoke(binary,"family")) == {"state":"PARENT_REOPENED","tasks":4}
+    assert snapshot() == initial
+    print("PASS split dispatch, coverage, restart, withdrawn approval",flush=True)
     assert len(reviewer.calls) == 2
     del reviewer.answers[2:]
     plan = [{"id": "state", "step": "独立核查首单交接", "expected": "旧单可查"}]

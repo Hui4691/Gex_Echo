@@ -203,6 +203,12 @@ pub(super) fn project(inputs: &Value) -> Result<(Value, String)> {
                 json!({"verdict":"PASS","plan":[sample]})
             );
             contract = contract.replacen(original, &example, 1);
+            if groups.as_array().is_some_and(|rows| rows.len() == 1) {
+                contract.push_str(&format!(
+                    "本单 covers 唯一合法值为 {}，可复用。其余独立检查只写 source，不填 covers。",
+                    first["ref"]
+                ));
+            }
         }
         if gate == 2 && phase == "W" {
             contract.push_str(assurance::MEASURE);

@@ -112,7 +112,7 @@ impl Workflow {
                 choice.check(&a)?;
                 self.publish(task, &choice.picks, &items)?;
                 let request = format!("chat-{}", hash(&json!([actor, id]))?);
-                self.decide(task, a, &choice, &request, now)?;
+                self.decide(task, a, &choice, &request, now, true)?;
                 if choice.action == "APPROVE" {
                     self.finish_amendment(task, generation, now)?;
                 }
@@ -161,6 +161,33 @@ impl Workflow {
         Ok(())
     }
 
+    pub(super) fn sign_scope(
+        &self,
+        task: &str,
+        a: Attempt,
+        request: &str,
+        reason: &str,
+        advance: bool,
+        now: i64,
+    ) -> Checked<()> {
+        ensure(
+            a.v2() && a.state == "HUMAN" && a.gate == 1 && a.body["W"]["disposition"] == "proceed",
+            "SPLIT_NOT_READY",
+        )?;
+        if !advance {
+            self.inspect_for_owner(task, &a)?;
+        }
+        let mut choice = Choice {
+            action: "APPROVE".into(),
+            picks: vec![],
+            reason: reason.to_owned(),
+            selection: None,
+        };
+        choice.check(&a)?;
+        let id = format!("split-{}", hash(&json!([task, request, reason]))?);
+        self.decide(task, a, &choice, &id, now, advance)?;
+        self.event(task, now, if advance { "INHERIT" } else { "SPLIT" })
+    }
     // The single owner command signs and consumes the challenge under the same
     // writer lock. No challenge or signing capability crosses a channel boundary.
     fn decide(
@@ -170,6 +197,7 @@ impl Workflow {
         choice: &Choice,
         request: &str,
         now: i64,
+        advance: bool,
     ) -> Checked<()> {
         let nonce = token::<16>()?;
         let expires = now.checked_add(120).ok_or(INVALID)?;
@@ -286,9 +314,9 @@ impl Workflow {
                 self.db.execute("UPDATE attempt SET state='APPROVED',packet=? WHERE task=? AND valid=1 AND state='BUNDLED'",params![packet,task])?;
                 self.db.execute(
                     "UPDATE attempt SET state=?,head=? WHERE task=? AND gen=?",
-                    params![state, last, task, a.generation],
+                    params![state, last || !advance, task, a.generation],
                 )?;
-                if !last {
+                if !last && advance {
                     self.begin(task, a.gate + 1, a.input()?, 0, None)?;
                 }
             }
