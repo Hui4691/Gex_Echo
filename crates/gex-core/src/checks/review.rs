@@ -61,6 +61,13 @@ pub fn review(observations: &Value, ctx: &Value) -> Result<Value> {
     let files = &data["files"];
     let documents = rule_documents(files, gate, v2)?;
     let delivery = v2 && gate == 4;
+    // G2 is frozen before composition. Never infer links from R2 prose.
+    let scenario_rules = if delivery && ctx["bind_scenarios"] == true {
+        let table = text(&ctx["prior"][1]["files"]["scenarios.md"])?;
+        Some(records::table(table, 'S')?)
+    } else {
+        None
+    };
     let mut remaining = Set::new();
     if delivery {
         remaining.extend(
@@ -103,6 +110,19 @@ pub fn review(observations: &Value, ctx: &Value) -> Result<Value> {
                     "UNKNOWN_OR_REPEATED_SCENARIO",
                 )?;
                 text(&item["actual"])?;
+                if let Some(table) = &scenario_rules {
+                    let scenario = table.get(ident(&item["id"])?).ok_or("UNKNOWN_SCENARIO")?;
+                    let related = records::ids(&scenario[0])?;
+                    let evidence = row["evidence"].as_array().ok_or("MISSING_EVIDENCE")?;
+                    ensure(
+                        evidence.iter().any(|citation| {
+                            citation["rule"]
+                                .as_str()
+                                .is_some_and(|id| related.contains(id))
+                        }),
+                        "UNBOUND_SCENARIO",
+                    )?;
+                }
             }
         }
         if items[0].get("counterexample").is_some() && row["id"] == items[0]["id"] {

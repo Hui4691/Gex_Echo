@@ -29,7 +29,7 @@ fn exact_rule_quote_is_pinned_and_does_not_change_the_old_plan() {
         };
         assert_eq!(current["contract"], expected);
         assert!(current.get("bind_checks").is_none());
-        input["source"]["product_version"] = json!(review_version());
+        input["source"]["product_version"] = json!(assurance::linked_version());
         let (linked, _) = project(&input).unwrap();
         if gate > 1 {
             assert_eq!(linked["bind_checks"], true);
@@ -37,6 +37,24 @@ fn exact_rule_quote_is_pinned_and_does_not_change_the_old_plan() {
         } else {
             assert_eq!(linked["contract"], expected);
             assert!(linked.get("bind_checks").is_none());
+        }
+        assert!(linked.get("bind_scenarios").is_none());
+        input["source"]["product_version"] = json!(review_version());
+        let (latest, _) = project(&input).unwrap();
+        if gate == 4 {
+            assert_eq!(latest["bind_checks"], true);
+            assert_eq!(latest["bind_scenarios"], true);
+            assert_eq!(
+                latest["contract"],
+                format!(
+                    "{}\n{}",
+                    linked["contract"].as_str().unwrap(),
+                    assurance::SCENARIO_LINK
+                )
+            );
+        } else {
+            assert_eq!(latest["contract"], linked["contract"]);
+            assert!(latest.get("bind_scenarios").is_none());
         }
         input["source"]["product_version"] = json!("stale");
         assert_eq!(project(&input).unwrap_err(), "STALE_BINDING");

@@ -57,7 +57,14 @@ pub(super) const PLAN_LINK: &str = concat!(
     include_str!("../../../gex_echo/skills/review-links.txt")
 );
 
+pub(super) const SCENARIO_LINK: &str =
+    include_str!("../../../gex_echo/skills/review-scenarios.txt");
+
 pub fn version() -> String {
+    sha256(format!("{}\n{}", linked_version(), SCENARIO_LINK).as_bytes())
+}
+
+pub(super) fn linked_version() -> String {
     sha256(format!("{}\n{}", quote_version(), PLAN_LINK).as_bytes())
 }
 

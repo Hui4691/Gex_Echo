@@ -90,3 +90,55 @@ fn bind_checks_binds_evidence_to_plan_rule() {
     rows[2]["evidence"].as_array_mut().unwrap().push(extra);
     review(&rows, &ctx).unwrap();
 }
+
+#[test]
+fn scenarios_require_related_evidence() {
+    let (mut ctx, _) = sample();
+    ctx["gate"] = json!(4);
+    ctx["bind_checks"] = json!(true);
+    ctx["bind_scenarios"] = json!(true);
+    ctx["plan"][1] =
+        json!({"id":"T2","step":"失败提示","expected":"改选","source":"row1","covers":["G1/B2"]});
+    let rules = json!([
+        {"id":"B1","source":"row1","behavior":"只接受首单","test":"后提交失败"},
+        {"id":"B2","source":"row1","behavior":"提示改选","test":"看见提示"}
+    ]);
+    ctx["prior_rules"] = json!([rules, rules, rules]);
+    ctx["prior"] = json!([{},{"files":{"scenarios.md":"| 编号 | 规则 | 角色 | 前提 | 事件 | 预期 | 影响 | 恢复 |\n| - | - | - | - | - | - | - | - |\n| S1 | B1 | 访客 | 已占用 | 提交 | 失败 | 保留首单 | 改选 |\n| S2 | B2 | 访客 | 冲突 | 看提示 | 改选 | 提示可见 | 返回 |"}},{}]);
+    ctx["candidate"] = json!({"rules":rules,"files":{"prd.md":"[B1] 只接受首单\n[B2] 提示改选","acceptance.md":"[B1] 后提交失败\n[B2] 看见提示"},"assembly":{"cases":{"S1":"hash1","S2":"hash2"}}});
+    let mut rows = json!([
+        {"id":"T1","actual":"保留首单","evidence":[{"rule":"B1","file":"prd.md","quote":"[B1] 只接受首单"},{"rule":"B1","file":"acceptance.md","quote":"[B1] 后提交失败"}],"scenarios":[{"id":"S1","actual":"首单有效"}]},
+        {"id":"T2","actual":"提示改选","evidence":[{"rule":"B2","file":"prd.md","quote":"[B2] 提示改选"},{"rule":"B2","file":"acceptance.md","quote":"[B2] 看见提示"}],"scenarios":[{"id":"S2","actual":"出现提示"}]}
+    ]);
+    for item in ctx["plan"].as_array_mut().unwrap() {
+        let id = item["covers"][0]
+            .as_str()
+            .unwrap()
+            .split_once('/')
+            .unwrap()
+            .1;
+        item["covers"] = json!([format!("G1/{id}"), format!("G2/{id}"), format!("G3/{id}")]);
+    }
+    upstream_plan(&ctx, &ctx["plan"]).unwrap();
+    review(&rows, &ctx).unwrap();
+    rows.as_array_mut().unwrap().reverse();
+    review(&rows, &ctx).unwrap();
+    let mut swapped = rows.clone();
+    swapped[0]["scenarios"] = rows[1]["scenarios"].clone();
+    swapped[1]["scenarios"] = rows[0]["scenarios"].clone();
+    ctx.as_object_mut().unwrap().remove("bind_scenarios");
+    review(&swapped, &ctx).unwrap();
+    ctx["bind_scenarios"] = json!(true);
+    assert_eq!(review(&swapped, &ctx), Err("UNBOUND_SCENARIO"));
+    let table = &mut ctx["prior"][1]["files"]["scenarios.md"];
+    *table = json!(
+        table
+            .as_str()
+            .unwrap()
+            .replace("| B1 |", "| B1，B2 |")
+            .replace("| B2 |", "| B1,B2 |")
+    );
+    review(&swapped, &ctx).unwrap();
+    swapped[1]["scenarios"] = swapped[0]["scenarios"].clone();
+    assert_eq!(review(&swapped, &ctx), Err("UNKNOWN_OR_REPEATED_SCENARIO"));
+}
