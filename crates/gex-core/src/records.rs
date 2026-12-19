@@ -65,11 +65,12 @@ pub fn table(body: &str, prefix: char) -> Result<Records> {
     }
     Ok(result)
 }
+pub(crate) static PAGE_HEADING: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^##[ \t]+(P[1-9]\d*)(?:[ \t]+[^\r\n]*)?\r?$").unwrap());
+
 pub fn sections(body: &str) -> Result<BTreeMap<String, &str>> {
-    static HEADING: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"(?m)^##[ \t]+(P[1-9]\d*)[ \t]*\r?$").unwrap());
     let mut result = BTreeMap::new();
-    let mut headings = HEADING.captures_iter(body).peekable();
+    let mut headings = PAGE_HEADING.captures_iter(body).peekable();
     while let Some(h) = headings.next() {
         let end = headings
             .peek()
@@ -227,4 +228,14 @@ impl Dependencies {
                   "preserved":preserved,"expanded":expanded}),
         )
     }
+}
+
+#[test]
+fn headings_preserve_page_identity_and_nonempty_bodies() {
+    let doc = "## P1 访客预约入口\r\n提交\r\n## P2\n审核";
+    assert_eq!(sections(doc).unwrap()["P1"].trim(), "提交");
+    assert_eq!(sections(doc).unwrap()["P2"].trim(), "审核");
+    assert!(sections("## P1 入口\n甲\n## P1\n乙").is_err());
+    assert!(sections("## P1 入口\n## P2\n乙").is_err());
+    assert!(sections("## P1x\n甲").unwrap().is_empty());
 }

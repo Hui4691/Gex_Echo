@@ -102,8 +102,6 @@ pub(super) fn validate(data: &Value, gate: u8, ctx: &Value, rules: Set) -> Resul
             ensure(coverage(&rows, 0)? == rules, "SCENARIO_RULES")?;
         }
         3 => {
-            static SECTION: LazyLock<Regex> =
-                LazyLock::new(|| Regex::new(r"(?m)^##[ \t]+(P[1-9]\d*)[ \t]*\r?$").unwrap());
             let map = text(&files["map.md"])?;
             let pages = records::table(map, 'P')?;
             for page in pages.values() {
@@ -114,7 +112,7 @@ pub(super) fn validate(data: &Value, gate: u8, ctx: &Value, rules: Set) -> Resul
             }
             let controls = text(&files["controls.md"])?;
             let sections = records::sections(controls)?;
-            let order: Vec<_> = SECTION
+            let order: Vec<_> = records::PAGE_HEADING
                 .captures_iter(controls)
                 .map(|m| m[1].to_owned())
                 .collect();
