@@ -59,6 +59,10 @@ impl Workflow {
                 "STALE",
             )?;
             let a = self.active(task)?;
+            if status.get("fast_head").is_some() {
+                ensure(actor == owner, "FORBIDDEN")?;
+                return self.confirm_fast(input, &signature, a, now);
+            }
             if status.get("scope_head").is_some() {
                 ensure(actor == owner, "FORBIDDEN")?;
                 ensure(

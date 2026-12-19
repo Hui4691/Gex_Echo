@@ -236,7 +236,7 @@ impl Workflow {
             )?;
             let notify = local && Phase::for_state(state).is_none();
             let settled = local
-                && (matches!(state, "CANCELLED" | "TRIAL_ENDED" | "CLOSED")
+                && (matches!(state, "CANCELLED" | "TRIAL_ENDED" | "CLOSED" | "FAST_DONE")
                     || status["family"]["state"] == "CLOSED");
             let n = self.db.execute(
                 "UPDATE board_link SET output=?, rendered=?,

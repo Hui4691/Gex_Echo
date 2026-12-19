@@ -288,10 +288,13 @@ pub fn present(p: &Project, flow: &Workflow, st: &mut Value) -> Result<()> {
         "CLOSED" => "已结单",
         "APPROVED" if st["family"]["state"] == "CLOSED" => "整体交付已签认",
         "APPROVED" if st["action"] == "REVIEW_FAMILY" => "已确认拆分，等待子单与整体联验",
+        _ if fast_stage(state).is_some() => "快速流程",
         _ => &format!("已暂停 · {state}"),
     };
     let folder = destination(p, st)?;
-    let mut stage = format!("第 {gate} 关 · {name}");
+    let mut stage = fast_stage(state)
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("第 {gate} 关 · {name}"));
     let revision = if v2 {
         format!(" R{rev}")
     } else {
@@ -342,6 +345,25 @@ pub fn present(p: &Project, flow: &Workflow, st: &mut Value) -> Result<()> {
             txt(&family["seal"])?
         ));
     }
+    let fast = if fast_stage(state).is_some() {
+        let lab = flow
+            .reviewed_fast_lab("local", task, gex_core::workflow::routing::Policy::Both)
+            .map_err(|e| e.code())?;
+        if st["fast_head"] != lab.pin() {
+            return Err("STALE");
+        }
+        if state == "FAST_DONE" {
+            let source = gex_core::digest(lab.history().get(1).ok_or("BAD_CHAIN")?)
+                .map_err(|_| "BAD_CHAIN")?;
+            let bytes = gex_delivery::fast::package(&lab, &source)?;
+            gex_delivery::fast::verify(&lab, &source, &bytes)?;
+            Some(bytes)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
     let rows = flow.documents(task, rev).map_err(|e| e.code())?;
     let archive = if state == "CLOSED" {
         Some(gex_delivery::export(st, &rows)?)
@@ -357,6 +379,12 @@ pub fn present(p: &Project, flow: &Workflow, st: &mut Value) -> Result<()> {
             for row in &rows {
                 append(&folder, row, st, &mut lines)?;
             }
+            if let Some(data) = &fast {
+                let name = format!("快速交付-V{}.zip", st["generation"]);
+                immutable(&folder.join(&name), data)?;
+                lines.push(format!("[快速交接包]({name})"));
+                lines.push(format!("SHA-256 `{}`", sha256(data)));
+            }
             if let Some((data, summary)) = archive {
                 let name = format!("四关交付-V{}.zip", st["generation"]);
                 immutable(&folder.join(&name), &data)?;
@@ -367,6 +395,9 @@ pub fn present(p: &Project, flow: &Workflow, st: &mut Value) -> Result<()> {
         },
     )
     .map_err(|e| e.code())?;
+    if let Some(data) = fast {
+        st["fast_archive"] = json!(sha256(&data));
+    }
     st["folder"] = json!(folder);
     Ok(())
 }
@@ -410,4 +441,14 @@ pub(crate) fn child(
     )?;
     st["folder"] = json!(folder);
     Ok(archive)
+}
+
+pub(crate) fn fast_stage(state: &str) -> Option<&'static str> {
+    Some(match state {
+        "FAST_F1" => "F1 · 待确认范围",
+        "FAST_RUN" => "F2 · 待独立验收",
+        "FAST_F2" => "F2 · 待确认交付",
+        "FAST_DONE" => "F2 · 已确认交付",
+        _ => return None,
+    })
 }

@@ -245,7 +245,7 @@ impl Board {
         {
             m.check_pending_split(st)?;
         }
-        if st["state"] == "HUMAN" {
+        if matches!(st["state"].as_str(), Some("HUMAN" | "FAST_F1" | "FAST_F2")) {
             let mut verify = current;
             progress::present(&self.project, &self.flow, &mut verify)?;
             if let Driver::Multica(_) = d

@@ -97,7 +97,7 @@ fn working(s: &str) -> bool {
     Phase::for_state(s).is_some()
 }
 fn end(s: &str) -> bool {
-    matches!(s, "CLOSED" | "TRIAL_ENDED" | "CANCELLED")
+    matches!(s, "CLOSED" | "TRIAL_ENDED" | "CANCELLED" | "FAST_DONE")
 }
 
 #[derive(clap::Args)]

@@ -82,7 +82,7 @@ impl Workflow {
                 ensure(cid.starts_with("c_") && receipt.is_none(), "WRONG_CHANNEL")?;
             }
             ensure(
-                !settle || matches!(state, "CLOSED" | "CANCELLED" | "TRIAL_ENDED"),
+                !settle || matches!(state, "CLOSED" | "CANCELLED" | "TRIAL_ENDED" | "FAST_DONE"),
                 "NOT_CLOSED",
             )?;
             self.db.execute(

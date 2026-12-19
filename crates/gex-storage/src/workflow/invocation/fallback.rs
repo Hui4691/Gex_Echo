@@ -70,10 +70,13 @@ impl Workflow {
         Backup::new(&self.db, &mut db)?.run_to_completion(128, Duration::from_millis(1), None)?;
         let boot: String = db.query_row("SELECT boot FROM deployment", [], |r| r.get(0))?;
         let mut copy = Self::open(db, self.profile.clone(), self.routes.clone(), &boot)?;
-        let lab = copy
-            .reviewed_fast_lab(actor, task, policy)?
-            .restore(trial.history(), trial.pin())
-            .map_err(Failure)?;
+        let basis = copy.reviewed_fast_lab(actor, task, policy)?;
+        let lab = if copy.head(task)?.state == "FAST_RUN" {
+            basis.resume_verified(trial.history(), trial.pin())
+        } else {
+            basis.restore(trial.history(), trial.pin())
+        }
+        .map_err(Failure)?;
         let last = lab.history().last().ok_or(CHANGED)?;
         ensure(
             lab.state() == State::Standard(1)

@@ -194,6 +194,43 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
         return Ok(());
     }
+    if let Some(mode @ ("offer" | "finish" | "confirmed")) = env::args().nth(1).as_deref() {
+        let mut trial = Shadow::with_policy(&engine, actor, &task, Policy::Both)?;
+        let rev = before["rev"].as_i64().ok_or("rev")?;
+        if mode == "confirmed" {
+            let lab = trial.lab();
+            assert_eq!(lab.state(), State::Delivered);
+            let source = gex_core::digest(&lab.history()[1]).map_err(|_| "invalid")?;
+            let bytes = gex_delivery::fast::package(lab, &source)?;
+            gex_delivery::fast::verify(lab, &source, &bytes)?;
+            println!("{}", gex_core::sha256(&bytes));
+            return Ok(());
+        }
+        if mode == "finish" {
+            assert_eq!(trial.lab().state(), State::F2Plan);
+            let dir = root.join("owner-journal");
+            gex_platform::directory(&dir, false)?;
+            for _ in 0..3 {
+                trial.step_once(&dir)?;
+            }
+            assert_eq!(trial.lab().state(), State::F2Confirmation);
+        } else {
+            assert_eq!(trial.lab().state(), State::F1Confirmation);
+            let mut fake = Shadow::with_policy(&engine, actor, &task, Policy::Both)?;
+            let head = fake.lab().pin().to_owned();
+            fake.simulate_confirmation(&head, "pretend")?;
+            assert!(fake.stage_owner(rev, gex_platform::local::now()?).is_err());
+        }
+        let hold = |v| trial.stage_owner(v, gex_platform::local::now()?);
+        assert_eq!(hold(rev - 1), Err("STALE"));
+        let status = hold(rev)?;
+        assert_eq!(hold(rev), Err("STALE"));
+        assert_eq!(status["fast_head"], trial.lab().pin());
+        assert_eq!(status["rev"], rev + 1);
+        assert!(status["packet"].is_null());
+        println!("{status}");
+        return Ok(());
+    }
     if env::args().nth(1).as_deref() == Some("hold") {
         let mut trial = Shadow::start(&engine, actor, &task)?;
         assert_eq!(trial.run()?, State::ScopeDecision);

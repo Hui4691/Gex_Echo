@@ -280,6 +280,47 @@ impl FastLab {
             packet,
         )
     }
+    /// Resume only machine steps. Owner events must already be in the
+    /// verified prefix, never supplied by a candidate or shadow transcript.
+    pub fn resume_verified(mut self, events: &[Value], expected: &str) -> Result<Self> {
+        let n = self.history.len();
+        if n < 2 || events.len() > 7 || !events.starts_with(&self.history) {
+            return Err("STALE");
+        }
+        for event in &events[n..] {
+            let pin = text(&event["previous"])?;
+            let body = &event["body"];
+            match self.state {
+                State::F2Plan => self.freeze_plan(pin, body)?,
+                State::F2 => self.freeze_draft(pin, body)?,
+                State::F2Review => self.submit(pin, body)?,
+                _ => return Err("STALE"),
+            }
+            if self.history.last() != Some(event) {
+                return Err("STALE");
+            }
+        }
+        if self.pin() != expected {
+            return Err("STALE");
+        }
+        Ok(self)
+    }
+
+    /// Only the host can validate the authenticated request and its notice.
+    pub fn confirm_bound(&mut self, key: &str) -> Result<()> {
+        let next = match self.state {
+            State::F1Confirmation => State::F2Plan,
+            State::F2Confirmation => State::Delivered,
+            _ => return Err("NO_CONFIRMATION"),
+        };
+        if key.len() != 64
+            || !key.bytes().all(|b| b.is_ascii_hexdigit())
+            || !self.owner_receipts.insert(key.to_owned())
+        {
+            return Err("STALE");
+        }
+        self.record(next, &json!({"owner_receipt":key}))
+    }
     /// Replay a saved shadow history against a fresh host projection.
     /// The expected head must come from the host, never from the history.
     pub fn restore(mut self, events: &[Value], expected: &str) -> Result<Self> {

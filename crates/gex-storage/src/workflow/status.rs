@@ -24,7 +24,7 @@ impl Workflow {
     // Never move the live head, reopen a job or manufacture an owner stop.
     pub(super) fn fast_basis_attempt(&self, task: &str) -> Checked<Attempt> {
         let head = self.head(task)?;
-        if head.gate == 1 && head.state == "HUMAN" {
+        if head.gate == 1 && (head.state == "HUMAN" || head.body.get("fast_path").is_some()) {
             return Ok(head);
         }
         ensure(
@@ -82,12 +82,14 @@ impl Workflow {
     ) -> Checked<FastLab> {
         self.access(actor, task)?;
         let st = self.status_inner(task)?;
+        let held = st.get("fast_head").is_some();
         let (_, standard, trial) = self.path(task)?.ok_or(Failure("STANDARD_REQUIRED"))?;
         ensure(
             !trial
-                && ((st["gate"] == 1
-                    && st["state"] == "HUMAN"
-                    && st["route_preview"]["route"]["track"] == "fast")
+                && ((held && inherit && policy == Policy::Both && st["gate"] == 1)
+                    || (st["gate"] == 1
+                        && st["state"] == "HUMAN"
+                        && st["route_preview"]["route"]["track"] == "fast")
                     || (st["gate"] == 2
                         && st["state"] == "WORK"
                         && standard != Reviews::Each
@@ -102,9 +104,11 @@ impl Workflow {
             None
         };
         let mut body = head.body;
+        let lane = body.as_object_mut().ok_or(CHANGED)?.remove("fast_path");
+        ensure(lane.is_some() == held, "BAD_CHAIN")?;
         let source = object(&self.db, &self.version(task)?)?;
         body["entries"] = source["entries"].clone();
-        if st["gate"] == 2 {
+        if held || st["gate"] == 2 {
             ensure(
                 source["require_all_gates"] != true
                     && source.get("family").is_none()
@@ -174,6 +178,9 @@ impl Workflow {
             FastLab::open(&body, policy, standard)
         }
         .map_err(Failure)?;
+        if let Some(path) = lane {
+            return self.fast_replay(task, generation, &path, lab);
+        }
         Ok(lab)
     }
 
@@ -334,6 +341,20 @@ impl Workflow {
                     text(&result["question"])?
                 ));
             }
+        }
+        if let Some(lane) = body.get("fast_path") {
+            ensure(
+                lane["state"] == a.state && a.gate == 1 && a.packet.is_none(),
+                "BAD_CHAIN",
+            )?;
+            result["fast_head"] = lane["head"].clone();
+            result["question"] = lane["message"].clone();
+            result["action"] = json!(match state {
+                "FAST_F1" | "FAST_F2" => "AWAIT_CHAT_REPLY",
+                "FAST_RUN" => "RUN_FAST",
+                "FAST_DONE" => "READ_FAST_DELIVERY",
+                _ => "CHECK_RUNTIME",
+            });
         }
         if matches!(state, "DEFERRED" | "CANCELLED")
             && let Some(packet) = a.packet

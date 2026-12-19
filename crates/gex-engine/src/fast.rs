@@ -66,6 +66,30 @@ impl<'a> Shadow<'a> {
     pub fn runs(&self) -> &[Value] {
         &self.runs
     }
+    /// Rebuild the proposed notice from verified responses without calling a client.
+    /// Simulated confirmations cannot be used as the source of a real notice.
+    pub fn stage_owner(&self, rev: i64, now: i64) -> Result<Value> {
+        self.current()?;
+        let mut checked = Self::with_policy(self.engine, self.actor, self.task, Policy::Both)?;
+        let count = match self.lab.state() {
+            State::F1Confirmation => 0,
+            State::F2Confirmation => 3,
+            _ => return Err("NOT_READY"),
+        };
+        if self.runs.len() != count || self.answers.len() != count {
+            return Err("MISSING_RECEIPT");
+        }
+        for (proof, raw) in self.runs.iter().zip(&self.answers) {
+            checked.advance(Some((proof, raw)))?;
+        }
+        if checked.lab.pin() != self.lab.pin() || checked.runs != self.runs {
+            return Err("STALE");
+        }
+        self.engine
+            .flow
+            .stage_fast(self.actor, self.task, rev, &checked.lab, &checked.runs, now)
+            .map_err(|e| e.code())
+    }
     fn current(&self) -> Result<()> {
         let source = self
             .engine

@@ -11,6 +11,20 @@ pub fn paused(s: &str) -> Option<&'static str> {
 }
 pub fn display(st: &Value, title: &str) -> Result<(String, &'static str)> {
     let state = text(&st["state"])?;
+    if let Some(label) = progress::fast_stage(state) {
+        return Ok((
+            format!(
+                "{label} · V{} | {}",
+                number(&st["generation"])?,
+                local::plain_title(title)?
+            ),
+            if state == "FAST_DONE" {
+                "done"
+            } else {
+                "review"
+            },
+        ));
+    }
     let label = match state {
         "WORK" if st["revisions"] != 0 || st["reason"] == "returned" => "退回修改",
         "WORK" => "工作中",
@@ -135,6 +149,19 @@ pub fn render(st: &Value) -> Result<String> {
     let v2 = st["workflow"] == "v2";
     let (_, column) = display(st, text(&st["title"])?)?;
     ensure(column != "doing", "NO_NOTICE")?;
+    if let Some(stage) = progress::fast_stage(state) {
+        let contents = text(&st["question"])?
+            .lines()
+            .map(clean)
+            .collect::<Vec<_>>()
+            .join("\n");
+        let message = format!(
+            "**{stage}**　V{} R{}\n\n{contents}",
+            st["generation"], st["rev"]
+        );
+        ensure(message.encode_utf16().count() <= 64000, "NOTICE_TOO_LONG")?;
+        return Ok(message);
+    }
     let title = match state {
         "HUMAN" => "待本人确认",
         "ARBITRATION" => "待本人裁决",
@@ -225,7 +252,7 @@ fn read(path: &Path) -> Result<Vec<u8>> {
     Ok(read_regular(path, 40 * 1024 * 1024, false)?)
 }
 pub fn attachments(st: &Value) -> Result<Vec<Attachment>> {
-    if st["state"] != "HUMAN" && st["state"] != "CLOSED" {
+    if st["state"] != "HUMAN" && st["state"] != "CLOSED" && st["state"] != "FAST_DONE" {
         return Ok(vec![]);
     }
     let root = Path::new(text(&st["folder"])?);
@@ -253,6 +280,20 @@ pub fn attachments(st: &Value) -> Result<Vec<Attachment>> {
             ),
         "STALE_PROGRESS",
     )?;
+    if st["state"] == "FAST_DONE" {
+        let path = root.join(format!("快速交付-V{}.zip", st["generation"]));
+        let bytes = read(&path)?;
+        let digest = sha256(&bytes);
+        ensure(
+            st["fast_archive"] == digest && body.ends_with(&format!("SHA-256 `{digest}`\n")),
+            "INVALID_ARCHIVE",
+        )?;
+        return Ok(vec![Attachment {
+            path,
+            digest,
+            len: bytes.len(),
+        }]);
+    }
     if st["state"] == "CLOSED" {
         let path = root.join(format!("四关交付-V{}.zip", st["generation"]));
         let bytes = read(&path)?;

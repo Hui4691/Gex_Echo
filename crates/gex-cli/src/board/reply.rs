@@ -93,6 +93,14 @@ fn command(
             .then(|| reply("reply", message))
             .flatten();
     }
+    if direct
+        && matches!(
+            (state, message),
+            ("FAST_F1", "确认范围") | ("FAST_F2", "确认交付")
+        )
+    {
+        return reply("reply", message);
+    }
     if !matches!(state, "NEEDS_INPUT" | "ARBITRATION" | "HUMAN") {
         return None;
     }

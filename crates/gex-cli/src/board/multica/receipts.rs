@@ -141,7 +141,11 @@ impl Multica {
             "NEEDS_INPUT" => "等待补充材料",
             _ => "处理暂停，请查看本卡最新通知",
         };
-        let message = format!("第{}关 · V{} · {title}", st["gate"], st["generation"]);
+        let message = if let Some(stage) = crate::progress::fast_stage(state) {
+            format!("{stage} · V{}", st["generation"])
+        } else {
+            format!("第{}关 · V{} · {title}", st["gate"], st["generation"])
+        };
         if !pending {
             if self.agent.is_some() && working(state) {
                 native::send(

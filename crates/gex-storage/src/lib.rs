@@ -168,6 +168,9 @@ fn verify_attempts(db: &Connection, routes: &str, scope: &str) -> Checked<u64> {
                 return Err(CHANGED);
             }
         }
+        if let Some(path) = body.get("fast_path") {
+            workflow::fast_owner::check_archive(db, &task, generation, path)?;
+        }
         let input = json!([SCOPE, task, generation, gate, retries, body]);
         if digest(&input).map_err(|_| CHANGED)? != row.get::<_, String>(5)? {
             return Err(CHANGED);

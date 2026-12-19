@@ -8,6 +8,7 @@ mod changes;
 mod channel;
 mod decisions;
 mod execution;
+pub(crate) mod fast_owner;
 mod fast_scope;
 pub mod history;
 mod invocation;

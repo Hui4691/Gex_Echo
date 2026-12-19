@@ -32,10 +32,9 @@ impl Workflow {
                     && source["require_all_gates"] != true,
                 "STANDARD_REQUIRED",
             )?;
-            let lab = self
-                .fast_projection_inner(actor, task, Policy::FinalOnly, true)?
-                .restore(trial.history(), trial.pin())
-                .map_err(Failure)?;
+            let policy=if active.state=="FAST_RUN"{Policy::Both}else{Policy::FinalOnly};
+            let lab = self.fast_projection_inner(actor,task,policy,true)?
+                .resume_verified(trial.history(),trial.pin()).map_err(Failure)?;
             let notice = lab.scope_notice().map_err(Failure)?;
             let audit = store(&self.db, &json!(lab.history()))?;
             source["fast_restart_history"] = json!(audit);
