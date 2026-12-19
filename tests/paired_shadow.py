@@ -268,6 +268,23 @@ def exercise(board, export=False, joint=False, two_stops=False, escalate=None, s
             assert snapshot() == initial and json.loads(local("status")) == stop
             assert all(not s.errors for s in servers.values())
             print("PASS export missing second rule stops before W", flush=True)
+            for flag, detail, state, reason in [
+                ("sensitive", "shared widget affects tenants", "Standard(1)", "NON_LOCAL_IMPACT"),
+                ("missing_evidence", "missing prior version", "Standard(1)", "NO_EVIDENCE"),
+                ("scope_changed", "new group needs approval", "ScopeDecision", None),
+            ]:
+                offsets.update(worker=len(worker), reviewer=len(reviewer))
+                reviewer.append({"stop": flag, "reason": detail})
+                pos = len(phases)
+                early = json.loads(invoke(binary))
+                assert early["state"] == state and early["events"] == 3, early
+                assert early["escalation"] == reason
+                assert phases[pos:] == ["R1"] == [r["phase"] for r in early["runs"]]
+                assert len(servers["worker"].calls) == offsets["worker"]
+                assert len(servers["reviewer"].calls) == offsets["reviewer"] + 1
+                assert all(not s.errors for s in servers.values())
+                assert snapshot() == initial and json.loads(local("status")) == stop
+                print("PASS planning veto before W", flag, flush=True)
             for changes, state, reason in [
                 ({"impact": "cross_tenant"}, "Standard(1)", "NON_LOCAL_IMPACT"),
                 ({"evidence": []}, "Standard(1)", "NO_EVIDENCE"),

@@ -610,3 +610,46 @@ fn mixed_items_must_be_distinct_request_spans() {
     task["R2"]["risk"] = json!({"count":4,"track":"sensitive"});
     assert_eq!(shadow(&task, Policy::Legacy)["route"]["track"], "standard");
 }
+
+#[test]
+fn planning_veto_blocks_draft_and_survives_restore() {
+    for policy in [Policy::FinalOnly, Policy::Both] {
+        for (stop, expected) in [
+            ("sensitive", State::Standard(1)),
+            ("missing_evidence", State::Standard(1)),
+            ("scope_changed", State::ScopeDecision),
+        ] {
+            let open = || FastLab::open(&local(), policy, Reviews::Final).unwrap();
+            let mut f = open();
+            pass(&mut f, true);
+            if policy == Policy::Both {
+                f.owner(&f.version.clone(), "range").unwrap();
+            }
+            let pin = f.version.clone();
+            let veto = json!({"stop":stop,"reason":"unverified shared view"});
+            for invalid in [
+                json!({"stop":"other","reason":"x"}),
+                json!({"stop":stop,"reason":" "}),
+                json!({"stop":stop,"reason":"x","plan":[]}),
+            ] {
+                assert!(f.freeze_plan(&pin, &invalid).is_err());
+                assert_eq!(f.pin(), pin);
+            }
+            assert_eq!(f.freeze_plan("old", &veto), Err("STALE"));
+            f.freeze_plan(&pin, &veto).unwrap();
+            assert_eq!(f.state(), expected);
+            assert_eq!(f.history().last().unwrap()["body"], veto);
+            assert!(
+                f.freeze_draft(&f.version.clone(), &packet(false)["draft"])
+                    .is_err()
+            );
+            if expected == State::ScopeDecision {
+                f.owner(&f.version.clone(), "scope").unwrap();
+            }
+            assert_eq!(f.state(), State::Standard(1));
+            let restored = open().restore(f.history(), f.pin()).unwrap();
+            assert_eq!(restored.state(), f.state());
+            assert_eq!(restored.standard(), f.standard());
+        }
+    }
+}

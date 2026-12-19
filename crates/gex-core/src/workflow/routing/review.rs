@@ -75,6 +75,18 @@ impl FastLab {
             return Err("STALE");
         }
         let basis = self.planning_basis()?;
+        // A planning veto is a complete, exclusive response. Never accept
+        // an incomplete plan as a veto or forward a veto to the writer.
+        if plan.is_object() {
+            crate::checks::exact(plan, &["stop", "reason"])?;
+            text(&plan["reason"])?;
+            return match text(&plan["stop"])? {
+                "sensitive" => self.escalate(plan, "NON_LOCAL_IMPACT"),
+                "missing_evidence" => self.escalate(plan, "NO_EVIDENCE"),
+                "scope_changed" => self.record(State::ScopeDecision, plan),
+                _ => Err("PLAN"),
+            };
+        }
         let mut entries = basis["entries"].clone();
         for source in basis["scope"]["evidence"].as_array().ok_or("NO_EVIDENCE")? {
             entries[ident(source)?] = Value::Null;
