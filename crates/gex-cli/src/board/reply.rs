@@ -196,6 +196,23 @@ pub fn pick(
             };
             body = s.trim();
         }
+        if direct
+            && body.starts_with("确认分单 ")
+            && let Some((key, offer)) = mc.split_offer(st)
+            && body == format!("确认分单 {}", &key[..12])
+            && root["content"]
+                .as_str()
+                .is_some_and(|s| s.ends_with(&offer))
+        {
+            found.push((
+                at,
+                Decision {
+                    command: "split",
+                    message: body.to_owned(),
+                },
+            ));
+            continue;
+        }
         if let Some(d) = command(body, state, direct, st, refresh) {
             if d.message == "更新材料" {
                 return Ok(Some(d));

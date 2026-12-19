@@ -1,5 +1,6 @@
 use super::*;
 mod receipts;
+mod split;
 
 pub struct Multica {
     pub workspace: String,
@@ -135,6 +136,7 @@ impl Multica {
             row["project_id"] == self.id || (self.agent.is_some() && row["project_id"].is_null()),
             "所属项目与绑定的私有项目不符。",
         )?;
+        self.origin(row)?;
         let assign = match &self.agent {
             Some(agent) => row["assignee_type"] == "agent" && row["assignee_id"] == *agent,
             None => {
@@ -143,6 +145,9 @@ impl Multica {
             }
         };
         ensure(assign, "任务负责人不匹配，请指派给绑定的负责人。")?;
+        Ok(())
+    }
+    fn origin(&self, row: &Value) -> Result<()> {
         let requester = &row["requester_id"];
         match row["creator_type"].as_str() {
             Some("member") => {

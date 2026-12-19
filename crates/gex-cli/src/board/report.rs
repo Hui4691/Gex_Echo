@@ -48,7 +48,7 @@ pub fn display(st: &Value, title: &str) -> Result<(String, &'static str)> {
         column,
     ))
 }
-fn clean(raw: &str) -> String {
+pub(super) fn clean(raw: &str) -> String {
     static LINK: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?i)(?:https?|ftp)://[^\s，。；、]+").unwrap());
     let plain = raw

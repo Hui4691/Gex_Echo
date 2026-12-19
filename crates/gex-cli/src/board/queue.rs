@@ -236,13 +236,21 @@ impl Board {
         self.flow
             .require_notice(cid, task, rev)
             .map_err(|e| e.code())?;
-        let Decision { command, message } = decision;
+        let Decision {
+            command,
+            mut message,
+        } = decision;
+        if command != "split"
+            && let Driver::Multica(m) = d
+        {
+            m.check_pending_split(st)?;
+        }
         if st["state"] == "HUMAN" {
             let mut verify = current;
             progress::present(&self.project, &self.flow, &mut verify)?;
             if let Driver::Multica(_) = d
                 && st["workflow"] == "v2"
-                && command == "reply"
+                && matches!(command, "reply" | "split")
             {
                 let title = text(&st["title"])?;
                 let material = self.material(c, title)?;
@@ -259,6 +267,11 @@ impl Board {
                     return Ok(());
                 }
                 ensure(message != "更新材料", "SOURCE_UNCHANGED")?;
+                if command == "split"
+                    && let Driver::Multica(m) = d
+                {
+                    message = m.split(self, st, c, &message)?;
+                }
             }
         }
         if command == "retry" {

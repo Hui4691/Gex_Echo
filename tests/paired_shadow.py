@@ -34,7 +34,7 @@ def inspect_shadow(role, index, payload):
     assert "GOAL_SENTINEL" in repr(ctx["scope"]["goal"])
 
 
-def exercise(board, export=False, joint=False, two_stops=False, escalate=None, strict=False, intake=None, queue=False):
+def exercise(board, export=False, joint=False, two_stops=False, escalate=None, strict=False, intake=None, queue=False, native=False):
     with ExitStack() as stack:
         def snapshot():
             with closing(sqlite3.connect((root / "shadow.sqlite").as_uri()+"?mode=ro", uri=True)) as conn:
@@ -83,8 +83,15 @@ def exercise(board, export=False, joint=False, two_stops=False, escalate=None, s
                 w.config["require_all_gates"] = True
             w.state["card"]["description"] = need
             w.save()
+            if native:
+                from paired_split import native_intake
+                proc = native_intake(w, stack)
             w.cli()
             stop = w.wait()
+            if native:
+                out, err = proc.communicate(timeout=10)
+                assert proc.returncode==0 and not err and json.loads(out.splitlines()[-1])["subtype"]=="success"
+                assert w.state["comments"][-1]["author_type"]=="agent"
             sent = dict(w.state["sent"])
             db = w.cfg.with_name("board.sqlite")
         else:
@@ -122,6 +129,8 @@ def exercise(board, export=False, joint=False, two_stops=False, escalate=None, s
                     assert suggestion["split_after"] == "approved_G1" and "items" not in suggestion
             if board:
                 assert w.cli() == stop and w.state["sent"] == sent
+                from paired_split import verify_board_split
+                verify_board_split(w, stop, intake, items)
             else:
                 assert json.loads(local("status")) == stop
             with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as src:
@@ -333,6 +342,7 @@ def locked_rounds():
 if __name__ == "__main__":
     from paired_intake import grouped_rounds
     grouped_rounds()
+    exercise(True, intake="separate", native=True)
     exercise(False, intake="separate", queue=True)
     locked_rounds()
     exercise(False, joint=True)

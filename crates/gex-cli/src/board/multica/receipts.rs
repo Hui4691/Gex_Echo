@@ -68,7 +68,14 @@ impl Multica {
     pub fn publish(&self, st: &Value) -> Result<(String, String)> {
         self.check()?;
         let cid = text(&st["card"])?;
-        let content = report::render(st)?;
+        let mut content = report::render(st)?;
+        if let Some((_, offer)) = self.split_offer(st)
+            && array(&self.card(cid)?["attachments"])?.is_empty()
+            && content.encode_utf16().count() + offer.encode_utf16().count() + 2 <= 64000
+        {
+            content.push_str("\n\n");
+            content.push_str(&offer);
+        }
         let paths = report::attachments(st)?;
         let current = self.card(cid)?;
         let issue = uuid(&current["issue_id"])?;
