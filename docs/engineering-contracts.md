@@ -576,3 +576,9 @@ An interrupted client without a committed receipt remains unpriced.
 兼容核对先检查历史文件哈希，再在临时目录适配模拟协议。39 个原始用例、54 个离线用例、5 个运行时合同及 41 个入口和引擎用例逐组计数，另加两个 Pi 专项。自动分流还需要项目显式选择确认策略。
 
 G3 对照保留旧用例要求的三次无效点击证据和仲裁。仅调试构建的 preflight-control 用于第 13 节无自查对照，只有 test_dead_control_returns_to_worker 选择该文件。正式构建始终执行工作端自查，R2 复验保持独立。另用 paired_dead.py 给普通构建同一失效按钮，要求一次自修后阻断，R1、R2 均不消耗请求。对照结束后恢复默认构建。
+
+### 旧验收任务重开与候选包核查
+
+仅当当前待验收的 G3 原型因 PREVIEW_UNAVAILABLE 暂停时，迁移可清除此预览暂停并回到新 R1。新 R2 仍需重新取证。身份不符与证据失效不得按预览故障恢复。用 GEX_LEGACY_FIXTURE 指向离线 v0.0.9 程序、GEX_TEST_BINARY 指向候选程序，运行 bash scripts/check-paired migration，在临时目录生成归档、G2 待签认、G3 中断三类合成单。旧程序仅生成测试数据。
+
+本地 Linux 候选包启用 fast-trial 编译特性。解包后用同一二进制执行 auto-package 的双入口回归。项目未显式选择快速通道时沿用标准流程。

@@ -156,7 +156,13 @@ impl Workflow {
             .find(|a| !matches!(a.state.as_str(), "APPROVED" | "TRIAL_APPROVED"))
             .ok_or(CHANGED)?;
         let draft = text(&old.body["W"]["candidate"])?;
-        object(&self.db, draft)?;
+        let candidate = object(&self.db, draft)?;
+        // Only restart a missing browser capture for this exact pending prototype.
+        // The next reviewer must plan again and obtain a new capture before R2.
+        let resume_preview = old.gate == 3
+            && old.state == "REVIEW"
+            && old.generation == head.generation
+            && candidate["files"].get("prototype.html").is_some();
         let trace = text(&old.body["W"]["evidence"])?;
         ensure(
             hash(&object(&self.db, trace)?)? == old.body["proof_W"]["trace"]
@@ -180,8 +186,9 @@ impl Workflow {
             params![task, old.gate],
         )?;
         self.db.execute(
-            "UPDATE task SET paused=NULL WHERE id=? AND paused='BLOCKED_RUNTIME'",
-            [task],
+            "UPDATE task SET paused=NULL WHERE id=? AND
+                (paused='BLOCKED_RUNTIME' OR (paused='PREVIEW_UNAVAILABLE' AND ?))",
+            params![task, resume_preview],
         )?;
         // Invalidate the channel's active acknowledgement in the same transaction
         // as the old generation. Keep mc_notice and signed history for audit.

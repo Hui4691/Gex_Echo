@@ -9,7 +9,7 @@ root=$(mktemp -d /tmp/gex-linux.XXXXXXXX)
 trap 'rm -rf -- "$root"' EXIT
 target=$(realpath -m "${CARGO_TARGET_DIR:-target}")
 export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=/builder"$'\037'"--remap-path-prefix=$PWD=/build"
-cargo build --locked --release -p gex-cli --features pi-runtime --bin gex-rs --example package
+cargo build --locked --release -p gex-cli --features fast-trial --bin gex-rs --example package
 git rev-parse HEAD
 "$target/release/examples/package" "$root/dist"
 (
@@ -24,7 +24,8 @@ cmp "$target/release/gex-rs" "$GEX_TEST_BINARY"
 "$GEX_TEST_BINARY" --version
 python3 -B tests/paired_retirement.py "$GEX_TEST_BINARY"
 cargo test --release --locked -p gex-platform
-cargo test --release --locked -p gex-cli --features pi-runtime --test portable
+cargo test --release --locked -p gex-cli --features fast-trial --test portable
 python3 -B tests/paired_cli.py "$GEX_TEST_BINARY" 4
 python3 -B tests/paired_handoff.py "$GEX_TEST_BINARY"
 python3 -B tests/paired_preflight.py "$GEX_TEST_BINARY"
+bash scripts/check-paired auto-package

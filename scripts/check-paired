@@ -4,8 +4,8 @@ set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."
 case "${1:-all}" in
-  all|parity|entry|runtime|shadow|family|auto) ;;
-  *) echo "usage: scripts/check-paired [all|parity|entry|runtime|shadow|family|auto]" >&2; exit 2 ;;
+  all|parity|entry|runtime|shadow|family|auto|auto-package|migration) ;;
+  *) echo "usage: scripts/check-paired [all|parity|entry|runtime|shadow|family|auto|auto-package|migration]" >&2; exit 2 ;;
 esac
 reference=265b203f127bea1f3a8664653b14e83d1b6163ea
 archive=$(mktemp -d /tmp/gex-paired.XXXXXXXX)
@@ -30,6 +30,27 @@ ln -s "$(python -c 'import sys; print(sys.prefix)')" "$archive/py"
 python="$archive/py/bin/python"
 "$python" -c 'assert __debug__'
 target=$(realpath -m "${CARGO_TARGET_DIR:-target}")
+# Use the unpacked candidate or an explicitly supplied legacy fixture binary.
+# Never rebuild a debug executable in place of the binary under inspection.
+if [[ ${1:-all} == auto-package || ${1:-all} == migration ]]; then
+  mkdir -p "$archive/debug"
+  candidate=$(realpath "${GEX_TEST_BINARY:?provide candidate binary}")
+  export CARGO_TARGET_DIR="$archive" PYTHONPATH="$archive:$archive/tests"
+  if [[ $1 == migration ]]; then
+    old=$(realpath "${GEX_LEGACY_FIXTURE:?provide offline v0.0.9 binary}")
+    [[ ! "$candidate" -ef "$old" ]]
+    cp "$old" "$archive/debug/gex-rs"
+    for case_name in closed g2 g3; do
+      env -i PATH=/usr/bin:/bin HOME="$archive" LANG=C.UTF-8 CARGO_TARGET_DIR="$archive" PYTHONPATH="$PYTHONPATH" \
+        "$python" -B tests/paired_migration.py "$candidate" "$case_name"
+    done
+  else
+    cp "$candidate" "$archive/debug/gex-rs"
+    git ls-files -z -- skills | tar --null -T - -cf - | tar -xf - -C "$archive"
+    "$python" -B tests/paired_auto.py
+  fi
+  exit 0
+fi
 features=pi-runtime
 if [[ ${1:-all} == auto ]]; then features=fast-trial; fi
 cargo build --locked --workspace --features "$features" --bin gex-rs --example client --example fast_shadow
