@@ -39,7 +39,7 @@ fn exact_rule_quote_is_pinned_and_does_not_change_the_old_plan() {
             assert!(linked.get("bind_checks").is_none());
         }
         assert!(linked.get("bind_scenarios").is_none());
-        input["source"]["product_version"] = json!(review_version());
+        input["source"]["product_version"] = json!(assurance::scenario_version());
         let (latest, _) = project(&input).unwrap();
         if gate == 4 {
             assert_eq!(latest["bind_checks"], true);
@@ -58,5 +58,36 @@ fn exact_rule_quote_is_pinned_and_does_not_change_the_old_plan() {
         }
         input["source"]["product_version"] = json!("stale");
         assert_eq!(project(&input).unwrap_err(), "STALE_BINDING");
+    }
+}
+
+#[test]
+fn review_outcomes_are_scoped_and_keep_frozen_tasks_intact() {
+    let rule = json!({"id":"B1","source":"row1","behavior":"first only","test":"overlap"});
+    let mut prior = vec![];
+    for gate in 1..=4 {
+        for phase in ["R1", "R2", "W"] {
+            let mut input = json!({"gate":gate,"phase":phase,"source":{"workflow":"v2","product_version":assurance::scenario_version(),"entries":{"row1":"booking"}},"prior":prior,"approved":vec![true;gate-1]});
+            let (old, _) = project(&input).unwrap();
+            input["source"]["product_version"] = json!(review_version());
+            let (new, _) = project(&input).unwrap();
+            let body = text(&new["contract"]).unwrap();
+            assert_eq!(
+                body.contains(assurance::OUTCOMES),
+                phase != "W" && gate <= 3
+            );
+            assert_eq!(
+                body.contains(assurance::PROTOTYPE),
+                phase != "W" && gate == 3
+            );
+            let original = body
+                .replace(assurance::OUTCOMES, "")
+                .replace(assurance::PROTOTYPE, "");
+            assert_eq!(old["contract"], original);
+            if phase == "R1" {
+                assert!(new.get("candidate").is_none());
+            }
+        }
+        prior.push(json!({"files":{"scope.md":"goal"},"rules":[rule]}));
     }
 }

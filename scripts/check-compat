@@ -73,6 +73,10 @@ expected += """        source["product_version"] = sha256(source["product_versio
 expected += """        source["product_version"] = sha256(source["product_version"].encode() +
             bytes([10]) + (roles / "review-scenarios.txt").read_bytes()).hexdigest()
 """
+expected += """        source["product_version"] = sha256(bytes([10]).join([
+            source["product_version"].encode(),
+            *((roles / f"review-{k}.txt").read_bytes() for k in ("outcomes","prototype"))])).hexdigest()
+"""
 path.write_text(text.replace(key, expected + key))
 PY
 python -B scripts/export-contracts --check

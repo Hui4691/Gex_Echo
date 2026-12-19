@@ -60,7 +60,14 @@ pub(super) const PLAN_LINK: &str = concat!(
 pub(super) const SCENARIO_LINK: &str =
     include_str!("../../../gex_echo/skills/review-scenarios.txt");
 
+pub(super) const OUTCOMES: &str = include_str!("../../../gex_echo/skills/review-outcomes.txt");
+pub(super) const PROTOTYPE: &str = include_str!("../../../gex_echo/skills/review-prototype.txt");
+
 pub fn version() -> String {
+    sha256(format!("{}\n{OUTCOMES}\n{PROTOTYPE}", scenario_version()).as_bytes())
+}
+
+pub(super) fn scenario_version() -> String {
     sha256(format!("{}\n{}", linked_version(), SCENARIO_LINK).as_bytes())
 }
 

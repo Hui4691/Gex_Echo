@@ -62,7 +62,8 @@ pub(super) fn project(inputs: &Value) -> Result<(Value, String)> {
         .map(|item| catalog.read(text(&item["id"])?, text(&item["version"])?))
         .collect::<Result<Vec<_>>>()?;
     let enhanced = source.get("product_version").is_some();
-    let scenario_link = source["product_version"] == review_version();
+    let outcomes = source["product_version"] == review_version();
+    let scenario_link = outcomes || source["product_version"] == assurance::scenario_version();
     let linked = scenario_link || source["product_version"] == assurance::linked_version();
     let exact_quote = linked || source["product_version"] == assurance::quote_version();
     let assured = exact_quote || source["product_version"] == assurance::previous_version();
@@ -256,6 +257,12 @@ pub(super) fn project(inputs: &Value) -> Result<(Value, String)> {
             _ => return Err("INVALID_SCOPE"),
         };
         contract.push_str(phase_note);
+        if outcomes && gate <= 3 && matches!(phase, "R1" | "R2") {
+            contract.push_str(assurance::OUTCOMES);
+            if gate == 3 {
+                contract.push_str(assurance::PROTOTYPE);
+            }
+        }
         if linked && gate > 1 && phase == "R2" {
             ctx["bind_checks"] = json!(true);
             contract.push_str(assurance::PLAN_LINK);
