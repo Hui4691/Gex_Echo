@@ -159,7 +159,9 @@ impl Workflow {
         object(&self.db, draft)?;
         let trace = text(&old.body["W"]["evidence"])?;
         ensure(
-            hash(&object(&self.db, trace)?)? == old.body["proof_W"]["trace"],
+            hash(&object(&self.db, trace)?)? == old.body["proof_W"]["trace"]
+                && (self.scope.starts_with("offline/")
+                    || object(&self.db, trace)?["fixture_only"] != true),
             "STALE_BINDING",
         )?;
         if old.gate == 3 {

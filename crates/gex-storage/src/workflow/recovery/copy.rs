@@ -60,6 +60,17 @@ fn install(db: &Connection, expected: &str) -> Checked<()> {
 }
 
 impl Workflow {
+    pub(crate) fn restore_manifest(db: &Connection, scope: &str) -> Checked<()> {
+        db.execute_batch("PRAGMA trusted_schema=OFF;")?;
+        if db.table_exists(Some("main"), "review_origin")? {
+            let map = std::env::var("GEX_REVIEW_MANIFESTS")
+                .map_err(|_| Failure("CHECKPOINT_MISMATCH"))?;
+            let pins: BTreeMap<String, String> =
+                serde_json::from_str(&map).map_err(|_| Failure("CHECKPOINT_MISMATCH"))?;
+            install(db, pins.get(scope).ok_or(Failure("CHECKPOINT_MISMATCH"))?)?;
+        }
+        Ok(())
+    }
     pub fn inspect_migrated(path: &std::path::Path, expected: &str) -> Checked<Value> {
         use rusqlite::OpenFlags;
         let db = Connection::open_with_flags(

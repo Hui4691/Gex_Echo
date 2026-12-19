@@ -90,6 +90,13 @@ def adapt():
             file.write_text(file.read_text().replace('key=str(request["gate"])',STUB+'\nkey=str(request["gate"])'))""",
         '        self.fx.simulation="evaluation"',
     )
+    # Preserve the original three independent browser failures and all
+    # assertions on that lane. Also run the identical defect with preflight.
+    change(engine, '[RUST,"--project",self.root,*map(str,args)]',
+           '[self.binary,"--project",self.root,*map(str,args)]')
+    change(engine, '        self.search_path=str(self.bin)',
+           '''        self.search_path=str(self.bin)
+        self.binary = RUST.with_name("no-preflight") if self._testMethodName == "test_dead_control_returns_to_worker" else RUST''')
     change(routes, '("codex", "claude-code")', '("codex", "pi")')
     change(
         routes,

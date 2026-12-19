@@ -38,6 +38,11 @@ mkdir -p "$archive/debug/examples"
 cp "$target/debug/gex-rs" "$archive/debug/"
 cp "$target/debug/examples/client" "$archive/debug/examples/"
 cp "$target/debug/examples/fast_shadow" "$archive/debug/examples/"
+if [[ ${1:-all} == all || ${1:-all} == parity ]]; then
+  cargo build --locked -p gex-cli --bin gex-rs --features gex-storage/preflight-control
+  cp "$target/debug/gex-rs" "$archive/debug/no-preflight"
+  cargo build --locked -p gex-cli --bin gex-rs --features "$features"
+fi
 export CARGO_TARGET_DIR="$archive" PYTHONPATH="$archive:$archive/tests"
 if [[ ${1:-all} == auto ]]; then
   git ls-files -z -- skills | tar --null -T - -cf - | tar -xf - -C "$archive"
@@ -70,10 +75,12 @@ if [[ ${1:-all} != entry ]]; then
   touch "$archive/scratch-only"
   git ls-files -z -- gex_echo mcp skills standards templates core | tar --null -T - -cf - | tar -xf - -C "$archive"
   "$python" -B tests/upgrade_review_fixture.py "$archive"
+  dead="$PWD/tests/paired_dead.py"
   mapping="$PWD/tests/paired_mapping.py"
   export PYTHONPATH="$archive:$archive/tests:$PWD/tests"
   counts="$PWD/scripts/check-test-count"
   cd "$archive"
   "$python" -B "$mapping"
+  PM_VERIFY_BROWSER=1 "$python" -B "$dead"
   PM_VERIFY_BROWSER=1 bash "$counts" 21 "$python" -B -m unittest -v test_rust_engine test_rust_learning test_rust_evaluation
 fi

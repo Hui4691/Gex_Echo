@@ -219,6 +219,9 @@ impl Workflow {
         if phase == "W"
             && context["gate"] == 3
             && context["workflow"] == "v2"
+            // Evaluation control for the preflight ablation. Release builds
+            // always run the worker check. Independent R2 replay is unchanged.
+            && !cfg!(all(debug_assertions, feature="preflight-control"))
             && self.routes["transport"] == "paired-v1"
         {
             manifest["draft_preview"] = json!(preview_version);

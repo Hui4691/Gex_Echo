@@ -239,6 +239,34 @@ impl Workflow {
     }
 }
 
+fn project_meter(call: &mut Value, run: &Value) {
+    for field in ["requested_model", "declared_family", "provider_verified"] {
+        call[field] = run[field].clone();
+    }
+    for field in [
+        "requests",
+        "tools",
+        "model",
+        "reasoning_effort",
+        "action",
+        "input_tokens",
+        "uncached_input_tokens",
+        "cache_read_tokens",
+        "cache_write_tokens",
+        "output_tokens",
+        "reasoning_tokens",
+        "cost_usd",
+        "images",
+        "image_bytes",
+        "prompt_bytes",
+    ] {
+        call[field] = run["meter"][field].clone();
+    }
+    call["snapshot_reads"] = json!(run["tools"].as_array().map_or(0, |events| {
+        events.iter().filter(|e| e["tool"] != "submit_gate").count()
+    }));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -360,32 +388,4 @@ mod tests {
             "PI_RECEIPT"
         );
     }
-}
-
-fn project_meter(call: &mut Value, run: &Value) {
-    for field in ["requested_model", "declared_family", "provider_verified"] {
-        call[field] = run[field].clone();
-    }
-    for field in [
-        "requests",
-        "tools",
-        "model",
-        "reasoning_effort",
-        "action",
-        "input_tokens",
-        "uncached_input_tokens",
-        "cache_read_tokens",
-        "cache_write_tokens",
-        "output_tokens",
-        "reasoning_tokens",
-        "cost_usd",
-        "images",
-        "image_bytes",
-        "prompt_bytes",
-    ] {
-        call[field] = run["meter"][field].clone();
-    }
-    call["snapshot_reads"] = json!(run["tools"].as_array().map_or(0, |events| {
-        events.iter().filter(|e| e["tool"] != "submit_gate").count()
-    }));
 }

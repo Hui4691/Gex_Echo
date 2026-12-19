@@ -8,6 +8,7 @@ publish = false
 [features]
 default = ["pi-runtime"]
 pi-runtime = []
+preflight-control = []
 
 [dependencies]
 gex-core.workspace = true

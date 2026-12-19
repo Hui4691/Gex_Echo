@@ -22,6 +22,9 @@ python -c 'assert __debug__'
 # when another feature set is built in the same target afterwards.
 cp "$CARGO_TARGET_DIR/debug/gex-rs" "$tmp/debug/"
 cp "$CARGO_TARGET_DIR/debug/examples/"{client,compat,disclose,evidence,workflow} "$tmp/debug/examples/"
+cargo build --locked -p gex-cli --bin gex-rs --features gex-storage/preflight-control
+cp "$CARGO_TARGET_DIR/debug/gex-rs" "$tmp/debug/no-preflight"
+cargo build --locked -p gex-cli --bin gex-rs
 export CARGO_TARGET_DIR="$tmp"
 git archive "$reference" -- gex_echo mcp scripts/export-contracts scripts/gex tests | tar -x -C "$scratch"
 (cd "$scratch"
@@ -84,5 +87,6 @@ python -B -c 'import sys; assert sys.flags.optimize == 0'
 bash "$counts" 7 python -B "$suite/paired_runtime.py"
 touch scratch-only
 python -B "$suite/paired_mapping.py" --entries
+PM_VERIFY_BROWSER=1 python -B "$suite/paired_dead.py"
 bash "$counts" 41 python -B -m unittest -v test_rust_engine test_rust_learning \
     test_rust_evaluation test_rust_board test_rust_local test_rust_task_mcp

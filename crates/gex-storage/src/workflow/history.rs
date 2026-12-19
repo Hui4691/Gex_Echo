@@ -15,7 +15,8 @@ pub fn history(path: &Path, scope: &str, query: History<'_>) -> Checked<Value> {
         path,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
     )?;
-    db.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA query_only=ON")?;
+    Workflow::restore_manifest(&db, scope)?;
+    db.execute_batch("PRAGMA query_only=ON")?;
     let tx = db.transaction()?;
     ensure(
         tx.query_row(

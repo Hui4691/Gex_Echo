@@ -124,7 +124,11 @@ impl Workflow {
             None
         };
         let mut body = head.body;
-        let lane = body.as_object_mut().ok_or(CHANGED)?.remove("fast_path");
+        // Rebuild the original G1 basis before replay. F2 accounting is
+        // sealed with the outcome, never part of the prior scope decision.
+        let fields = body.as_object_mut().ok_or(CHANGED)?;
+        fields.remove("fast_meter");
+        let lane = fields.remove("fast_path");
         ensure(lane.is_some() == held, "BAD_CHAIN")?;
         let source = object(&self.db, &self.version(task)?)?;
         body["entries"] = source["entries"].clone();
