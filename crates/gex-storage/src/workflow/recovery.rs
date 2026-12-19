@@ -2,6 +2,7 @@
 //! approved seals remain untouched. A new generation invalidates pending replies.
 use super::*;
 mod checkpoint;
+mod restart;
 const RETIRED: &str = "CREATE TEMP TABLE retired_review(task TEXT NOT NULL,gen INTEGER NOT NULL,seal TEXT NOT NULL,old_route TEXT NOT NULL,new_route TEXT NOT NULL,PRIMARY KEY(task,gen))";
 impl Workflow {
     pub fn recovery_lab(&self) -> Checked<Self> {

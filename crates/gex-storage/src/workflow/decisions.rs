@@ -135,11 +135,11 @@ impl Workflow {
         for a in self.chain(task)? {
             let body = &a.body;
             let candidate = object(&self.db, text(&body["W"]["candidate"])?)?;
-            if let Some(prior) = body.get("reused_from") {
-                let old:String=self.db.query_row("SELECT body FROM attempt WHERE task=? AND gen=? AND gate=? AND packet IS NOT NULL",
-                    params![task,prior.as_i64().ok_or(CHANGED)?,a.gate],|r|r.get(0))?;
-                ensure(parse(&old)?["W"] == body["W"], "CHANGED")?;
-            }
+            let signed_reuse = if let Some(prior) = body.get("reused_from") {
+                self.verify_reuse(task, &a, prior.as_i64().ok_or(CHANGED)?)?
+            } else {
+                false
+            };
             for phase in ["W", "R1", "R2"] {
                 let trace = object(&self.db, text(&body[phase]["evidence"])?)?;
                 ensure(
@@ -149,9 +149,7 @@ impl Workflow {
                 let key = text(&trace["source"])?;
                 object(&self.db, key)?;
                 ensure(
-                    key == version
-                        || a.gate < head.gate
-                        || (phase == "W" && body.get("reused_from").is_some()),
+                    key == version || a.gate < head.gate || (phase == "W" && signed_reuse),
                     "CHANGED",
                 )?;
             }

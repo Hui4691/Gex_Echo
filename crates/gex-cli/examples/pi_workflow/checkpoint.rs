@@ -181,6 +181,30 @@ pub fn resume(
     assert_eq!(flow.status("local", task)?, status);
     if label == "reviewed" {
         assert_eq!(status["state"], "HUMAN");
+        let owner = Reply {
+            generation: generation + 1,
+            rev: status["rev"].as_i64().ok_or("REV")?,
+            request_id: "new-review",
+            ..stale
+        };
+        let advanced = flow.reply(&owner, now()?)?;
+        assert_eq!(advanced["gate"], gate + 1);
+        assert_eq!(advanced["state"], "WORK");
+        assert_eq!(flow.reply(&owner, now()?)?, advanced);
+        assert_eq!(flow.status("local", task)?, advanced);
+        assert_eq!(
+            flow.reply(
+                &Reply {
+                    request_id: "late",
+                    ..owner
+                },
+                now()?
+            )
+            .unwrap_err()
+            .code(),
+            "STALE"
+        );
+        println!("fresh owner accepted once G{gate}");
         println!("cutover G{gate} verified after disk restart");
         return Ok(());
     }

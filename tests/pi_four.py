@@ -161,6 +161,8 @@ def run(root, requests, recovery=False, legacy=None, scoped=False, disk=False, f
         return
     if legacy:
         assert p.returncode==0 and not (root / "bin/claude.called").exists()
+        if disk and legacy in (2, 3):
+            assert f"fresh owner accepted once G{legacy}" in p.stdout
         if batch:
             assert (root/"responses/legacy-demo").read_text()=="18"
             assert (root/"responses/codex").read_text()=="9"
