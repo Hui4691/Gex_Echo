@@ -34,6 +34,30 @@ fn split(r: &Value) -> Option<BTreeSet<&str>> {
         .collect::<Option<BTreeSet<_>>>()?;
     (unique.len() == ids.len() && unique.len() > 1).then_some(unique)
 }
+// Compare independent quotes, then derive their order from the original request.
+// An attachment, an ambiguous occurrence or overlapping spans cannot establish
+// two separate owner requests.
+fn separate_items(body: &Value) -> Option<Vec<&str>> {
+    let requested = split(&body["W"]["risk"])?;
+    if requested != split(&body["R1"]["risk"])? {
+        return None;
+    }
+    let request = text(&body["entries"]["row1"]).ok()?;
+    let mut spans = Vec::new();
+    for item in requested {
+        let start = request.find(item)?;
+        if request.rfind(item)? != start {
+            return None;
+        }
+        spans.push((start, start + item.len()));
+    }
+    spans.sort_unstable();
+    if spans.windows(2).any(|w| w[0].1 > w[1].0) {
+        return None;
+    }
+    Some(spans.into_iter().map(|(i, j)| &request[i..j]).collect())
+}
+
 /// The plan and draft come from independently frozen calls, never a W vote
 /// copied into the review prompt. Uncertain or conflicting opinions are costly.
 pub fn shadow(body: &Value, policy: Policy) -> Value {
@@ -49,17 +73,9 @@ pub fn shadow(body: &Value, policy: Policy) -> Value {
     let result = if !veto
         && w["track"] == "mixed"
         && plan["track"] == "mixed"
-        && split(w).is_some_and(|items| {
-            items.iter().all(|s| {
-                body["entries"].as_object().is_some_and(|e| {
-                    e.values()
-                        .any(|v| v.as_str().is_some_and(|t| t.contains(*s)))
-                })
-            })
-        })
-        && split(w) == split(plan)
+        && let Some(items) = separate_items(body)
     {
-        json!({"track":"separate","items":w["items"],"requires_owner":true})
+        json!({"track":"separate","items":items,"requires_owner":true})
     } else if w["track"] == "coupled" || plan["track"] == "coupled" {
         json!({"track":"parent","split_after":"approved_G1"})
     } else if policy != Policy::RequireAllGates

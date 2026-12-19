@@ -572,3 +572,41 @@ fn unapproved_scope_change_pauses_even_when_worker_reports_a_high_impact() {
     assert_eq!(lab.state(), State::ScopeDecision);
     assert_eq!(lab.review_basis(), Err("STALE"));
 }
+
+#[test]
+fn mixed_items_must_be_distinct_request_spans() {
+    let mut task = local();
+    let first = "列表加筛选";
+    let second = "修正导出报错";
+    for role in ["W", "R1"] {
+        task[role]["risk"]["track"] = json!("mixed");
+    }
+    for (request, items) in [
+        ("列表加筛选", json!([first, "筛选"])),
+        ("列表加筛选按钮", json!([first, "筛选按钮"])),
+        ("列表加筛选", json!([first, second])),
+        (
+            "列表加筛选，列表加筛选，修正导出报错",
+            json!([first, second]),
+        ),
+    ] {
+        task["entries"] = json!({"row1":request,"attachment":second});
+        for role in ["W", "R1"] {
+            task[role]["risk"]["items"] = items.clone();
+        }
+        assert_eq!(
+            shadow(&task, Policy::Legacy)["route"]["track"],
+            "standard",
+            "{request}"
+        );
+    }
+    task["entries"] = json!({"row1":"列表加筛选，修正导出报错"});
+    task["W"]["risk"]["items"] = json!([second, first]);
+    task["R1"]["risk"]["items"] = json!([first, second]);
+    assert_eq!(
+        shadow(&task, Policy::Legacy)["route"],
+        json!({"track":"separate","items":[first,second],"requires_owner":true})
+    );
+    task["R2"]["risk"] = json!({"count":4,"track":"sensitive"});
+    assert_eq!(shadow(&task, Policy::Legacy)["route"]["track"], "standard");
+}

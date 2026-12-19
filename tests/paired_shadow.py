@@ -34,7 +34,7 @@ def inspect_shadow(role, index, payload):
     assert "GOAL_SENTINEL" in repr(ctx["scope"]["goal"])
 
 
-def exercise(board, export=False, joint=False, two_stops=False, escalate=None, strict=False):
+def exercise(board, export=False, joint=False, two_stops=False, escalate=None, strict=False, intake=None):
     with ExitStack() as stack:
         def snapshot():
             with closing(sqlite3.connect((root / "shadow.sqlite").as_uri()+"?mode=ro", uri=True)) as conn:
@@ -48,6 +48,15 @@ def exercise(board, export=False, joint=False, two_stops=False, escalate=None, s
             if escalate is None:
                 escalate = board
             need, worker, reviewer = shadow_answers(escalate)
+        if intake:
+            items = ["列表加筛选", "修正导出报错"]
+            need += "。另有两项：" + "，".join(items)
+            for role in (worker[0], reviewer[0]):
+                role["risk"]["track"] = "coupled" if intake == "parent" else "mixed"
+                role["risk"]["items"] = items.copy()
+            worker[0]["risk"]["items"].reverse()
+            if intake == "disagree":
+                reviewer[0]["risk"]["items"][0] = "列表"
         servers["worker"].answers = worker
         servers["reviewer"].answers = reviewer
         (home / "AGENTS.md").write_text("NEVER_SEND_07")
@@ -97,6 +106,28 @@ def exercise(board, export=False, joint=False, two_stops=False, escalate=None, s
             stop = json.loads(local("run"))
             db = project / ".gex/board.sqlite"
         assert (stop["state"], stop["gate"]) == ("HUMAN", 1), str(stop)[:500]
+        if intake:
+            assert "route_preview" not in stop and stop["review_gates"] == [1]
+            if intake == "disagree":
+                assert "intake_preview" not in stop
+            else:
+                suggestion = stop["intake_preview"]
+                assert suggestion["simulation"] is True and suggestion["track"] == intake
+                if intake == "separate":
+                    assert suggestion["items"] == items and suggestion["requires_owner"] is True
+                else:
+                    assert suggestion["split_after"] == "approved_G1" and "items" not in suggestion
+            if board:
+                assert w.cli() == stop and w.state["sent"] == sent
+            else:
+                assert json.loads(local("status")) == stop
+            with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as src:
+                assert src.execute("select count(*) from task").fetchone() == (1,)
+            assert [len(s.calls) for s in servers.values()] == [1, 2]
+            assert all(not s.errors for s in servers.values())
+            print("PASS intake", "board" if board else "local", intake, flush=True)
+            return
+        assert "intake_preview" not in stop
         if strict:
             assert "route_preview" not in stop and stop["review_count"] == 4
             assert stop["require_all_gates"] is True and stop["review_gates"] == [1]
@@ -293,6 +324,8 @@ if __name__ == "__main__":
     exercise(True)
     exercise(False, export=True)
     for board in (False, True):
+        for intake in ("separate", "parent", "disagree"):
+            exercise(board, intake=intake)
         exercise(board, strict=True)
         for escalate in (False, True):
             exercise(board, two_stops=True, escalate=escalate)
