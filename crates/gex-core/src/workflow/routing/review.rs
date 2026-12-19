@@ -54,6 +54,19 @@ impl FastLab {
         Ok(lab)
     }
 
+    /// Only the verified local scope is eligible for simulated handoff.
+    /// Do not export the underlying task entries, clarifications or personal data.
+    pub fn delivery_rules(&self) -> Result<&[Value]> {
+        if self.state != State::Delivered {
+            return Err("FAST_NOT_DELIVERED");
+        }
+        self.reviewed_scope
+            .as_ref()
+            .and_then(|scope| scope["rules"].as_array())
+            .map(Vec::as_slice)
+            .ok_or("UNBOUND_SOURCE")
+    }
+
     /// F1 reuses the verified independent G1 plan. Only F2 needs a new one.
     /// Project no W draft or later review into the planning call.
     pub fn planning_basis(&self) -> Result<Value> {

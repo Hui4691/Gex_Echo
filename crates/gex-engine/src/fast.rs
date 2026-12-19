@@ -231,3 +231,42 @@ impl<'a> Shadow<'a> {
         }
     }
 }
+
+impl Shadow<'_> {
+    fn checked_delivery(&self) -> Result<FastLab> {
+        self.current()?;
+        if self.lab.state() != State::Delivered || self.runs.len() != 3 {
+            return Err("FAST_NOT_DELIVERED");
+        }
+        self.engine
+            .flow
+            .reviewed_fast_lab(self.actor, self.task, self.policy)
+            .map_err(|e| e.code())?
+            .restore(self.lab.history(), self.lab.pin())
+    }
+
+    pub fn package(&self) -> Result<Vec<u8>> {
+        gex_delivery::fast::package(&self.checked_delivery()?, &self.source_pin)
+    }
+
+    pub fn verify_package(&self, bytes: &[u8]) -> Result<()> {
+        gex_delivery::fast::verify(&self.checked_delivery()?, &self.source_pin, bytes)
+    }
+
+    /// The caller supplies an isolated destination for this immutable revision.
+    pub fn export_package(&self, dir: &std::path::Path) -> Result<String> {
+        gex_platform::local::owned(dir, true)?;
+        let bytes = self.package()?;
+        let path = dir.join("handoff.zip");
+        match gex_platform::create_once(&path, &bytes) {
+            Ok(()) | Err("ALREADY_EXISTS") => (),
+            Err(e) => return Err(e),
+        }
+        let saved = gex_platform::read_regular(&path, 40 * 1024 * 1024, true)?;
+        self.verify_package(&saved)?;
+        if saved != bytes {
+            return Err("READBACK_MISMATCH");
+        }
+        Ok(sha256(&saved))
+    }
+}

@@ -122,6 +122,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             other => other?,
         };
+        assert_eq!(trial.package(), Err("FAST_NOT_DELIVERED"));
         let pin = match state {
             State::F2 | State::F2Review => {
                 let (checkpoint, digest) = trial.checkpoint()?;
@@ -148,10 +149,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             _ => return Err("unexpected resume outcome".into()),
         };
+        let package = if trial.lab().state() == State::Delivered {
+            let sha = trial.export_package(&root)?;
+            let mut data = trial.package()?;
+            assert!(gex_delivery::fast::verify(trial.lab(), "other-source", &data).is_err());
+            data[0] ^= 1;
+            assert!(trial.verify_package(&data).is_err());
+            Some(sha)
+        } else {
+            assert_eq!(trial.export_package(&root), Err("FAST_NOT_DELIVERED"));
+            None
+        };
         assert_eq!(before, flow.status(actor, &task).map_err(|e| e.code())?);
         println!(
             "{}",
-            json!({"pin":pin,"state":format!("{:?}",trial.lab().state()),"events":trial.lab().history().len(),"runs":trial.runs()})
+            json!({"package":package,"pin":pin,"state":format!("{:?}",trial.lab().state()),"events":trial.lab().history().len(),"runs":trial.runs()})
         );
         return Ok(());
     }

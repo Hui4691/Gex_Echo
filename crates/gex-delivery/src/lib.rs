@@ -1,6 +1,7 @@
 //! Deterministic local rendering checks for Markdown deliverables.
 mod archive;
 mod bundle;
+pub mod fast;
 pub mod portfolio;
 pub use bundle::{export, verify};
 use gex_core::sha256;

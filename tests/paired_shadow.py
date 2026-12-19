@@ -48,6 +48,10 @@ def exercise(board, export=False, joint=False, two_stops=False, escalate=None, s
             if escalate is None:
                 escalate = board
             need, worker, reviewer = shadow_answers(escalate)
+        if resume and not escalate:
+            reviewer[2]["plan"].append(dict(id="T3", source="row1", covers=["G1/B1"],
+                                             step="还原提示并重试", expected="回退后仅见原文"))
+            reviewer[3]["observations"].insert(0, dict(id="T3", actual="已核对回退内容"))
         if intake:
             items = ["列表加筛选", "修正导出报错"]
             if queue:
@@ -226,6 +230,9 @@ def exercise(board, export=False, joint=False, two_stops=False, escalate=None, s
                       else json.loads(invoke(binary, "two-stops")))
             assert result["state"] == ("Standard(1)" if escalate else "Delivered")
             assert result["events"] == (6 if escalate else 7) - int(not two_stops)
+            if resume:
+                from paired_resume import check_package
+                check_package(root, result, worker, reviewer, two_stops)
             assert phases == ["R1", "W", "R2"] and bases[0] == bases[1] == bases[2]
             assert [r["phase"] for r in result["runs"]] == phases
             assert len({r["profile_sha256"] for r in result["runs"]}) == 3
