@@ -455,3 +455,9 @@ G4 经 `gex_delivery::portfolio::journey` 从当前账本重新组装各子包�
 
 新说明参与 review_version。更新前一版的任务继续使用自己的合同、附加核查与签认要求。未知版本照常拒绝。未放宽证据比对，未更改退回依据格式。回归见 gex-engine 的 exact_rule_quote_is_pinned_and_does_not_change_the_old_plan。
 G2 还要区分已写明的设计与评审人推测，缺少必要步骤时按可验证的依据退回。能证明业务结果的等价路径可以通过。新版本将原 review_version 的十六进制文本与 review-quote、review-basis、review-design 三份 txt 原文按顺序以单个换行符连接，再取 SHA-256。历史校验独立计算整个冻结对象。
+
+### G1 代码检索的多词候选
+
+快照 MCP 的 literal-v3 继承 literal-v2 的检索范围、分页与去重约定。search_code 的每个查询先按完整字面匹配。仅在当前可见仓库没有完整命中、空白分隔出 2 至 5 个不重复且各不少于 2 个字符的词时，允许按同一文件包含全部词返回候选。按原字面分值之和降序、稳定 ID 升序排序。已读、分页和预算耗尽均不触发扩大查找。
+
+例如查询“booking 冲突”，函数名和报错分别在同一文件的不同行，返回带 match=all_terms 的摘录。每个摘录仍需单独核实原文，不能证明代码实际防住了冲突。两个文件各含一词时无结果。Wiki、按关键词直读短代码和历史 SEARCH 保持原字面匹配。

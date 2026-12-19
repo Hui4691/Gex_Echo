@@ -394,3 +394,5 @@ fn skill_budget_reports_atomic_cost_and_blocks_incomplete_evidence() {
 
 mod leads;
 mod short;
+
+mod scoped_terms;

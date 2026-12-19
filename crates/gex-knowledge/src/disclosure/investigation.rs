@@ -6,7 +6,7 @@ const BAD: &str = "BAD_REQUEST";
 const DENY: &str = "NOT_AVAILABLE";
 const STALE: &str = "STALE";
 const LIMIT: &str = "LIMIT";
-const RANK: &str = "literal-v2";
+const RANK: &str = "literal-v3";
 
 impl Scope {
     pub fn compact(&self, tools: bool) -> Result<Value> {
@@ -266,10 +266,15 @@ impl<'a> Inquiry<'a> {
         let mut add = Set::new();
         let more = window.more;
         let empty = candidates.is_empty() && !window.matched;
-        for hit in candidates {
+        for (i, mut hit) in candidates.into_iter().enumerate() {
             let pin = hash(&hit)?;
             if self.seen.contains(&pin) || !add.insert(pin.clone()) {
                 continue;
+            }
+            // Seen identity ignores how a snippet was found. The actual
+            // delivered bytes and receipt include its match annotation.
+            if window.all_terms.contains(&i) {
+                hit["match"] = json!("all_terms");
             }
             let size = hit.to_string().len();
             if name == "read_skill" {
@@ -284,7 +289,11 @@ impl<'a> Inquiry<'a> {
             }
             bytes += size;
             let mut r = select(&hit, &["id", "kind", "start", "end", "sha256", "excerpt"]);
-            r["hash"] = json!(pin);
+            r["hash"] = json!(if window.all_terms.contains(&i) {
+                hash(&hit)?
+            } else {
+                pin
+            });
             refs.push(r);
             hits.push(hit);
         }
