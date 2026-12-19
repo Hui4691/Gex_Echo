@@ -70,15 +70,25 @@ impl Workflow {
                 "RELATED_REVIEW_REQUIRED",
             )?;
         }
-        let consent = json!({"rule":rule,"request":request,"reason":reason,"scope":self.scope,
+        let mut consent = json!({"rule":rule,"request":request,"reason":reason,"scope":self.scope,
                 "binding":binding,"root":root,"related":related});
         let mut groups = json!({});
-        for (target, view) in impact["related_groups"].as_object().ok_or(CHANGED)? {
+        // Build the chain backwards. Each prior revision pins the full
+        // successor identity; a newly opened card cannot join this batch.
+        for target in impact["review_order"]
+            .as_array()
+            .ok_or(CHANGED)?
+            .iter()
+            .rev()
+        {
+            let target = text(target)?;
+            let view = &impact["related_groups"][target];
             let previous = self.split_manifest(actor, text(&view["parent"]["task"])?)?;
             ensure(hash(&previous)? == view["manifest"], "STALE_PARENT")?;
             let mut view = view.clone();
             view["binding"] = impact["confirmations"][target].clone();
             groups[target] = self.reopen_group(&previous, &view, &consent, Some(target), now)?;
+            consent["next_group"] = groups[target].clone();
         }
         let primary = self.reopen_group(&before, &impact, &consent, None, now)?;
         self.invalidate_dependents(now)?;
@@ -98,7 +108,7 @@ impl Workflow {
             "WRONG_CARD",
         )?;
         let ack = json!({"state":"REVIEW_REQUESTED","root":root,"revision":primary["revision"],"version":primary["version"],
-                "binding":binding,"next":"G1","affected":impact["affected"],"outside":impact["outside"],"other_tasks":impact["other_tasks"],"retired":impact["published_versions"],"related":groups});
+                "binding":binding,"next":"G1","affected":impact["affected"],"outside":impact["outside"],"other_tasks":impact["other_tasks"],"retired":impact["published_versions"],"related":groups,"review_order":impact["review_order"]});
         self.remember(actor, request, &digest, &ack)?;
         Ok(ack)
     }
@@ -145,8 +155,10 @@ impl Workflow {
             .execute("UPDATE review_path SET required=4 WHERE task=?", [root])?;
         self.db
             .execute("UPDATE board_link SET settled=0 WHERE task=?", [root])?;
-        self.replace_input(root, 1, &source, now)?;
-        Ok(json!({"revision":key,"version":self.version(root)?,"root":root}))
+        self.replace_input(root, 1, &source, now, target.is_some())?;
+        Ok(
+            json!({"revision":key,"version":self.version(root)?,"generation":self.head(root)?.generation,"root":root}),
+        )
     }
 
     pub(in crate::workflow::portfolio) fn bind_revision(

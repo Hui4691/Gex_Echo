@@ -167,6 +167,7 @@ impl Workflow {
             self.remember(actor,request,&signature,&result)?;
             self.event(root,now,"FAMILY_APPROVED")?;
             ensure(self.reviewed_family(&basis)?["approval"]["seal"]==seal,"READBACK_MISMATCH")?;
+            self.release_successor(root,now)?;
             Ok(result)
         })
     }

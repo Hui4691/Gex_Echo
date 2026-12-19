@@ -102,12 +102,12 @@ def check_revision(family, cli, worker, reviewer, rows, original):
     print("PASS confirmed revision, stale scope blocked, upstream G1, downstream G2, untouched sibling",flush=True)
 
 
-def exercise(branches=False, preserved=False, shared=False, cross=False):
+def exercise(branches=False, preserved=False, shared=False, cross=False, queue=False):
     with ExitStack() as stack:
         root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
         home, _, _, env, project, _, servers, _, _ = deployment(root, stack, 4)
         need, w, r = shadow_answers(False)
-        if branches or preserved or shared:
+        if branches or preserved or shared or queue:
             extra_rules(w[0], r[1])
         servers["worker"].answers = w
         servers["reviewer"].answers = r
@@ -133,6 +133,9 @@ def exercise(branches=False, preserved=False, shared=False, cross=False):
         def family(*args, **kw):
             return cli("family", card, *args, **kw)
 
+        if queue:
+            from paired_queue import journey
+            return journey(cli, card, project, servers, check_branches, extra_rules)
         if shared:
             from paired_preserve import projected_decision
             return projected_decision(family, project, servers, check_branches)
@@ -261,7 +264,7 @@ def exercise(branches=False, preserved=False, shared=False, cross=False):
         if cross:
             from paired_related import related
             assert len(after["published_versions"]) == 1, after["published_versions"]
-            return related(cli, card, rows, worker, reviewer, path, original)
+            return related(cli, card, rows, worker, reviewer, path, original, project)
         cli("new","另一张合成单")
         family("impact","B1",error="WRONG_CARD")
         family("issues",error="WRONG_CARD")
@@ -273,6 +276,6 @@ if __name__ == "__main__":
     # Each journey owns its home, endpoint pair, project and database.
     with ThreadPoolExecutor(max_workers=3) as pool:
         jobs = [pool.submit(exercise, **opts) for opts in
-                ({}, {"branches":True}, {"preserved":True}, {"shared":True}, {"cross":True})]
+                ({}, {"branches":True}, {"preserved":True}, {"shared":True}, {"cross":True}, {"queue":True})]
         for job in jobs:
             job.result()

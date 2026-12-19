@@ -2,7 +2,7 @@ use super::*;
 
 impl Workflow {
     pub(super) fn replace(&self, task: &str, gate: u8, source: &Value, now: i64) -> Checked<()> {
-        self.replace_input(task, gate, source, now)?;
+        self.replace_input(task, gate, source, now, false)?;
         self.invalidate_dependents(now)
     }
 
@@ -13,6 +13,7 @@ impl Workflow {
         gate: u8,
         source: &Value,
         now: i64,
+        wait_related: bool,
     ) -> Checked<()> {
         let mut first = self.group_start(task, gate)?;
         if source["workflow"] == "v2"
@@ -26,11 +27,19 @@ impl Workflow {
         }
         let version = store(&self.db, source)?;
         self.db.execute(
-            "UPDATE task SET version=?,paused=NULL WHERE id=?",
-            params![version, task],
+            "UPDATE task SET version=?,paused=? WHERE id=?",
+            params![version, wait_related.then_some("WAIT_RELATED"), task],
         )?;
         self.reopen(task, first, &self.definition(&version)?, None)?;
-        self.event(task, now, "INPUT_UPDATED")
+        self.event(
+            task,
+            now,
+            if wait_related {
+                "RELATED_REVIEW_HELD"
+            } else {
+                "INPUT_UPDATED"
+            },
+        )
     }
 
     pub(super) fn clarify(

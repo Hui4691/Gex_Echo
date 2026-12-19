@@ -3,7 +3,17 @@ from paired_cli import inspect_request
 from shadow_fixture import shadow_answers
 
 
-def related(cli, source, rows, worker, reviewer, path, original):
+def related(cli, source, rows, worker, reviewer, path, original, project):
+    import sqlite3
+    from contextlib import closing
+    def queued():
+        db = project / ".gex/board.sqlite"
+        with closing(sqlite3.connect(db.as_uri()+"?mode=ro",uri=True)) as conn:
+            return conn.execute("""SELECT t.paused,a.state,j.fence FROM board_link b
+                JOIN task t ON t.id=b.task JOIN attempt a ON a.task=t.id AND a.head=1
+                JOIN job j ON j.task=t.id AND j.gen=a.gen AND j.status='OPEN'
+                WHERE b.card=?""",(target,)).fetchone()
+
     start = len(reviewer.calls)
     worker.inspect = reviewer.inspect = lambda role,i,req: inspect_request(role,0 if role=="worker" else (i-start)%2,req)
     def run(change=None):
@@ -39,6 +49,7 @@ def related(cli, source, rows, worker, reviewer, path, original):
     assert preview == cli("family",source,"upstream","B1",target)
     ack = cli(*args,data=approvals)
     assert ack["related"][target]["root"] == group["parent"]["task"]
+    assert queued() == ("WAIT_RELATED","WORK",0), ("dependent unexpectedly dispatchable",queued())
     assert ack == cli(*args,data=approvals)
     cli(*args,data={},error="CONFLICT")
     assert path.read_bytes() == original
@@ -48,6 +59,7 @@ def related(cli, source, rows, worker, reviewer, path, original):
     updated = [dict(row,acceptance=change) for row in rows]
     new = split(source,updated,"cascade-source")
     assert new["selection"] != preview["selection"]
+    assert queued() == ("WAIT_RELATED","WORK",0)
     assert path.read_bytes() == original
     print("PASS coordinated source G1 separately signed, original package unchanged",flush=True)
     # Complete the priority group, including both linked reviews. Only then
@@ -82,7 +94,10 @@ def related(cli, source, rows, worker, reviewer, path, original):
     refs = [edge["receipt"]]
     assert family("review",data=refs)["stopped"] == "OPEN_GOAL"
     view = family("review",data=refs)
+    assert queued() == ("WAIT_RELATED","WORK",0)
     family("confirm",view["receipt"],"finish-again")
+    assert queued() == (None,"WORK",0)
+    print("PASS dependent held through G1 and G4 until source approval",flush=True)
     assert len(reviewer.calls) == review_start+31
     worker.inspect = reviewer.inspect = original_inspect
     start = len(reviewer.calls)

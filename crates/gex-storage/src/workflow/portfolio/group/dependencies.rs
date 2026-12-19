@@ -79,7 +79,10 @@ impl Workflow {
                             continue;
                         }
                         self.split_owner(actor, &target)?;
-                        consumers.entry(target.clone()).or_default().insert(version);
+                        // A second edge may add evidence to an existing
+                        // consumer without lowering its earliest review gate.
+                        // Refresh the group snapshot before signing it.
+                        changed |= consumers.entry(target.clone()).or_default().insert(version);
                         let first = self.group_start(&target, link.get(1)?)?;
                         if let Some(id) = ids.get(target.as_str()) {
                             changed |= lower(&mut local, id, first.min(2));

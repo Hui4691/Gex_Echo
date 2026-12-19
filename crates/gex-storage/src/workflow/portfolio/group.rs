@@ -7,6 +7,7 @@ mod dependencies;
 mod impact;
 pub(super) mod issues;
 mod preservation;
+mod queue;
 mod related;
 mod revision;
 

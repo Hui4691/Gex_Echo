@@ -204,6 +204,7 @@ impl Workflow {
         preview["parent"] = json!({"task":root,"gate":1,"packet":parent["packet"],"version":parent["version"],
             "generation":parent["generation"],"recheck_delivery":true,"existing_seal":signed.as_ref().map(|v|&v["seal"])});
         preview["gaps"] = json!(gaps);
+        preview["review_order"] = self.related_order(&preview["related_groups"])?;
         preview["binding"] = json!(hash(&json!([
             "parent-impact/1",
             self.scope,

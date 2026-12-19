@@ -63,8 +63,8 @@ impl Workflow {
         // reopen several at once: finish the oldest before polling consumers.
         // Remote boards continue to prefer executable work.
         let mut q=self.db.prepare("SELECT b.card,a.state,b.notified=b.rendered AND b.notified IS NOT NULL
-            FROM board_link b JOIN attempt a USING(task)
-            WHERE a.head=1 AND a.state!='DEFERRED' AND (NOT b.settled OR a.state IN ('WORK','PLAN','REVIEW'))
+            FROM board_link b JOIN attempt a USING(task) JOIN task t ON t.id=b.task
+            WHERE t.paused IS NOT 'WAIT_RELATED' AND a.head=1 AND a.state!='DEFERRED' AND (NOT b.settled OR a.state IN ('WORK','PLAN','REVIEW'))
             ORDER BY CASE WHEN b.card GLOB 'local_*' THEN b.rowid END,
                      a.state IN ('WORK','PLAN','REVIEW') DESC,b.rowid")?;
         let mut rows = q.query([])?;
@@ -255,6 +255,8 @@ fn backoff_only_skips_notified_idle_native_cards() {
     let db = Connection::open_in_memory().unwrap();
     db.execute_batch("CREATE TABLE board_link(card TEXT,task TEXT,notified INTEGER,rendered INTEGER,settled INTEGER);
     CREATE TABLE attempt(task TEXT,head INTEGER,state TEXT);
+    CREATE TABLE task(id TEXT,paused TEXT);
+    INSERT INTO task VALUES('a',NULL),('b',NULL);
     INSERT INTO board_link VALUES('mc_old','a',13,13,0);
     INSERT INTO attempt VALUES('a',1,'NEEDS_INPUT');").unwrap();
     let mut w = Workflow {

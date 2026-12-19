@@ -151,6 +151,7 @@ impl Workflow {
             "HUMAN" | "ARBITRATION" => "AWAIT_CHAT_REPLY",
             "NEEDS_INPUT" => "SUPPLY_INPUT",
             "DEFERRED" => "RESUME",
+            "WAIT_RELATED" => "WAIT_FOR_FAMILY_APPROVAL",
             "CLOSED" => "READ_DELIVERY",
             "TRIAL_ENDED" => "END_TRIAL",
             s if Phase::for_state(s).is_some() => "WAIT",
