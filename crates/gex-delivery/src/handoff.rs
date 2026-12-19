@@ -4,7 +4,7 @@ use super::{archive, bundle};
 use gex_core::{checks::compose, digest, sha256};
 use serde_json::{Value, json};
 
-fn booking(html: bool, guide: bool) -> (Value, Value) {
+fn signed_booking(html: bool, guide: bool) -> (Value, Vec<Value>) {
     let fixture: Value =
         serde_json::from_str(include_str!("../../gex-cli/tests/fixtures/booking.json")).unwrap();
     let mut prior = json!([
@@ -33,11 +33,16 @@ fn booking(html: bool, guide: bool) -> (Value, Value) {
     let mut rows = vec![];
     for (i, original) in prior.as_array().unwrap().iter().chain([&draft]).enumerate() {
         rows.push(json!({"gate":i+1,"generation":i+1,"original":original,"candidate":digest(original).unwrap(),
-            "packet":sha256(b"packet"),"review":"synthetic"}));
+            "packet":sha256(b"packet"),"review":"synthetic","approved":true}));
     }
     let head = json!({"deployment_scope":"offline/test","workflow":"v2","state":"CLOSED","gate":4,
         "source":"local","source_ids":["row1"],"version":sha256(b"version"),"task_id":"booking",
         "rev":1,"generation":4,"candidate":rows[3]["candidate"],"packet":rows[3]["packet"]});
+    (head, rows)
+}
+
+fn booking(html: bool, guide: bool) -> (Value, Value) {
+    let (head, rows) = signed_booking(html, guide);
     let bytes = bundle::export(&head, &rows).unwrap().0;
     archive::read(&bytes).unwrap()
 }
@@ -126,4 +131,111 @@ fn handoff_rechecks_map_links_and_scenarios_after_repack() {
         }
         assert_eq!(check(&changed, &contents), Err(error), "{name} {old}");
     }
+}
+
+#[test]
+fn parent_replays_two_signed_chains_and_the_exact_design_pair() {
+    use super::portfolio::{Child, design, journey};
+    use gex_core::workflow::portfolio::{Joint, split};
+    let pin = |v: &Value| digest(v).unwrap();
+    let decision =
+        json!({"id":"D1","version":"v1","status":"active","applies_to":["booking","frontdesk"]});
+    let parent =
+        json!({"gate":1,"task":"root","state":"APPROVED","packet":"p","decisions":[decision]});
+    let mut proposals = vec![];
+    for (task, result, deps) in [
+        ("booking", "reserve", json!([])),
+        ("frontdesk", "check in", json!(["booking"])),
+    ] {
+        proposals.push(
+            json!({"id":task,"result":result,"owner":"host","success":result,
+           "independent":true,"track":"standard","requires":deps,
+           "inherits":[{"id":"D1","version":"v1","digest":pin(&decision)}]}),
+        );
+    }
+    let proposals = json!(proposals);
+    let scope = split(
+        &parent,
+        &proposals,
+        &json!({"action":"SPLIT","parent":pin(&parent),"children":pin(&proposals)}),
+    )
+    .unwrap();
+    let edge = json!({"from":"booking","to":"frontdesk"});
+    let plan = json!({"checks":["state"],"parent":pin(&scope),"edge":pin(&edge)});
+    let mut joint = Joint::freeze(&scope, &edge, &plan).unwrap();
+    let (a, ra) = signed_booking(true, true);
+    let (mut b, rb) = signed_booking(false, false);
+    b["task_id"] = json!("frontdesk");
+    let boundary = json!({"object":"reservation","key":"id","role":"staff","state":"reserved","effective":"now","exception":"conflict","idempotence":"id","owner":"staff"});
+    let left =
+        json!({"id":"booking","gate":2,"output":boundary,"design":design(&a,&ra[1]).unwrap()});
+    let right =
+        json!({"id":"frontdesk","gate":2,"input":boundary,"design":design(&b,&rb[1]).unwrap()});
+    let review = |left: &Value, right: &Value| {
+        json!({"from":pin(left),"to":pin(right),"plan":pin(&plan),
+        "observations":[{"id":"state","actual":"reservation visible","status":"match"}]})
+    };
+    let ready = joint
+        .before_prototype(&scope, &left, &right, &review(&left, &right))
+        .unwrap();
+    let seals = [ready["ready"].as_str().unwrap().to_owned()];
+    let selection = scope["selection"].as_str().unwrap();
+    let za = bundle::export(&a, &ra).unwrap().0;
+    let zb = bundle::export(&b, &rb).unwrap().0;
+    let mut children = [
+        Child {
+            id: "booking",
+            status: &a,
+            rows: &ra,
+            archive: &za,
+            selection,
+            joints: &seals,
+        },
+        Child {
+            id: "frontdesk",
+            status: &b,
+            rows: &rb,
+            archive: &zb,
+            selection,
+            joints: &seals,
+        },
+    ];
+    let finish = |children: &[Child<'_>]| {
+        let packages = json!([children[0].projection()?, children[1].projection()?]);
+        let goals = json!({"scope":pin(&scope),"packages":pin(&packages),"result":"checked","resolved":true});
+        let mut final_check = review(&packages[0], &packages[1]);
+        final_check["journey"] = json!({"create":"book","handoff":"identifier","consume":"check in",
+          "change":"replace","recover":"restore","order":"producer first","compatibility":"keep old"});
+        final_check["resolved"] = json!(true);
+        journey(
+            &scope,
+            "offline/test",
+            children,
+            &[(&joint, &final_check)],
+            &goals,
+        )
+    };
+    assert_eq!(finish(&children).unwrap()["simulation"], true);
+    children[1].archive = &za;
+    assert_eq!(finish(&children), Err("PACKAGE_MISMATCH"));
+    children[1].archive = &zb;
+    children[1].selection = "old";
+    assert_eq!(finish(&children), Err("STALE_PAIR"));
+    children[1].selection = selection;
+    let mut unsigned = rb.clone();
+    unsigned[1]["approved"] = json!(false);
+    children[1].rows = &unsigned;
+    assert_eq!(finish(&children), Err("NO_DELIVERY"));
+    // A valid new ZIP and matching final review do not renew the original G2 review.
+    let mut revised = b.clone();
+    let mut rows = rb.clone();
+    for (row, generation) in rows[1..].iter_mut().zip(5..8) {
+        row["generation"] = json!(generation);
+    }
+    revised["generation"] = json!(7);
+    let new_zip = bundle::export(&revised, &rows).unwrap().0;
+    children[1].rows = &rows;
+    children[1].status = &revised;
+    children[1].archive = &new_zip;
+    assert_eq!(finish(&children), Err("STALE_DESIGN"));
 }

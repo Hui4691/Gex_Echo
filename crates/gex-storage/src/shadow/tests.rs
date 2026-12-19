@@ -261,3 +261,47 @@ fn parent_change_reaches_only_dependent_children_and_joint_checks() {
         1
     );
 }
+
+#[test]
+fn grouped_dependency_writes_are_all_or_nothing() {
+    let mut db = fixture();
+    db.db
+        .execute(
+            "INSERT INTO deployment VALUES(1,1,'offline/test','test','routes')",
+            [],
+        )
+        .unwrap();
+    let seq = db
+        .simulate(&schedule("first", None, &[(1, Some(1))]))
+        .unwrap();
+    let parent = db.node("book", 1, "decision", "B1", "v1").unwrap();
+    let case = db.node("book", 2, "case", "S1", "v1").unwrap();
+    let joint = db.node("book", 2, "handoff", "J1", "v1").unwrap();
+    let edges = [
+        (parent.as_str(), case.as_str(), "inherits"),
+        (case.as_str(), joint.as_str(), "handoff"),
+        (joint.as_str(), parent.as_str(), "requires"),
+    ];
+    assert_eq!(db.link_all(&edges, seq), Err(Failure("CYCLE")));
+    assert!(db.affected(&parent, seq).unwrap().is_empty());
+    for last in [("absent", "requires"), (joint.as_str(), "directory")] {
+        assert!(
+            db.link_all(&[edges[0], (&case, last.0, last.1)], seq)
+                .is_err()
+        );
+        assert!(db.affected(&parent, seq).unwrap().is_empty());
+    }
+    db.link_all(&edges[..2], seq).unwrap();
+    db.link_all(&edges[..2], seq).unwrap();
+    assert_eq!(db.affected(&parent, seq).unwrap()["book"], 2);
+    let next = db
+        .simulate(&schedule("revision", Some(seq), &[(1, Some(2))]))
+        .unwrap();
+    assert_eq!(db.link_all(&edges[..2], seq), Err(Failure("STALE_EVENT")));
+    assert_eq!(
+        db.notify_shadow(&parent, seq, &Default::default()),
+        Err(Failure("STALE_EVENT"))
+    );
+    assert_eq!(db.notify_shadow(&parent, next, &Default::default()), Ok(1));
+    assert_eq!(db.notify_shadow(&parent, next, &Default::default()), Ok(0));
+}

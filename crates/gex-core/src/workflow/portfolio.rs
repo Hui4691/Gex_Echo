@@ -143,7 +143,7 @@ pub struct Joint {
     edge: Value,
     risks: Set,
     plan: String,
-    mechanism: Option<String>,
+    mechanism: Option<(String, [String; 2])>,
 }
 impl Joint {
     pub fn freeze(parent: &Value, edge: &Value, plan: &Value) -> Result<Self> {
@@ -236,8 +236,13 @@ impl Joint {
         if !conflicts.is_empty() {
             return Ok(json!({"return_gate":2,"pair":self.edge,"conflicts":conflicts}));
         }
-        self.mechanism = Some(pin(&json!([self.parent, self.plan, left, right, review]))?);
-        Ok(json!({"ready":self.mechanism}))
+        let designs = [
+            text(&left["design"])?.to_owned(),
+            text(&right["design"])?.to_owned(),
+        ];
+        let seal = pin(&json!([self.parent, self.plan, left, right, review]))?;
+        self.mechanism = Some((seal.clone(), designs));
+        Ok(json!({"ready":seal}))
     }
     pub fn delivery(
         &self,
@@ -246,9 +251,12 @@ impl Joint {
         right: &Value,
         review: &Value,
     ) -> Result<Value> {
-        let seal = self.mechanism.as_ref().ok_or("MECHANISM_REQUIRED")?;
+        let (seal, designs) = self.mechanism.as_ref().ok_or("MECHANISM_REQUIRED")?;
         self.validate(scope, left, right, review, 4)?;
-        for item in [left, right] {
+        for (item, design) in [left, right].into_iter().zip(designs) {
+            if item["design"].as_str() != Some(design.as_str()) {
+                return Err("STALE_DESIGN");
+            }
             if !ids(&item["joints"])?.contains(seal)
                 || item["state"] != "CLOSED"
                 || text(&item["package"]).is_err()

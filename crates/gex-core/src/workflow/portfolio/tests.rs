@@ -85,8 +85,8 @@ fn align_before_prototype_preserve_old_edition_and_check_goal_again() {
         boundary[k] = json!(k)
     }
     boundary["state"] = json!("published");
-    let l = json!({"gate":2,"id":"produce","output":boundary});
-    let mut r = json!({"gate":2,"id":"lesson","input":boundary});
+    let l = json!({"gate":2,"id":"produce","output":boundary,"design":"producer-v1"});
+    let mut r = json!({"gate":2,"id":"lesson","input":boundary,"design":"consumer-v1"});
     r["input"]["state"] = json!("online");
     r["mapping"]["state"] =
         json!({"from":"published","to":"online","trigger":"publish","authority":"invented"});
@@ -115,6 +115,8 @@ fn align_before_prototype_preserve_old_edition_and_check_goal_again() {
             .push(json!({"id":id,"state":"CLOSED","gate":4,
         "package":id,"selection":scope["selection"],"joints":[ready["ready"]]}))
     }
+    parts[0]["design"] = l["design"].clone();
+    parts[1]["design"] = r["design"].clone();
     let mut rev = report(&j, &parts[0], &parts[1]);
     rev["journey"] = json!({"create":"v2","handoff":"publish","consume":"new session v2","change":"revoke v2",
         "recover":"restore","compatibility":"old session v1","order":"content first"});
@@ -133,6 +135,21 @@ fn align_before_prototype_preserve_old_edition_and_check_goal_again() {
         journey(&scope, &mismatch, &[(&j, &rev)], &goals),
         Err("STALE_PAIR")
     );
+    // Both final reviewer and goal summary may agree about a new package.
+    // They cannot transfer a G2 check to another generation of the design.
+    for (i, design) in [(0, json!("producer-v2")), (1, Value::Null)] {
+        let mut changed = parts.clone();
+        changed[i]["design"] = design;
+        let mut new_review = rev.clone();
+        new_review["from"] = json!(pin(&changed[0]).unwrap());
+        new_review["to"] = json!(pin(&changed[1]).unwrap());
+        let mut confirmed = goals.clone();
+        confirmed["packages"] = json!(pin(&changed).unwrap());
+        assert_eq!(
+            journey(&scope, &changed, &[(&j, &new_review)], &confirmed),
+            Err("STALE_DESIGN")
+        );
+    }
     r["input"]["effective"] = json!("tomorrow");
     assert_eq!(
         j.before_prototype(&scope, &l, &r, &report(&j, &l, &r))
