@@ -21,6 +21,67 @@ pub(super) fn parse(raw: &str, proof: &mut Value) -> Result<Value> {
     decode(raw.as_bytes())
 }
 
+/// Correct two observed projection errors. Never infer the missing verdict,
+/// change the candidate or pass the previous response to another role.
+pub(super) fn correction(
+    ctx: &Value,
+    proof: &Value,
+    answer: &Value,
+) -> Option<(&'static str, &'static str)> {
+    if proof["harness"] != "pi" || ctx["workflow"] != "v2" || ctx["assured"] != true {
+        return None;
+    }
+    match ctx["phase"].as_str()? {
+        "R1" if answer.get("verdict").is_none()
+            && answer["plan"].as_array().is_some_and(|p| !p.is_empty())
+            && answer
+                .as_object()?
+                .keys()
+                .all(|k| matches!(k.as_str(), "plan" | "risk")) =>
+        {
+            Some((
+                "BAD_VERDICT",
+                "上一份计划漏填 verdict。重新独立判断并提交完整 JSON，先写顶层 verdict。计划完成时用 PASS 和 plan，确需澄清用 NEEDS_INPUT 和 question。只锁业务结果，允许等效实现。仅一次修正。",
+            ))
+        }
+        "R2" if ctx["gate"] == 1
+            && answer["verdict"] == "PASS"
+            && answer["analysis"].is_object() =>
+        {
+            Some((
+                "G1_ANALYSIS_EVIDENCE",
+                "上一份 analysis 引文未通过原文校验。请独立复核并按合同重交完整结果。每项只引正文的一整句或一整行，逐字保留标点，禁止拼接相邻行。没有依据不能通过。仅一次修正。",
+            ))
+        }
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn only_known_format_failures_can_be_corrected() {
+    let ctx = json!({"phase":"R1","workflow":"v2","assured":true,"gate":3});
+    let pi = json!({"harness":"pi"});
+    let plan = json!({"plan":[{"id":"T1"}]});
+    assert_eq!(correction(&ctx, &pi, &plan).unwrap().0, "BAD_VERDICT");
+    for wrong in [
+        json!({"plan":[]}),
+        json!({"plan":[1],"verdict":"UNKNOWN"}),
+        json!({"plan":[1],"claim":"other"}),
+    ] {
+        assert!(correction(&ctx, &pi, &wrong).is_none());
+    }
+    assert!(correction(&ctx, &json!({"harness":"codex"}), &plan).is_none());
+    let pass = json!({"verdict":"PASS","analysis":{}});
+    let mut r = json!({"phase":"R2","workflow":"v2","assured":true,"gate":1});
+    assert_eq!(
+        correction(&r, &pi, &pass).unwrap().0,
+        "G1_ANALYSIS_EVIDENCE"
+    );
+    r["gate"] = json!(2);
+    assert!(correction(&r, &pi, &pass).is_none());
+}
+
 #[cfg(test)]
 #[test]
 fn only_one_whole_object_is_eligible() {

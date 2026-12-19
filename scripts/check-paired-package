@@ -28,4 +28,5 @@ cargo test --release --locked -p gex-cli --features fast-trial --test portable
 python3 -B tests/paired_cli.py "$GEX_TEST_BINARY" 4
 python3 -B tests/paired_handoff.py "$GEX_TEST_BINARY"
 python3 -B tests/paired_preflight.py "$GEX_TEST_BINARY"
+python3 -B tests/paired_format.py "$GEX_TEST_BINARY"
 bash scripts/check-paired auto-package

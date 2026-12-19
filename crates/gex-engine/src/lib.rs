@@ -79,8 +79,9 @@ impl Engine<'_> {
             return self.investigate(call, &mut scope, view, &images);
         }
         let mut repair: Option<preflight::Repair> = None;
+        let mut correction: Option<&'static str> = None;
         for i in 0..=scope.max_turns() {
-            if i == scope.max_turns() && repair.is_none() {
+            if i == scope.max_turns() && repair.is_none() && correction.is_none() {
                 break;
             }
             self.flow
@@ -94,6 +95,9 @@ impl Engine<'_> {
             }
             if let Some(v) = capture {
                 payload["prototype_screenshot"] = json!({"image":images.len(),"sha256":v.actual["screenshot"],"layout":v.layout,"description":"同版末步截图。按轨迹判断操作。layout 是首屏、末步和窄屏初始页的几何提示。clips、covered 为 data-pm 元素序号（从0起），overlaps 为 SVG 文字相交数，broken 为缺失锚点数。结合任务判断影响。"});
+            }
+            if let Some(note) = correction {
+                payload["format_error"] = Value::String(note.to_owned());
             }
             if let Some(fix) = &repair {
                 payload = fix.prompt();
@@ -146,6 +150,11 @@ impl Engine<'_> {
                 answer["verdict"].as_str(),
                 Some("READ" | "FRAME" | "RESTATE" | "SEARCH" | "OPEN")
             ) {
+                // A correction may only resubmit a terminal answer. It cannot
+                // reopen investigation or extend the disclosure allowance.
+                if correction.is_some() {
+                    return Err("BAD_VERDICT");
+                }
                 scope.expand(&answer)?;
                 trail.push(proof);
             } else {
@@ -153,7 +162,17 @@ impl Engine<'_> {
                     && answer["verdict"] == "PASS"
                     && answer["candidate"]["files"].get("prototype.html").is_some();
                 let original = draft.then(|| answer.clone());
-                let (output, objects) = assurance::complete(ctx, &mut scope, answer)?;
+                let hint = response::correction(ctx, &proof, &answer);
+                let (output, objects) = match assurance::complete(ctx, &mut scope, answer) {
+                    Err(code) if correction.is_none() && hint.is_some_and(|(e, _)| code == e) => {
+                        correction = hint.map(|(_, note)| note);
+                        proof["meter"]["action"] = json!("FORMAT_ERROR");
+                        proof["format_error"] = json!(code);
+                        trail.push(proof);
+                        continue;
+                    }
+                    result => result?,
+                };
                 if repairing && output["verdict"] != "PASS" {
                     return Err("G3_SELF_CHECK_FAILED");
                 }

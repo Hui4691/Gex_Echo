@@ -69,6 +69,8 @@ def booking(reviews):
 
 
 def inspect_request(role, index, request):
+    if role == "reviewer":
+        assert not {"max_output_tokens", "max_tokens", "max_completion_tokens"} & request.keys()
     assert not request.get("tools"), [
         t.get("name", t["type"]) for t in request["tools"]
     ]

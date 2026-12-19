@@ -1,6 +1,7 @@
 //! Inside the private network namespace, Pi can reach only the owner-provided
 //! gateway socket. No user credentials, agent files or external TCP access.
 mod permit;
+mod reviewer;
 use std::{
     io,
     net::{Shutdown, TcpListener},
@@ -18,6 +19,7 @@ pub fn gateway() -> io::Result<()> {
     } else {
         None
     };
+    let pi = worker.is_none();
     let listener = TcpListener::bind("127.0.0.1:17773")?;
     thread::spawn(move || {
         for mut local in listener.incoming().take(16).flatten() {
@@ -29,6 +31,8 @@ pub fn gateway() -> io::Result<()> {
                 thread::spawn(move || {
                     if let Some(g) = grants {
                         let _ = g.forward(rx, &mut tx);
+                    } else if pi {
+                        let _ = reviewer::forward(rx, &mut tx);
                     } else {
                         let _ = io::copy(&mut rx, &mut tx);
                     }

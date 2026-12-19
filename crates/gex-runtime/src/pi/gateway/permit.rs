@@ -38,7 +38,7 @@ impl Permits {
 
 // Only the pinned local Responses client's length-framed POST is supported.
 // Never forward an unparsed tail on a persistent connection.
-fn head(input: &mut impl BufRead) -> io::Result<Option<(Vec<u8>, u64)>> {
+pub(super) fn head(input: &mut impl BufRead) -> io::Result<Option<(Vec<u8>, u64)>> {
     let mut h = vec![];
     let bad = io::ErrorKind::InvalidData;
     let mut body = None;

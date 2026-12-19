@@ -180,7 +180,7 @@ impl Route<'_> {
         directory(&work, true)?;
         let models = json!({"providers":{"gex":{"api":"openai-responses",
             "baseUrl":"http://127.0.0.1:17773/v1","apiKey":"GEX_LOCAL",
-            "models":[{"id":self.model,"name":self.model,"input":if self.images {json!(["text","image"])}else{json!(["text"])},"contextWindow":64000,"maxTokens":8192,"reasoning":self.thinking!="off"}]}}});
+            "models":[{"id":self.model,"name":self.model,"input":if self.images {json!(["text","image"])}else{json!(["text"])},"contextWindow":64000,"reasoning":self.thinking!="off"}]}}});
         create_once(
             &tmp.path().join("models.json"),
             models.to_string().as_bytes(),
