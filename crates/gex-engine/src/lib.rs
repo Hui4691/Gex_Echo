@@ -60,7 +60,7 @@ impl Engine<'_> {
         let phase = text(&ctx["phase"])?;
         let mut scope = Scope::new(ctx)?;
         let mut trail = vec![];
-        let timeout = if phase == "W" && ctx["gate"].as_u64().is_some_and(|n| n >= 3) {
+        let timeout = if phase == "W" {
             gex_runtime::MAX_GATE_SECS as i64
         } else {
             self.client.gate_secs(phase) as i64
