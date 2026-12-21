@@ -1,11 +1,32 @@
 {
-  "product-investigation":{"roles":"WR"},
-  "requirement-analysis":{"roles":"W"},
-  "product-architecture":{"roles":"W"},
-  "functional-design":{"roles":"W"},
-  "interaction-design":{"roles":"W"},
-  "prd-writing":{"roles":"W"},
-  "operation-guide":{"roles":"W"},
-  "acceptance-design":{"roles":"WR"},
-  "design-review":{"roles":"R"}
+  "product-investigation": {
+    "roles": "WR"
+  },
+  "requirement-analysis": {
+    "roles": "W"
+  },
+  "product-architecture": {
+    "roles": "W"
+  },
+  "functional-design": {
+    "roles": "W"
+  },
+  "interaction-design": {
+    "roles": "W"
+  },
+  "prd-writing": {
+    "roles": "W"
+  },
+  "operation-guide": {
+    "roles": "W"
+  },
+  "acceptance-design": {
+    "roles": "WR"
+  },
+  "design-review": {
+    "roles": "R"
+  },
+  "task-creation": {
+    "roles": "WR"
+  }
 }

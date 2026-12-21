@@ -66,6 +66,11 @@ fn string<'a>(obj: &'a Value, key: &str) -> Result<&'a str, String> {
 fn int(obj: &Value, key: &str) -> Result<i64, String> {
     obj[key].as_i64().ok_or_else(|| "BAD_REQUEST".into())
 }
+fn generated_id(prefix: &str) -> Result<String, String> {
+    let mut bytes = [0u8; 8];
+    getrandom::fill(&mut bytes).map_err(|_| "NO_ENTROPY".to_owned())?;
+    Ok(format!("{prefix}_{:016x}", u64::from_le_bytes(bytes)))
+}
 
 impl Tasks {
     pub fn open(root: &Path, path: Option<PathBuf>) -> Result<Self, String> {
@@ -133,25 +138,53 @@ impl Tasks {
             "poll_review" => flow.events(actor, task()?, int(args, "after_event")?),
             "resume" => flow.resume(actor, args),
             "create_task" => {
-                let key = string(args, "source_ref")?;
-                let item = self.sources.get(key).ok_or("NOT_AVAILABLE")?;
-                let (_, source) = local.snapshot(&New {
-                    title: string(item, "title")?.into(),
-                    body: item["body"].as_str().map(str::to_string),
-                    file: None,
-                    frame_trial: false,
-                    trial_g2: false,
-                    revision: false,
-                    implementation: vec![],
-                })?;
-                flow.create(
-                    actor,
-                    string(args, "external_id")?,
-                    key,
-                    string(args, "request_id")?,
-                    &source,
-                    now()?,
-                )
+                let key = args["source_ref"].as_str().unwrap_or_default();
+                let external = if args["external_id"].as_str().unwrap_or_default().is_empty() {
+                    generated_id("internal")?
+                } else {
+                    args["external_id"].as_str().unwrap().to_owned()
+                };
+                let request_id = if args["request_id"].as_str().unwrap_or_default().is_empty() {
+                    generated_id("request")?
+                } else {
+                    args["request_id"].as_str().unwrap().to_owned()
+                };
+                let (origin, request) = if !key.is_empty() {
+                    let item = self.sources.get(key).ok_or("NOT_AVAILABLE")?;
+                    (
+                        key.to_owned(),
+                        New {
+                            title: string(item, "title")?.into(),
+                            body: item["body"].as_str().map(str::to_string),
+                            file: None,
+                            frame_trial: false,
+                            trial_g2: false,
+                            revision: false,
+                            implementation: vec![],
+                        },
+                    )
+                } else {
+                    let title = string(args, "title")?;
+                    (
+                        format!("direct:{external}"),
+                        New {
+                            title: title.into(),
+                            body: args["body"].as_str().map(str::to_string),
+                            file: None,
+                            frame_trial: false,
+                            trial_g2: false,
+                            revision: false,
+                            implementation: vec![],
+                        },
+                    )
+                };
+                let (_, source) = local.snapshot(&request)?;
+                let mut result = flow
+                    .create(actor, &external, &origin, &request_id, &source, now()?)
+                    .map_err(|e| e.code())?;
+                result["external_id"] = json!(external);
+                result["request_id"] = json!(request_id);
+                Ok(result)
             }
             "supply_input" | "record_reply" => {
                 let supply_input = name == "supply_input";
