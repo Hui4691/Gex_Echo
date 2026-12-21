@@ -62,6 +62,10 @@ For real work, configure Codex CLI and Pi before running `gex-rs run`. Selected 
 
 You can keep the Python launcher installed. Stop all writers before switching versions, back up the project including hidden state and deliveries, and test a copy first. When rolling back, keep recent decisions and deliveries. Check for new work before restoring an older backup.
 
+## 知识与记忆 v2
+
+社区版使用独立的 `~/.config/gex-echo-community/knowledge/` 目录。按 L0、L1、L2 渐进读取，五类记忆分别管理项目事实、业务决定、个人判断、历史经验和产品方法。个人判断只投影给工作端，独立验收端不读取。也可以用 `GEX_ECHO_KNOWLEDGE_ROOT` 指定受信任的知识根目录。没有 v2 索引时，loader 回退项目 `.gex/knowledge.json` 和旧个人 JSON，旧单继续使用创建时冻结的来源。
+
 ## 按项目查 Wiki、代码与技能
 
 项目负责人在项目根下的 `.gex/research.json` 登记可供模型核查的范围。Linux 上文件由本人持有，权限设为 0600。每个项目单独配置。v2 的本地、任务 MCP 与看板建单共用配置。保留完整安装目录以便读取技能。示例用项目内已有文件。
