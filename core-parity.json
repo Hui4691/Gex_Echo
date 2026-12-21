@@ -99,7 +99,7 @@
     "crates/gex-knowledge/src/disclosure/prefetch.rs": "7731bac209a6f1e6c3ad46ebc4508b688141411bbd63ed47fe166e396bb7e41c",
     "crates/gex-knowledge/src/disclosure/read.rs": "fd8209240c301db606976d5753b4a6e8f85afd489a12557e6f0b9c292b5882a4",
     "crates/gex-knowledge/src/disclosure/render.rs": "655dc6d8febf84ca70be4c3772d1650285310a5527d9775c97554d9910d7355e",
-    "crates/gex-knowledge/src/library.rs": "f37709e6d7032181ffabf24fad3c73ddec46a1227cbb740df46be1ff522a83d3",
+    "crates/gex-knowledge/src/library.rs": "03c89fca509aa1eeb4beb4d3cf933c8182d52eba94aab94e6c952e0679474714",
     "crates/gex-learning/src/evaluation/blind.rs": "92acc40c5a89702a990faf0ef14734d52914626aa2e42baa00e0d858eea91ad0",
     "crates/gex-learning/src/evaluation/freeze.rs": "f28ffb32f75b2e339b9b09f45400c3afcd24daec52aca3aebd05262e744751a7",
     "crates/gex-learning/src/evaluation/metrics.rs": "a6a0165509c4adafab9ba0b5265bfb208b364f6a2b53adde50df56b0c11295ca",

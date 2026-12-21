@@ -153,3 +153,50 @@ fn frozen_research() {
         Err("UNSAFE_PATH")
     );
 }
+
+#[test]
+fn v2_project_index_is_frozen_in_library_version() {
+    let home = std::env::temp_dir().join(format!("gex-v2-home-{}", std::process::id()));
+    let root = home.join("project");
+    let knowledge = home.join("knowledge").join("projects").join("Demo");
+    fs::create_dir_all(root.join(".gex")).unwrap();
+    fs::create_dir_all(&knowledge).unwrap();
+    fs::write(
+        root.join(".gex/project.json"),
+        r#"{"project":{"name":"Demo"}}"#,
+    )
+    .unwrap();
+    let index = knowledge.join("index.json");
+    fs::write(
+        &index,
+        r#"{"project":"Demo","entries":[{"id":"F1","type":"fact","source":"manual","summary":"stable fact"}]}"#,
+    )
+    .unwrap();
+    let previous = std::env::var_os("GEX_ECHO_KNOWLEDGE_ROOT");
+    unsafe {
+        std::env::set_var("GEX_ECHO_KNOWLEDGE_ROOT", home.join("knowledge"));
+    }
+    let first = library::snapshot(&root, "project/demo-key", &[], false, None).unwrap();
+    assert_eq!(
+        first["knowledge_source"]["scheme"],
+        "gex-echo-knowledge-memory-v2"
+    );
+    assert!(first["knowledge_source"]["sha256"].is_string());
+    fs::write(
+        &index,
+        r#"{"project":"Demo","entries":[{"id":"F1","type":"fact","source":"manual","summary":"changed fact"}]}"#,
+    )
+    .unwrap();
+    let second = library::snapshot(&root, "project/demo-key", &[], false, None).unwrap();
+    assert_ne!(first["version"], second["version"]);
+    if let Some(value) = previous {
+        unsafe {
+            std::env::set_var("GEX_ECHO_KNOWLEDGE_ROOT", value);
+        }
+    } else {
+        unsafe {
+            std::env::remove_var("GEX_ECHO_KNOWLEDGE_ROOT");
+        }
+    }
+    fs::remove_dir_all(home).unwrap();
+}

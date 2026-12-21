@@ -41,6 +41,8 @@ The host scopes frozen sources by project, role and gate. Optional [G1 snapshot 
 
 Both roles can check project facts. Only the worker receives personal preferences. The owner selects decisions for reuse. Source and version records trace the impact of changes.
 
+Knowledge and memory use progressive L0, L1 and L2 reads. L0 provides triggers, L1 provides conditions and status, and L2 opens frozen originals with hash verification when evidence is needed. Project facts, business decisions, personal judgments, historical experience and product methods remain separate. Originals stay authoritative and indexes are rebuildable.
+
 ## Owner decisions
 
 [![Owner checkpoints on the standard route](docs/figures/reviews.en.png)](docs/figures/reviews.en.png)

@@ -31,6 +31,37 @@ static SECRET: LazyLock<Regex> = LazyLock::new(|| {
 fn personal_path() -> Result<PathBuf> {
     Ok(home()?.join(".config/gex-echo-community/personal.json"))
 }
+
+/// Resolve the v2 shadow index without making it mandatory for older
+/// installations. The environment override is used by packages and tests.
+pub(crate) fn knowledge_root() -> Result<PathBuf> {
+    if let Some(path) = std::env::var_os("GEX_ECHO_KNOWLEDGE_ROOT") {
+        let path = PathBuf::from(path);
+        check_path(&path)?;
+        return Ok(path);
+    }
+    Ok(home()?.join(".config/gex-echo-community/knowledge"))
+}
+
+fn v2_personal_path() -> Result<PathBuf> {
+    Ok(knowledge_root()?.join("memory/personal-judgments.json"))
+}
+
+fn read_personal_v2(path: &Path) -> Result<Vec<Value>> {
+    check_path(path)?;
+    if !path.exists() {
+        return Err("SOURCE_UNAVAILABLE");
+    }
+    let config = decode(&read_regular(path, MEMORY_LIMIT, true)?)?;
+    let rows = config.get("entries").ok_or("BAD_PERSONAL_MEMORY")?;
+    Ok(entries(rows, Kind::Personal)?
+        .iter()
+        .map(|row| match row.get("gates") {
+            Some(gates) => json!({"gates":gates,"summary":row["summary"]}),
+            None => row["summary"].clone(),
+        })
+        .collect())
+}
 fn bytes(value: &Value) -> Result<Vec<u8>> {
     Ok(encode(value, Encoding::Prompt)
         .map_err(|_| "INVALID_JSON")?
@@ -130,6 +161,11 @@ fn entries(rows: &Value, kind: Kind) -> Result<&[Value]> {
 }
 
 pub fn preferences() -> Result<Vec<Value>> {
+    if let Ok(path) = v2_personal_path()
+        && path.exists()
+    {
+        return read_personal_v2(&path);
+    }
     let path = personal_path()?;
     check_path(&path)?;
     if !path.exists() {
@@ -222,5 +258,26 @@ mod preference_tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn v2_personal_index_preserves_gate_scope() {
+        let dir = std::env::temp_dir().join(format!("gex-knowledge-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("personal-judgments.json");
+        std::fs::write(
+            &path,
+            r#"{"entries":[{"source":"memory.md","summary":"仅工作端参考","gates":[1,2]}]}"#
+                .as_bytes(),
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        let rows = read_personal_v2(&path).unwrap();
+        assert_eq!(rows, vec![json!({"gates":[1,2],"summary":"仅工作端参考"})]);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

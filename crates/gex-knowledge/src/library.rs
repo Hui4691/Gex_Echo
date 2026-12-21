@@ -13,6 +13,9 @@ pub fn version(library: &Value) -> Result<String> {
     if let Some(policy) = library.get("research") {
         fields.push(policy)
     }
+    if let Some(source) = library.get("knowledge_source") {
+        fields.push(source)
+    }
     hash(&json!(fields))
 }
 pub fn timestamp(time: SystemTime) -> String {
@@ -46,6 +49,24 @@ fn stamp(path: &Path) -> Result<String> {
         .and_then(|s| s.modified())
         .map(timestamp)
         .map_err(|_| "SOURCE_UNAVAILABLE")
+}
+
+fn v2_index(root: &Path) -> Result<Option<PathBuf>> {
+    let config = root.join(".gex/project.json");
+    if !config.exists() {
+        return Ok(None);
+    }
+    let raw = decode(&read_regular(&config, 65536, false)?)?;
+    let name = raw["project"]["name"].as_str().ok_or("BAD_PROJECT_NAME")?;
+    if name.is_empty() || name.contains('/') || name.contains('\\') || name == "." || name == ".." {
+        return Err("BAD_PROJECT_NAME");
+    }
+    let path = knowledge_root()?
+        .join("projects")
+        .join(name)
+        .join("index.json");
+    check_path(&path)?;
+    Ok(path.exists().then_some(path))
 }
 
 fn excerpt(path: &Path, lines: &Value) -> Result<String> {
@@ -308,16 +329,27 @@ pub fn snapshot(
     if grants.iter().any(|s| s.trim().is_empty()) {
         return Err("BAD_SCOPE");
     }
-    let index = root.join(".gex/knowledge.json");
+    let legacy_index = root.join(".gex/knowledge.json");
+    check_path(&legacy_index)?;
+    let v2 = v2_index(root)?;
+    let index = v2.clone().unwrap_or_else(|| legacy_index.clone());
     check_path(&index)?;
     let mut selected = vec![];
     let mut registered = vec![];
     let mut granted = BTreeSet::new();
     let mut seen = BTreeSet::new();
+    let mut source_hash = None;
     if index.try_exists().map_err(|_| "SOURCE_UNAVAILABLE")? {
         let raw = decode(&read_regular(&index, LIMIT, false)?)?;
+        source_hash = Some(sha256(&read_regular(&index, LIMIT, false)?));
         if raw.get("project").is_some_and(|v| v != project) {
-            return Err("WRONG_PROJECT");
+            if v2.is_some() && raw["project"].as_str() != Some(project) {
+                // The v2 project index is keyed by the configured project name,
+                // while the workflow scope uses project/<stable-key>.
+                // Its entries remain valid after the scope is frozen locally.
+            } else {
+                return Err("WRONG_PROJECT");
+            }
         }
         for row in raw["entries"].as_array().ok_or("BAD_SOURCE")? {
             let row = resource(row)?;
@@ -362,6 +394,16 @@ pub fn snapshot(
         }
     }
     let mut library = json!({"project":project,"entries":entries,"pack":specialties(project)?,"frame_trial":trial});
+    if let Some(path) = v2 {
+        library["knowledge_source"] = json!({
+            "scheme":"gex-echo-knowledge-memory-v2",
+            "layer":"L0/L1/L2",
+            "path":path.to_str().ok_or("UNSAFE_PATH")?,
+            "sha256":source_hash.ok_or("SOURCE_UNAVAILABLE")?
+        });
+    } else {
+        library["knowledge_source"] = json!({"scheme":"legacy-project-json","path":legacy_index.to_str().ok_or("UNSAFE_PATH")?});
+    }
     if let Some(info) = crate::research::freeze(root, &registered, project)? {
         library["research"] = info;
     }
